@@ -52,6 +52,7 @@ pub enum GeneralShellLoad {
         #[serde(default)]
         reference_coords: Option<Vec<f64>>,
     },
+    PointForce {node_index:u32,force_n:[f64;3]},
     TotalFaceForce {
         #[serde(default)]
         surface_tris: Vec<u32>,
@@ -519,6 +520,10 @@ fn solve_general_shell_linear(
             GeneralShellLoad::Pressure { surface_tris, pressure_pa, along_normal, reference_coords } => {
                 crate::shell_pressure::integrate_shell_pressure(node_coords,reference_coords.as_deref(),surface_tris,*pressure_pa,*along_normal,&mut rhs_global)?;
             }
+            GeneralShellLoad::PointForce{node_index,force_n}=>{
+                let n=*node_index as usize;if n>=node_count||force_n.iter().any(|v|!v.is_finite()){return Err("Invalid shell point load.".into());}
+                for k in 0..3{rhs_global[6*n+k]+=force_n[k];}
+            }
             GeneralShellLoad::TotalFaceForce { surface_tris, edge_segments, force_n } => {
                 integrate_shell_wrench_or_force(node_coords, surface_tris, edge_segments, *force_n, [0.0; 3], &mut rhs_global)?;
             }
@@ -818,7 +823,6 @@ fn solve_general_shell_linear(
     let mut app_f = [0.0f64; 3];
     let mut reac_f = [0.0f64; 3];
     let mut force_l1=0.0_f64; let mut moment_l1=0.0_f64;
-    let rigid_ring=config.constraints.iter().any(|c|matches!(c,BoundaryConstraint::RigidRing{..}));
     let harmonic=config.loads.iter().any(|l|matches!(l,GeneralShellLoad::HarmonicCylinder(_)|GeneralShellLoad::ThermalExpansion{..}|GeneralShellLoad::ThermalNodal{..}));
     let mut layers_f32=std::array::from_fn(|_|Vec::with_capacity(node_count*12));
     let mut app_m = [0.0f64; 3];
@@ -903,8 +907,8 @@ fn solve_general_shell_linear(
 
     let f_res = [app_f[0] + reac_f[0], app_f[1] + reac_f[1], app_f[2] + reac_f[2]];
     let m_res = [app_m[0] + reac_m[0], app_m[1] + reac_m[1], app_m[2] + reac_m[2]];
-    let f_scale = if harmonic||rigid_ring&&norm3(app_f)<1e-6*force_l1{force_l1.max(1.0)}else{norm3(app_f).max(norm3(reac_f)).max(1.0)};
-    let m_scale = if harmonic||rigid_ring&&norm3(app_m)<1e-6*moment_l1{moment_l1.max(1.0)}else{norm3(app_m).max(norm3(reac_m)).max(1.0)};
+    let f_scale = if harmonic||norm3(app_f)<1e-6*force_l1{force_l1.max(1.0)}else{norm3(app_f).max(norm3(reac_f)).max(1.0)};
+    let m_scale = if harmonic||norm3(app_m)<1e-6*moment_l1{moment_l1.max(1.0)}else{norm3(app_m).max(norm3(reac_m)).max(1.0)};
 
     Ok(GeneralShellOutput {
         dof_count,

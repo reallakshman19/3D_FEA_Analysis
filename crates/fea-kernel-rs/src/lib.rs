@@ -480,3 +480,6 @@ mod wave2_tests;
 
 #[cfg(test)]
 mod wave3_cylinder_tests;
+
+#[cfg(test)]
+mod wave11_balance_tests;

@@ -266,7 +266,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
         const nodalSafetyFactorF32 = handle.take_safety_factor();
         const nodalStressErrorPaF32 = handle.take_stress_error();
         const shellStressLayers={top:decodeShellStressLayer(handle.take_shell_layer(0)),mid:decodeShellStressLayer(handle.take_shell_layer(1)),bottom:decodeShellStressLayer(handle.take_shell_layer(2))};
-        const shellElementSurfaceTensors=study.branchFlex?.connection==="branch"||Boolean(study.trunnionHotspot)||Boolean(study.skirtBenchmark?.decayM)?{top:handle.take_element_surface_tensor(0),bottom:handle.take_element_surface_tensor(1)}:undefined;
+        const shellElementSurfaceTensors=study.branchFlex?.connection==="branch"||Boolean(study.trunnionHotspot)||Boolean(study.skirtBenchmark?.decayM)||Boolean(study.bearingStudy&&study.bearingStudy.mode!=="pinch")?{top:handle.take_element_surface_tensor(0),bottom:handle.take_element_surface_tensor(1)}:undefined;
         const solveTimeMs = Number((performance.now() - t0).toFixed(2));
 
         const result: FeaResultPayload = {

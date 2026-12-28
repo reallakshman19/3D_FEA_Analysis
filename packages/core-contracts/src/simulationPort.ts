@@ -150,7 +150,7 @@ export interface WrcBenchmarkSummary {
 export interface ContactAuditSummary{iterations:number;activeNodes:number;totalNodes:number;maxPenetrationM:number;totalCompressionN:number;maxTensileN:number}
 export interface FeaResultPayload {
   contactAudit?:ContactAuditSummary;
-  bearingSummary?:{key:string;inwardMm:number;stationOffsetMm:number};
+  bearingSummary?:import("./bearingStudy").BearingSummary;
   studyId: string;
   solverUsed: "rust_faer_cholesky" | "direct_ldlt" | "pcg_amg" | "pcg_jacobi" | "rust_shell_cst_dkt" | "rust_general_shell_cst_dkt";
   dofCount: number;

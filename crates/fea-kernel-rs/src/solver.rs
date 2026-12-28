@@ -477,7 +477,6 @@ fn solve_linear_static_linear(
     let mut sum_vm = 0.0f64;
 
     let mut force_l1=0.0_f64; let mut moment_l1=0.0_f64;
-    let rigid_ring=config.constraints.iter().any(|c|matches!(c,BoundaryConstraint::RigidRing{..}));
     let harmonic=config.loads.iter().any(|l|matches!(l,SurfaceOrBodyLoad::HarmonicCylinder(_)));
     let mut total_applied_f = [0.0f64; 3];
     let mut total_reaction_f = [0.0f64; 3];
@@ -573,13 +572,13 @@ fn solve_linear_static_linear(
         }
     }
 
-    let f_scale = if harmonic||rigid_ring&&norm3(total_applied_f)<1e-6*force_l1{force_l1.max(1.0)}else{norm3(total_applied_f)};
+    let f_scale = if harmonic||norm3(total_applied_f)<1e-6*force_l1{force_l1.max(1.0)}else{norm3(total_applied_f)};
     let f_unbal = norm3([
         total_applied_f[0] + total_reaction_f[0],
         total_applied_f[1] + total_reaction_f[1],
         total_applied_f[2] + total_reaction_f[2],
     ]);
-    let m_scale = if harmonic||rigid_ring&&norm3(total_applied_m)<1e-6*moment_l1{moment_l1.max(1.0)}else{norm3(total_applied_m)};
+    let m_scale = if harmonic||norm3(total_applied_m)<1e-6*moment_l1{moment_l1.max(1.0)}else{norm3(total_applied_m)};
     let m_unbal = norm3([
         total_applied_m[0] + total_reaction_m[0],
         total_applied_m[1] + total_reaction_m[1],

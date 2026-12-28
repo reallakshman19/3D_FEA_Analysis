@@ -3,6 +3,7 @@ import {auditBoundaryMotion} from "./boundaryMotionAudit";
 import {addZoneFields,activateMeshFields,withZoneAudit} from "./localMeshZones";
 import {radialThermalMesh} from "./radialThermalMesh";
 import {trunnionShellMesh} from "./trunnionShellMesh";
+import {conformalBandTet10} from "./conformalBandTet10";
 import {configureBearingField} from "./bearingMeshField";
 import {bearingShellMesh} from "./bearingShellMesh";
 import {shoeShellMesh} from "./shoeShellMesh";
@@ -138,6 +139,7 @@ export class GmshMesherSession {
       if(settings.formulation==="shell_5dof"&&settings.bearingProfile){const mesh=bearingShellMesh(settings.bearingProfile,settings);report(100,"done",`Mesh-aligned bearing shell: ${mesh.qualityStats.elementCount} Tri3`);return withZoneAudit(mesh,zones);}
       if(settings.formulation==="shell_5dof"&&settings.shoeProfile){if(volumes.length!==1)throw Error("Shoe CAD must be one physically joined solid for parametric shell derivation.");const mesh=shoeShellMesh(settings.shoeProfile,settings);report(100,"done",`Parametric shoe midsurfaces: ${mesh.qualityStats.elementCount} Tri3 elements`);return withZoneAudit(mesh,zones);}
 
+      if(settings.bearingConformalSolid&&settings.bearingProfile&&settings.formulation!=="shell_5dof"){if(volumes.length!==1||settings.elementOrder!==2)throw Error("Conformal band requires one authored annular solid and Tet10.");const m=conformalBandTet10(gmsh,volumes[0][1],settings.bearingProfile,settings);report(100,"done",`Conformal curved band: ${m.qualityStats.elementCount} Tet10`);return m;}
       const preFragmentFaces = unpackDimTags(gmsh.model.getEntities(2).dimTags).map(([, t]) => t);
       let faceHistory: Map<number, Set<number>> | null = null;
 
@@ -302,7 +304,7 @@ export class GmshMesherSession {
       report(88, "audit", "Extracting boundary skin, Tri6 surface groups & element quality");
       const { boundaryTriIndices, boundaryTriToElement, triKeyToBoundaryIdx } = extractBoundarySkin(elementConn, elementType);
       const { elementQuality, qualityStats } = auditTetrahedralQuality(nodeCoordsF64, elementConn, elementType);
-      if(before)qualityStats.boundaryGeometryMotionAudit=auditBoundaryMotion(nodeCoordsF64,before,exteriorFaces,settings.cylindricalNozzleProfile);
+      if(before)qualityStats.boundaryGeometryMotionAudit=auditBoundaryMotion(nodeCoordsF64,before,exteriorFaces,settings.cylindricalNozzleProfile,settings.bearingProfile);
       if(qualityStats.tet10JacobianAudit) {
         const a=qualityStats.tet10JacobianAudit;a.healedElementPasses=healedElementPasses;a.healingMode=selective?"selective":settings.retainTet10Curvature===true?"relax":"straighten";
         if(before){let moved=0,max=0;for(const [i,old] of before){const d=Math.hypot(...Array.from(old,(v,k)=>nodeCoordsF64[3*i+k]-v));if(d>1e-10)moved++;max=Math.max(max,d);}a.boundaryMovedNodes=moved;a.boundaryMaxMoveM=max;}

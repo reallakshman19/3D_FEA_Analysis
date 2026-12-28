@@ -191,6 +191,8 @@ export interface FeaMeshSettings {
   curvedAttachmentProfile?:CurvedAttachmentMeshProfile;
   shoeProfile?:ShoeMeshProfile;
   bearingProfile?:BearingStudy;
+  bearingConformalSolid?:boolean;
+  bearingSolidRadialLayers?:number;
   radialThermalProfile?:RadialThermalSettings;
   refinementZones?:MeshRefinementZone[];
 }

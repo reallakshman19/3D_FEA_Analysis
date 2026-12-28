@@ -1,0 +1,9 @@
+# Wave 11 — bearing qualification checkpoint
+
+The bearing workbench now explicitly distinguishes prescribed finite contact traction, full radial band, two ideal shell-only opposing point loads, two finite physical patches, and compression-only elastic foundation. Actual signed shell surface recovery and physical solid nearest-station/geometry and load-symmetry diagnostics are visible. The optional conformal curved Tet10 construction verifies the authored annular CAD volume and envelope before aligning load boundaries and through-wall layers; unstructured Tet10 remains the default.
+
+Blank-model actual UI source shell displacement and signed bending matched the bounded reference scope within 10%. The full radial band's initial physical displacement discrepancy exceeded 25%; exact load-boundary alignment and curved geometry reduced this below 5%, while preserving the true signed load resultant. Through-wall one/two-layer change was below 1%. Self-equilibrated load normalization uses the actual applied load magnitude rather than dividing by numerical zero. Physical finite opposing patches now solve with exact boundary alignment and signed resultant; their ideal point counterpart is shell-only and local singular stress is not qualified.
+
+Independent source-formulation differences, low corner-quality warnings, local solid source station offsets, through-wall resource limits, and code stress checks remain explicit engineering holds. This is not a release or solver-default change.
+
+Local gates: 39 native Rust tests, both TS, 181 Vitest in 44 suites, Vite and 23-file static dist /248.0 KB eager Brotli budget, verified actual served assets. Actual source and physical-reference decks, exact numeric receipts and original private benchmark evidence are retained outside this repository.
