@@ -1,4 +1,5 @@
 import {attachmentGeometryKey,meshZoneGeometryKey,zoneDistance,type FeaStudySpec,type FeaResultPayload,type Generic3dDocument,type MeshRefinementZone,type Vec3,type VolumeMeshPayload} from "@g3d/core-contracts";
+import {adviseBoundaryMotion} from "./boundaryMotionAdvice";
 export type MeshAdvice={kind:"ring"|"ring-size"|"saddle"|"zone"|"inspect";title:string;reason:string;zone?:MeshRefinementZone;localSizeM?:number};
 export type MatchedHotspotReference={location:string;mpa:number};
 export function signedSourceError(value:number,reference:number):number|null{return Number.isFinite(value)&&Number.isFinite(reference)&&Math.abs(reference)>1e-12?100*(value/reference-1):null;}
@@ -12,6 +13,8 @@ export function proposeMeshRefinement(doc:Generic3dDocument,study:FeaStudySpec,t
  const quality=q?("Measured minimum shape "+q.minScaledJacobian.toFixed(3)+", max aspect "+q.maxAspectRatio.toFixed(1)+". "):"No current mesh yet. ";
  const out:MeshAdvice[]=[];
  if(q&&(q.invertedElementCount>0||q.tet10JacobianAudit&&(q.tet10JacobianAudit.invalid>0||q.tet10JacobianAudit.unresolved>0)))return [{kind:"inspect",title:"Invalid elements — repair before refinement",reason:quality+"Refining an invalid mesh is not an accuracy remedy."}];
+ const wholeBoundary=mesh&&adviseBoundaryMotion(doc,study,targetId,mesh,result);
+ if(wholeBoundary)return [wholeBoundary];
  const cap=q?.branchCapGeometryAudit;
  if(cap?.status==="geometry_drift"&&s.formulation==="tet10"&&study.branchFlex?.connection==="branch"){
   if(study.branchFlex.geometryKey!==attachmentGeometryKey(n)||study.branchFlex.actionKey!==undefined&&study.branchFlex.actionKey!==JSON.stringify([study.constraints,study.loads])||result?.studyId!==study.id||result.branchFlexResult?.key!==JSON.stringify(study.branchFlex))return [{kind:"inspect",title:"Source cap geometry changed",reason:"Reapply the signed branch fixture and solve current geometry before proposing a cap zone."}];

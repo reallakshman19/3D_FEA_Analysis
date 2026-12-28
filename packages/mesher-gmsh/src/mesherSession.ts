@@ -1,4 +1,5 @@
 import {auditBranchCapGeometry} from "./branchCapGeometry";
+import {auditBoundaryMotion} from "./boundaryMotionAudit";
 import {addZoneFields,activateMeshFields,withZoneAudit} from "./localMeshZones";
 import {radialThermalMesh} from "./radialThermalMesh";
 import {trunnionShellMesh} from "./trunnionShellMesh";
@@ -289,8 +290,10 @@ export class GmshMesherSession {
       const elementConn = Int32Array.from(flatTets);
       const selective=elementType==="tet10"&&settings.selectiveTet10Healing===true;
       const exteriorMidsides=elementType==="tet10"?new Set<number>():undefined;
+      const exteriorFaces=new Map<number,number[]>();
       if(exteriorMidsides)for(const tag of boundaryFaceTags){
         const conn=readStrictConnectivity(gmsh,2,tag,GMSH_TRI6,6,tagToIndex);
+        exteriorFaces.set(tag,conn);
         for(let i=0;i<conn.length;i+=6)for(let k=3;k<6;k++)exteriorMidsides.add(conn[i+k]);
       }
       const before=exteriorMidsides?new Map(Array.from(exteriorMidsides,i=>[i,nodeCoordsF64.slice(i*3,i*3+3)])):undefined;
@@ -299,6 +302,7 @@ export class GmshMesherSession {
       report(88, "audit", "Extracting boundary skin, Tri6 surface groups & element quality");
       const { boundaryTriIndices, boundaryTriToElement, triKeyToBoundaryIdx } = extractBoundarySkin(elementConn, elementType);
       const { elementQuality, qualityStats } = auditTetrahedralQuality(nodeCoordsF64, elementConn, elementType);
+      if(before)qualityStats.boundaryGeometryMotionAudit=auditBoundaryMotion(nodeCoordsF64,before,exteriorFaces,settings.cylindricalNozzleProfile);
       if(qualityStats.tet10JacobianAudit) {
         const a=qualityStats.tet10JacobianAudit;a.healedElementPasses=healedElementPasses;a.healingMode=selective?"selective":settings.retainTet10Curvature===true?"relax":"straighten";
         if(before){let moved=0,max=0;for(const [i,old] of before){const d=Math.hypot(...Array.from(old,(v,k)=>nodeCoordsF64[3*i+k]-v));if(d>1e-10)moved++;max=Math.max(max,d);}a.boundaryMovedNodes=moved;a.boundaryMaxMoveM=max;}

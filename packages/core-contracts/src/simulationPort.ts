@@ -15,7 +15,20 @@ export interface BranchCapGeometryAudit {
   areaErrorPct:number|null;preHealingAreaErrorPct:number|null;maxRadiusErrorM:number|null;maxPlaneDeviationM:number|null;capBoundaryMaxMoveM:number|null;
   status:"within_tolerance"|"geometry_drift"|"not_verified";reason:string;
 }
+/** Actual external Tri6 midside displacements after Jacobian healing.
+ * Measures mesh motion, not exact CAD distance or stress convergence. */
+export interface BoundaryFaceMotion {
+  surfaceTag:number; nodeCount:number; movedNodes:number; maxMoveM:number;
+  worstNode:number|null; worstPointBeforeM:Vec3|null; worstPointAfterM:Vec3|null;
+  incidentEdgeM:number|null;
+}
+export interface BoundaryGeometryMotionAudit {
+  referenceWallM:number|null; referenceMinRadiusM:number|null; thresholdM:number|null;
+  status:"within_motion_screen"|"geometry_drift"|"not_verified";
+  faces:BoundaryFaceMotion[];
+}
 export interface ElementQualityStats {
+  boundaryGeometryMotionAudit?:BoundaryGeometryMotionAudit;
   branchCapGeometryAudit?:BranchCapGeometryAudit;
   elementCount: number;
   nodeCount: number;

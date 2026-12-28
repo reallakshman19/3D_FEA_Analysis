@@ -1,10 +1,11 @@
 import {MeshZonesPanel} from "./MeshZonesPanel";
-import {MeshRefinementAdvisor} from "./MeshRefinementAdvisor";
+import {lazy,Suspense} from "react";
 import {decodePvAttachments,meshZoneGeometryKey} from "@g3d/core-contracts";
 import type { FeaElementFormulation, FeaMeshPreset, FeaStudySpec, Generic3dDocument } from "@g3d/core-contracts";
 import { extractShellNozzleSettingsFromNode } from "./pvNozzleBuilder";
 import { applyFormulationChange, resolveStudyFormulation } from "./studioHelpers";
 
+const MeshRefinementAdvisor=lazy(()=>import("./MeshRefinementAdvisor").then(m=>({default:m.MeshRefinementAdvisor})));
 export interface MeshSolverSectionProps {
   doc: Generic3dDocument;
   study: FeaStudySpec;
@@ -107,7 +108,7 @@ export function MeshSolverSection({ doc, study, onStudyChange,pickedPoint,mesh,r
         </select>
       </div>
 
-      <MeshRefinementAdvisor key={JSON.stringify([study.id,targetId,targetId?meshZoneGeometryKey(doc,targetId):null,formulation,study.trunnionHotspot,targetNode&&"materialId" in targetNode?doc.materials[targetNode.materialId]:null])} doc={doc} study={study} targetId={targetId} mesh={mesh} result={result} errorText={errorText} busy={busy} onChange={onStudyChange}/>
+      <Suspense fallback={<p className="text-xs text-slate-400">Loading mesh advisor…</p>}><MeshRefinementAdvisor key={JSON.stringify([study.id,targetId,targetId?meshZoneGeometryKey(doc,targetId):null,formulation,study.trunnionHotspot,targetNode&&"materialId" in targetNode?doc.materials[targetNode.materialId]:null])} doc={doc} study={study} targetId={targetId} mesh={mesh} result={result} errorText={errorText} busy={busy} onChange={onStudyChange}/></Suspense>
       <MeshZonesPanel doc={doc} study={study} targetId={targetId} pickedPoint={pickedPoint} onChange={onStudyChange}/>
       {!isWrcPolar&&study.meshSettings.preset==="custom"&&<div className="space-y-1 rounded border border-slate-700 p-2">
         <div className="grid grid-cols-3 gap-1 text-[10px]">{([["minElementSizeM","Min size (mm)"],["maxElementSizeM","Max size (mm)"],["localJunctionElementSizeM","Junction size (mm)"]] as const).map(([key,label])=><label key={key}>{label}<input aria-label={label} type="number" min={0} step={1} value={study.meshSettings[key]===undefined?"":study.meshSettings[key]!*1000} onChange={e=>onStudyChange({...study,meshSettings:{...study.meshSettings,[key]:Number(e.target.value)>0?Number(e.target.value)/1000:undefined}})} className="w-full rounded bg-slate-950 p-1"/></label>)}</div>
