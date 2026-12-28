@@ -198,7 +198,13 @@ describe("Pressure Vessel & Piping Domain Library and Revamped Studio", () => {
       ...wrenchDoc.study,
       loads: [{ id: "lw", kind: "wrench" as const, targets: [{ nodeId: wrenchDoc.study.targetNodeIds[0], kind: "face" as const, entityId: 2 }], ...wrench }],
     };
-    const wCfg = buildRustSolveConfig(wrenchDoc.document, wStudy, mockMesh);
+    expect(() => buildRustSolveConfig(wrenchDoc.document, wStudy, mockMesh)).toThrow(/c_drain_anchor.*face 22/);
+    const supportedMesh: VolumeMeshPayload = {
+      ...mockMesh,
+      physicalGroups: [...mockMesh.physicalGroups, { tag: 22, name: "face_22", dim: 2, nodeIndices: Uint32Array.of(0, 1, 2) }],
+    };
+    const wCfg = buildRustSolveConfig(wrenchDoc.document, wStudy, supportedMesh);
+    expect(wCfg.constraints).toMatchObject([{ kind: "fixed", node_indices: [0, 1, 2] }]);
     expect(wCfg.loads[0]).toMatchObject({ kind: "force_and_moment", force_n: [800, 2000, 500], moment_nm: [-1500, -1000, 2500] });
   });
 

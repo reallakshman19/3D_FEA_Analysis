@@ -22,6 +22,10 @@ function pressureStudy(targets: TopoEntityRef[]): FeaStudySpec {
   return { ...preset, constraints: [], loads: [{ id: "service-pressure", kind: "pressure", targets, pressurePa: 500_000 }] };
 }
 
+function fixedStudy(targets: TopoEntityRef[]): FeaStudySpec {
+  return { ...pressureStudy([face]), constraints: [{ id: "anchor", kind: "fixed", targets }] };
+}
+
 describe.each([
   { route: "solid", build: buildRustSolveConfig, domain: mesh },
   { route: "general shell", build: buildRustGeneralShellConfig, domain: { ...mesh, shellMeta: { isShellMesh: true, defaultThicknessM: 0.01 } } },
@@ -58,6 +62,34 @@ describe.each([
     };
     const study = { ...pressureStudy([face]), targetNodeIds: [nodeId, "other"] };
     expect(() => build(updated, study, domain)).toThrow(/Assign an engineering material to analysis body/);
+  });
+
+  it("preserves mapped restraints and rejects a missing target even with another valid support", () => {
+    const study = fixedStudy([face, face]);
+    expect(build(document, study, domain).constraints).toEqual([{ kind: "fixed", node_indices: [0, 1, 2] }]);
+    expect(() => build(document, fixedStudy([face, missingFace]), domain)).toThrow(/Support "anchor".*face 8/);
+    study.constraints.push({ id: "guide", kind: "fixed", targets: [missingFace] });
+    expect(() => build(document, study, domain)).toThrow(/Support "guide".*face 8/);
+  });
+
+  it("rejects empty, ambiguous, foreign-body and invalid support bindings", () => {
+    expect(() => build(document, fixedStudy([]), domain)).toThrow(/Support "anchor".*analysis body/);
+    expect(() => build(document, fixedStudy([{ ...face, nodeId: "other-body" }]), domain)).toThrow(/Support "anchor".*analysis body/);
+    const duplicate = { ...domain, physicalGroups: [group, { ...group, tag: 9 }] };
+    const restrainedStudy = { ...fixedStudy([face]), loads: [] };
+    expect(() => build(document, restrainedStudy, duplicate)).toThrow(/Support "anchor".*ambiguous/);
+    const invalidNodes = { ...domain, physicalGroups: [{ ...group, nodeIndices: Uint32Array.of(4) }] };
+    expect(() => build(document, restrainedStudy, invalidNodes)).toThrow(/Support "anchor".*outside the analysis mesh/);
+  });
+
+  it("requires surface triangles for an elastic support and keeps unmapped contact out of a general analysis", () => {
+    const study: FeaStudySpec = {
+      ...fixedStudy([face]), loads: [], constraints: [{ id: "foundation", kind: "elastic", targets: [face], stiffnessNm3: 1e6 }],
+    };
+    const edge = { ...domain, physicalGroups: [{ ...group, surfaceTris: undefined, edgeSegments: Uint32Array.of(0, 1) }] };
+    expect(() => build(document, study, edge)).toThrow(/Support "foundation".*no compatible surface triangles/);
+    study.constraints = [{ id: "contact", kind: "compression", targets: [face], stiffnessNm3: 1e6, normal: [0, 1, 0], gapM: 0 }];
+    expect(() => build(document, study, domain)).toThrow(/Support "contact".*bearing contact study/);
   });
 });
 
