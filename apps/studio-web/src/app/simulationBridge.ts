@@ -17,6 +17,7 @@ import {
   type WorkerProgress,
 } from "@g3d/core-contracts";
 import type { SimulationActions, SimulationRunOutput } from "../ui/SimulateInspector";
+import { WRC_BENCHMARK_PRESSURE_ID, WRC_BENCHMARK_WRENCH_ID } from "../ui/pvWrcFaceActions";
 import { loadMesherOnDemand } from "./lazyMesher";
 import { loadSolverOnDemand } from "./lazySolver";
 import {curvedMeshProfile} from "./curvedMeshProfile";
@@ -80,6 +81,8 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
             Boolean(study.meshSettings.useWrcPolarBenchmark && study.shellNozzleSettings));
 
         if (useWrcPolar) {
+          const unsupportedLoad = study.loads.find(load => load.id !== WRC_BENCHMARK_WRENCH_ID && load.id !== WRC_BENCHMARK_PRESSURE_ID);
+          if (unsupportedLoad) throw Error(`Load "${unsupportedLoad.id}" requires General Shell or Tet10. The WRC polar study uses its configured nozzle loads and pressure.`);
           if(study.meshSettings.refinementZones?.some(z=>z.enabled))throw Error("WRC Polar patch uses its own qualified mesh. Switch to General Shell or Tet10 for local zones.");
           if(Number(doc.nodes[targetNodeId]?.metadata?.pvPadUnrolledWidthM)>0)throw Error("Wrapped pad is not equivalent to the WRC circular projected patch. Use physical Tet10 or the explicit closed-trunnion shell setup.");
           if(doc.nodes[targetNodeId]?.metadata?.pvAttachments)throw Error("Polar patch is an isolated attachment model, not a shared-shell assembly solution.");

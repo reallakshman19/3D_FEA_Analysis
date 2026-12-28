@@ -246,7 +246,11 @@ describe("Pressure Vessel & Piping Domain Library and Revamped Studio", () => {
       shellMeta: { isShellMesh: true, defaultThicknessM: 0.016 },
       qualityStats: { elementCount: 1, nodeCount: 3, minScaledJacobian: 1.0, maxAspectRatio: 1.0, invertedElementCount: 0 },
     };
-    const genCfg = buildRustGeneralShellConfig(hydro.document, hydro.study, triShellMesh);
+    expect(() => buildRustGeneralShellConfig(hydro.document, hydro.study, triShellMesh)).toThrow(/l_shell_p.*face 1/);
+    const [pressure] = hydro.study.loads;
+    if (pressure.kind !== "pressure") throw new Error("Expected vessel pressure.");
+    const mappedStudy = { ...hydro.study, loads: [{ ...pressure, targets: pressure.targets.filter(target => target.entityId === 2) }] };
+    const genCfg = buildRustGeneralShellConfig(hydro.document, mappedStudy, triShellMesh);
     expect(genCfg.default_thickness_m).toBeCloseTo(0.016, 5);
     expect(genCfg.loads[0]).toMatchObject({ kind: "pressure", pressure_pa: 2.5e6, along_normal: true });
 

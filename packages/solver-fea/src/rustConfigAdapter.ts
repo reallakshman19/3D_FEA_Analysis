@@ -3,6 +3,7 @@ import {harmonicAxialDatum,harmonicPressureConfig} from "./harmonicCylinderConfi
 import {cylindricalConstraint} from "./cylindricalConstraint";
 import {crossVec3,subVec3,normalOffsetEllipseDistance} from "@g3d/core-contracts";
 import type {
+  FeaLoad,
   FeaStudySpec,
   Generic3dDocument,
   PhysicalGroupSet,
@@ -12,17 +13,30 @@ import type {
 } from "@g3d/core-contracts";
 import { resolveStudyMaterial } from "./memoryEstimator";
 
-export function matchGroups(targets: readonly TopoEntityRef[], mesh: VolumeMeshPayload): PhysicalGroupSet[] {
+export function matchGroups(targets: readonly TopoEntityRef[], mesh: VolumeMeshPayload, loadId?: string): PhysicalGroupSet[] {
   const out: PhysicalGroupSet[] = [];
-  const seen = new Set<number>();
+  const seen = new Set<number | PhysicalGroupSet>();
+  const addGroup = (group: PhysicalGroupSet) => {
+    const key = loadId === undefined ? group.tag : group;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(group);
+    }
+  };
   for (const t of targets) {
     const fKey = `face_${t.entityId}`;
     const nfKey = `${t.nodeId}:face_${t.entityId}`;
     const parts = t.signature?.split("|") ?? [];
     const tol = parts.find(p=>p.startsWith("tol:"));
-    const groups = mesh.physicalGroups.filter(g => tol !== undefined
-      ? g.name === fKey || g.name === nfKey
-      : g.tag === t.entityId || g.name === fKey || g.name === nfKey || (t.signature && g.name === t.signature));
+    const groups = mesh.physicalGroups.filter(g => {
+      if (g.name === fKey || g.name === nfKey) return true;
+      if (tol !== undefined) return false;
+      // Physical group tags can repeat a CAD face ID without representing that face.
+      return g.name === t.signature || (loadId === undefined && g.tag === t.entityId);
+    });
+    if (loadId !== undefined && tol === undefined && (groups.length !== 1 || !groups[0].nodeIndices.length)) {
+      throw new Error(`Load "${loadId}" has a missing, ambiguous or empty mesh target for face ${t.entityId}.`);
+    }
     // Generated benchmark targets must be mapped, unique, and planar.
     // Dropping an unmatched support or wrench silently is not a valid solve.
     if (tol !== undefined) {
@@ -38,7 +52,8 @@ export function matchGroups(targets: readonly TopoEntityRef[], mesh: VolumeMeshP
       if(footprint){
         const tip=parts.find(p=>p.startsWith("attachmentTip:"))?.slice(14).split(",").map(Number);
         if(!mesh.shellMeta?.isShellMesh||tip?.length!==3||!tip.every(Number.isFinite)||!Number.isFinite(footprint.areaM2)||footprint.areaM2<=0||!footprint.centroid.every(Number.isFinite)||Math.hypot(...tip.map((x,i)=>x-footprint.tipCenter[i]))>1e-6)throw Error("Invalid equivalent footprint wrench mapping.");
-        if(!seen.has(groups[0].tag)){seen.add(groups[0].tag);out.push(groups[0]);}continue;
+        addGroup(groups[0]);
+        continue;
       }
       const ellipseTol=Number(parts.find(p=>p.startsWith("profile_tol:"))?.slice(12)??tolerance);
       const ellipse=parts.find(p=>p.startsWith("profile_ellipse:"))?.slice(16).split(",").map(Number);
@@ -75,7 +90,7 @@ export function matchGroups(targets: readonly TopoEntityRef[], mesh: VolumeMeshP
         }else if (!Number.isFinite(plane) || plane>tolerance) throw new Error(`Qualified benchmark face ${fKey} is off its declared plane.`);
       }
     }
-    for(const g of groups) if(!seen.has(g.tag)){seen.add(g.tag);out.push(g);}
+    groups.forEach(addGroup);
   }
   return out;
 }
@@ -95,6 +110,26 @@ function collectSurfaceTris(groups: readonly PhysicalGroupSet[], mesh: VolumeMes
     }
   }
   return { surface_tris, nodes_per_tri };
+}
+
+function matchLoadGroups(load: Exclude<FeaLoad, { kind: "gravity" }>, mesh: VolumeMeshPayload, targetNodeId: string): PhysicalGroupSet[] {
+  if (!load.targets.length || load.targets.some(target => target.kind !== "face" || target.nodeId !== targetNodeId)) {
+    throw new Error(`Load "${load.id}" must reference a face on the meshed analysis body.`);
+  }
+  return matchGroups(load.targets, mesh, load.id);
+}
+
+function collectLoadSurface(groups: readonly PhysicalGroupSet[], mesh: VolumeMeshPayload, loadId: string) {
+  const surfaces = groups.map(group => collectSurfaceTris([group], mesh));
+  const width = mesh.shellMeta?.isShellMesh ? 3 : surfaces[0].nodes_per_tri;
+  const nodeCount = mesh.nodeCoordsF64.length / 3;
+  const invalid = surfaces.findIndex(({ surface_tris, nodes_per_tri }) =>
+    !surface_tris.length || nodes_per_tri !== width || surface_tris.length % width !== 0 ||
+    surface_tris.some(node => !Number.isInteger(node) || node < 0 || node >= nodeCount));
+  if (invalid !== -1) {
+    throw new Error(`Load "${loadId}" has no compatible surface triangles on ${groups[invalid].name}.`);
+  }
+  return { surface_tris: surfaces.flatMap(surface => surface.surface_tris), nodes_per_tri: width };
 }
 
 function estimateGroupNormal(groups: readonly PhysicalGroupSet[], mesh: VolumeMeshPayload): Vec3 {
@@ -147,15 +182,14 @@ export function buildRustSolveConfig(
   mesh: VolumeMeshPayload,
   thermalFieldF64?: Float64Array
 ) {
-  const { props } = resolveStudyMaterial(doc, study);
+  const { props, targetNodeId } = resolveStudyMaterial(doc, study);
   const bearing=study.bearingStudy?buildBearingConfig(study,mesh):undefined;
   const loads: unknown[] = [];
   for (const l of bearing||study.bucklingCylinder?[]:study.loads) {
     if (l.kind === "gravity") { loads.push({ kind: "gravity", acceleration_m_s2: l.accelerationMs2 }); continue; }
-    const groups = matchGroups(l.targets, mesh);
-    if (groups.length === 0) continue;
+    const groups = matchLoadGroups(l, mesh, targetNodeId);
     if(l.id==="harmonic_cylinder_pressure"){if(groups.length!==1||l.kind!=="pressure")throw Error("Harmonic pressure needs one qualified cylinder");loads.push(harmonicPressureConfig(study,groups[0],mesh));continue;}
-    const { surface_tris, nodes_per_tri } = collectSurfaceTris(groups, mesh);
+    const { surface_tris, nodes_per_tri } = collectLoadSurface(groups, mesh, l.id);
     if (l.kind === "pressure") loads.push({ kind: "pressure", surface_tris, nodes_per_tri, pressure_pa: l.pressurePa });
     else if (l.kind === "force") loads.push({ kind: "total_face_force", surface_tris, nodes_per_tri, force_n: l.vectorN });
     else if (l.kind === "wrench") loads.push({ kind: "force_and_moment", surface_tris, nodes_per_tri, force_n: l.forceN, moment_nm: l.momentNm });
@@ -202,29 +236,32 @@ export function buildRustGeneralShellConfig(
   study: FeaStudySpec,
   mesh: VolumeMeshPayload
 ) {
-  const { props } = resolveStudyMaterial(doc, study);
+  const { props, targetNodeId } = resolveStudyMaterial(doc, study);
   const bearing=study.bearingStudy?buildBearingConfig(study,mesh):undefined;
   const loads: unknown[] = [];
   for (const l of bearing||study.bucklingCylinder?[]:study.loads) {
     if (l.kind === "gravity") { loads.push({ kind: "gravity", acceleration_m_s2: l.accelerationMs2 }); continue; }
-    const groups = matchGroups(l.targets, mesh);
-    if (groups.length === 0) continue;
+    const groups = matchLoadGroups(l, mesh, targetNodeId);
     if(l.id==="harmonic_cylinder_pressure"){if(groups.length!==1||l.kind!=="pressure")throw Error("Harmonic pressure needs one qualified cylinder");loads.push(harmonicPressureConfig(study,groups[0],mesh));continue;}
     if (l.kind === "pressure") {
       for (const g of groups) {
-        if (g.surfaceTris && g.surfaceTris.length > 0) {
-          loads.push({
-            kind: "pressure",
-            surface_tris: Array.from(g.surfaceTris),
-            pressure_pa: l.pressurePa,
-            along_normal: Boolean(g.shellOutwardPressure),
-            reference_coords: g.qualifiedCylinder?.sourceSurface==="inner"&&mesh.shellMeta?.pressureReferenceCoordsF64?Array.from(mesh.shellMeta.pressureReferenceCoordsF64):null,
-          });
-        }
+        const { surface_tris } = collectLoadSurface([g], mesh, l.id);
+        loads.push({
+          kind: "pressure",
+          surface_tris,
+          pressure_pa: l.pressurePa,
+          along_normal: Boolean(g.shellOutwardPressure),
+          reference_coords: g.qualifiedCylinder?.sourceSurface==="inner"&&mesh.shellMeta?.pressureReferenceCoordsF64?Array.from(mesh.shellMeta.pressureReferenceCoordsF64):null,
+        });
       }
     } else if (l.kind === "force" || l.kind === "wrench") {
-      const { surface_tris } = collectSurfaceTris(groups, mesh);
-      const edge_segments = surface_tris.length === 0 ? collectEdgeSegments(groups) : [];
+      const usesSurface = groups.some(g => g.surfaceTris?.length || g.boundaryTriIds?.length);
+      const surface_tris = usesSurface ? collectLoadSurface(groups, mesh, l.id).surface_tris : [];
+      const edge_segments = usesSurface ? [] : collectEdgeSegments(groups);
+      if (!usesSurface && groups.some(g => !g.edgeSegments?.length || g.edgeSegments.length % 2 !== 0 ||
+        g.edgeSegments.some(node => node >= mesh.nodeCoordsF64.length / 3))) {
+        throw new Error(`Load "${l.id}" has no compatible shell edge segments on one or more targets.`);
+      }
       if (l.kind === "force") {
         loads.push({ kind: "total_face_force", surface_tris, edge_segments, force_n: l.vectorN });
       } else {

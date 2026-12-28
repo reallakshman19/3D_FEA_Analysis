@@ -371,6 +371,54 @@ fn stress_linearization_separates_membrane_and_bending_exactly() {
 }
 
 #[test]
+fn stress_linearization_rejects_an_endpoint_outside_the_solid() {
+    let coords = [0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0., 1.];
+    let mut tensor = [0.; 24];
+    for node_tensor in tensor.chunks_exact_mut(6) {
+        node_tensor[0] = 100e6;
+    }
+
+    let inside = linearize_stress_along_line(
+        &coords, &[0, 1, 2, 3], ElementType::Tet4, &tensor, [0.1, 0.1, 0.1], [0.4, 0.1, 0.1], 41,
+    ).unwrap();
+    assert!((inside.membrane_tensor_pa[0] - 100e6).abs() < 1.0);
+    let error = linearize_stress_along_line(
+        &coords, &[0, 1, 2, 3], ElementType::Tet4, &tensor, [-0.2, 0.1, 0.1], [0.4, 0.1, 0.1], 41,
+    ).unwrap_err();
+    assert!(error.contains("inside the solid"));
+}
+
+#[test]
+fn stress_linearization_rejects_a_void_between_samples() {
+    // On y = z = 0.05, the first element ends at x = 0.36 and the second
+    // begins at x = 0.365. None of the five stations falls in the gap.
+    let coords = [
+        0., 0., 0., 0.4, 0., 0., 0., 1., 0., 0., 0., 1.,
+        0.365, 0., 0., 1.215, 0., 0., 0.365, 1., 0., 0.365, 0., 1.,
+    ];
+    let error = linearize_stress_along_line(
+        &coords, &[0, 1, 2, 3, 4, 5, 6, 7], ElementType::Tet4, &[0.; 48],
+        [0., 0.05, 0.05], [1., 0.05, 0.05], 5,
+    ).unwrap_err();
+    assert!(error.contains("inside the solid"));
+}
+
+#[test]
+fn stress_linearization_checks_curved_tet10_boundaries() {
+    let coords = [
+        0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0., 1.,
+        0.5, 0., 0.02, 0.5, 0.5, 0.02, 0., 0.5, 0.02,
+        0., 0., 0.5, 0., 0.5, 0.5, 0.5, 0., 0.5,
+    ];
+    let conn = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+    let recover = |z| linearize_stress_along_line(
+        &coords, &conn, ElementType::Tet10, &[0.; 60], [0.2, 0.25, z], [0.5, 0.25, z], 41,
+    );
+    assert!(recover(0.12).is_ok());
+    assert!(recover(0.01).unwrap_err().contains("curved Tet10 boundary"));
+}
+
+#[test]
 fn tet10_duffy_consistent_mass_matches_closed_form_exactly() {
     let coords = vec![
         0.0, 0.0, 0.0,  1.0, 0.0, 0.0,  0.0, 1.0, 0.0,  0.0, 0.0, 1.0,

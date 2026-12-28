@@ -3,6 +3,9 @@ use crate::stress::{principal_stresses, von_mises_from_tensor};
 use crate::types::ElementType;
 use serde::Serialize;
 
+#[path = "post_path.rs"]
+mod path;
+
 const TET10_SUBTETS: [[usize; 4]; 8] = [
     [0, 4, 6, 7],
     [4, 1, 5, 9],
@@ -318,6 +321,10 @@ pub fn linearize_stress_along_line(
         ElementType::Tet10 => 10,
     };
     let elem_count = elem_conn.len() / stride;
+    if coords.len() % 3 != 0 || nodal_stress_tensor_f32.len() != coords.len() * 2 {
+        return Err("Stress linearization requires one full tensor per solid mesh node.".into());
+    }
+    path::require_contained(coords, elem_conn, stride, point_a, point_b, thickness)?;
 
     let mut aabbs: Vec<([f64; 3], [f64; 3])> = Vec::with_capacity(elem_count);
     for elem in elem_conn.chunks_exact(stride) {
@@ -399,15 +406,12 @@ pub fn linearize_stress_along_line(
             }
         }
 
-        let (inside_solid, t_val) = match hit_tensor {
-            Some(t) => (true, t),
-            None => (false, [0.0; 6]),
-        };
+        let t_val = hit_tensor.ok_or(path::OUTSIDE_SOLID)?;
         let principals = principal_stresses(t_val);
         samples.push(PathSamplePoint {
             distance_m: frac * thickness,
             position: pos,
-            inside_solid,
+            inside_solid: true,
             stress_tensor_pa: t_val,
             von_mises_pa: von_mises_from_tensor(t_val),
             tresca_pa: principals[0] - principals[2],

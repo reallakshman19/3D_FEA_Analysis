@@ -1,7 +1,13 @@
 import {crossVec3,dotVec3,subVec3,type FeaStudySpec,type VolumeMeshPayload,type Vec3} from "@g3d/core-contracts";
 function group(mesh:VolumeMeshPayload,n:number){const g=mesh.physicalGroups.find(g=>g.name==="face_"+n);if(!g?.nodeIndices.length)throw Error("Bearing required physical group "+n+" missing.");return g;}
 export function buildBearingConfig(study:FeaStudySpec,mesh:VolumeMeshPayload){
- const p=study.bearingStudy!;if(!p||!study.loads.some(l=>l.id==="bearing_source_load"))throw Error("Apply the bearing study again.");
+ const p=study.bearingStudy;
+ const [load]=study.loads;
+ if(!p||load?.id!=="bearing_source_load"||load.kind!=="force")throw Error("Apply the bearing study again.");
+ if(study.loads.length!==1||load.targets.length!==1||load.targets[0].kind!=="face"||
+    load.targets[0].nodeId!==study.targetNodeIds[0]||load.targets[0].entityId!==(p.mode==="compression"?960004:960003)){
+   throw Error("The bearing study requires its configured patch load. Reapply the study and remove any additional loads.");
+ }
  const a=group(mesh,960001),b=group(mesh,960002),rims=Array.from(new Set([...a.nodeIndices,...b.nodeIndices])),pos=(i:number)=>Array.from(mesh.nodeCoordsF64.slice(i*3,i*3+3)) as Vec3;
  const constraints:unknown[]=[{kind:"sliding_plane",node_indices:rims,normal:p.normal},{kind:"sliding_plane",node_indices:rims,normal:p.transverse},{kind:"sliding_plane",node_indices:[a.nodeIndices[0]],normal:p.axis}];
  const patch=(opposite:boolean)=>{

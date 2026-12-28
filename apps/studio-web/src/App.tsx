@@ -280,7 +280,7 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
 
   const handleRunLinearization = async (pointA: Vec3, pointB: Vec3, numSamples: number) => {
     if (!activeMesh || !activeResult || !simulationActions?.linearizeStress) return;
-    setLinBusy(true); setLinError(null);
+    setLinBusy(true); setLinError(null); setLinearization(null);
     try { setLinearization(await simulationActions.linearizeStress(activeMesh, activeResult, pointA, pointB, numSamples)); }
     catch (err) { setLinError(err instanceof Error ? err.message : String(err)); }
     finally { setLinBusy(false); }

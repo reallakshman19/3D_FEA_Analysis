@@ -33,16 +33,17 @@ export function estimateStudyMemory(mesh: VolumeMeshPayload): {
 export function resolveStudyMaterial(
   doc: Generic3dDocument,
   study: FeaStudySpec
-): { materialName: string; props: EngineeringMaterialProps } {
-  for (const nodeId of study.targetNodeIds) {
-    const node = doc.nodes[nodeId];
-    if (!node || !("materialId" in node)) continue;
-    const mat = doc.materials[node.materialId];
-    if (mat?.engineering) return { materialName: mat.name, props: mat.engineering };
+): { materialName: string; props: EngineeringMaterialProps; targetNodeId: string } {
+  const targetNodeId = study.targetNodeIds[0] ?? doc.rootNodeIds.at(-1);
+  const node = targetNodeId ? doc.nodes[targetNodeId] : undefined;
+  if (!targetNodeId || !node) {
+    throw new Error("Select an existing analysis body and assign it an engineering material.");
   }
-  const fallback = Object.values(doc.materials).find((m) => m.engineering);
-  if (fallback?.engineering) return { materialName: fallback.name, props: fallback.engineering };
-  throw new Error("No engineering material properties (E, nu, yield) found on target solids.");
+  const material = "materialId" in node ? doc.materials[node.materialId] : undefined;
+  if (!material?.engineering) {
+    throw new Error(`Assign an engineering material to analysis body "${node.name}".`);
+  }
+  return { materialName: material.name, props: material.engineering, targetNodeId };
 }
 
 /** The mesh delivered to every numerical route must be valid, not merely the corner tetrahedron. */
