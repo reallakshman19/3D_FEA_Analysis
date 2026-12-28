@@ -1,0 +1,20 @@
+import type {Generic3dDocument,FeaStudySpec} from "@g3d/core-contracts";
+import {parseProjectJson} from "../state/projectArchive";
+export function withActiveStudy(doc:Generic3dDocument,study:FeaStudySpec):Generic3dDocument{
+ const {cachedMeshAssetHash,cachedResultAssetHash,...safe}=study;
+ return {...doc,studies:{[study.id]:safe}};
+}
+export function readBenchmarkProject(text:string):{document:Generic3dDocument;study:FeaStudySpec}{
+ const document=parseProjectJson(text);
+ if(Object.values(document.nodes).some(n=>n.type==="imported_mesh"))throw Error("This JSON reader supports parametric geometry only; imported-asset project archives need their assets.");
+ const studies=Object.values(document.studies??{});
+ if(studies.length!==1)throw Error("Expected a single explicitly saved active analysis study.");
+ const study=studies[0];
+ if(!study||typeof study.id!=="string"||!Array.isArray(study.targetNodeIds)||study.targetNodeIds.length===0||
+ !study.targetNodeIds.every(id=>document.nodes[id])||!Array.isArray(study.constraints)||!Array.isArray(study.loads)||!study.meshSettings||
+ !["linear_static","shell_nozzle","modal","buckling","thermal_steady","coupled_thermal_static"].includes(study.analysisType))throw Error("Saved analysis study is invalid.");
+ for(const x of [...study.constraints,...study.loads]){
+  if("targets" in x&&(!Array.isArray(x.targets)||!x.targets.every(t=>document.nodes[t.nodeId])))throw Error("Saved study contains missing geometry targets.");
+ }
+ return {document,study:withActiveStudy(document,study).studies![study.id]};
+}

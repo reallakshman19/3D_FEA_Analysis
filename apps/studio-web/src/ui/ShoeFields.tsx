@@ -1,0 +1,7 @@
+import {defaultShoe,type DisplayUnit,type ShoeDimensions} from "@g3d/core-contracts";
+import type {PvComponentSpec} from "./pvPipingTypes";
+import {displayToMeters,metersToDisplay} from "./units";
+export function ShoeFields({spec,displayUnit,onChange}:{spec:PvComponentSpec;displayUnit:DisplayUnit;onChange:(s:PvComponentSpec)=>void}){
+ const d=spec.shoe??defaultShoe(),labels:Record<keyof ShoeDimensions,string>={webLengthM:"Web length",webThicknessM:"Web thickness",gussetSpanM:"Gusset span",gussetThicknessM:"Gusset thickness",gussetSpacingM:"Gusset center spacing",heightM:"Shoe height from carrier OD",padLengthM:"Pad length",padArcWidthM:"Pad arc width",padThicknessM:"Pad thickness",weldLegM:"Weld leg (source station metadata)"};
+ return <section className="space-y-2 border rounded border-sky-800 p-2"><b>Pipe shoe · longitudinal web and two transverse gussets</b><div className="grid grid-cols-2 gap-2">{(Object.keys(labels) as (keyof ShoeDimensions)[]).map(k=><label key={k}>{labels[k]} ({displayUnit})<input type="number" className="w-full rounded bg-slate-950 p-1" value={Number(metersToDisplay(d[k],displayUnit).toFixed(6))} onChange={e=>onChange({...spec,shoe:{...d,[k]:displayToMeters(Number(e.target.value),displayUnit)}})}/></label>)}</div><p className="text-amber-300">Shoe shell uses explicit welded plate midsurfaces; physical solid CAD joins carrier, pad and plates, without explicit weld beads. Weld toe stress qualification is separate.</p></section>;
+}

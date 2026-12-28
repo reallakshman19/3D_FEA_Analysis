@@ -1,0 +1,16 @@
+node_modules/
+dist/
+target/
+__pycache__/
+*.log
+*.zip
+*.7z
+.env
+.env.*
+benchmark-evidence/
+*.g3d.json
+*.inp
+*.frd
+*.dat
+*.sta
+.DS_Store

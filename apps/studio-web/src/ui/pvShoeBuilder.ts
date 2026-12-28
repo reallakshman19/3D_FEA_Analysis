@@ -1,0 +1,27 @@
+import {IDENTITY_TRANSFORM,DEFAULT_WORKPLANE_XY_ID,type PrimitiveOp,type SolidNode,type MetadataMap,type Transform3D,type Vec3} from "@g3d/core-contracts";
+import {eulerDegToQuat} from "./pvPipingLibrary";
+import type {PvComponentSpec} from "./pvPipingTypes";
+export function shoeError(s:PvComponentSpec):string|null{
+ if(s.kind!=="pipe_shoe")return null;
+ const d=s.shoe,r=s.innerDiameterM/2+s.wallThicknessM;
+ if(!d||!Object.values(d).every(Number.isFinite)||!Number.isFinite(r)||r<=0||s.wallThicknessM<=0||Math.min(d.webLengthM,d.webThicknessM,d.gussetSpanM,d.gussetThicknessM,d.gussetSpacingM,d.heightM,d.padLengthM,d.padArcWidthM,d.padThicknessM)<=0)return "All shoe geometry dimensions must be positive.";
+ if(d.gussetSpacingM>d.webLengthM||d.gussetSpacingM/2+d.gussetThicknessM/2>d.padLengthM/2||d.padLengthM>s.lengthM||d.padArcWidthM>=Math.PI*r||d.gussetSpanM/2>=r*Math.sin(d.padArcWidthM/(2*r))||d.heightM<=d.padThicknessM||d.weldLegM<0)return "Shoe plates and pad must fit the carrier and web span.";
+ return null;
+}
+export function buildPipeShoeNodes(s:PvComponentSpec,id:string,materialId:string,transform:Transform3D,metadata:MetadataMap){
+ const error=shoeError(s);if(error)throw Error(error);
+ const d=s.shoe!,ri=s.innerDiameterM/2,ro=ri+s.wallThicknessM,L=s.lengthM,xc=L/2,top=ro+d.heightM,rot=eulerDegToQuat(0,0,-90);
+ const nodes:SolidNode[]=[];
+ const primitive=(suffix:string,name:string,op:PrimitiveOp,pose:Transform3D=IDENTITY_TRANSFORM)=>{const k=id+suffix;nodes.push({id:k,name,type:"primitive",visible:true,transform:pose,materialId,op,modifiers:[]});return k;};
+ const bool=(suffix:string,name:string,booleanOp:"union"|"subtract"|"intersect",operandIds:string[],pose:Transform3D=IDENTITY_TRANSFORM,meta?:MetadataMap)=>{const k=id+suffix;nodes.push({id:k,name,type:"boolean",visible:true,transform:pose,materialId,booleanOp,operandIds,modifiers:[],metadata:meta});return k;};
+ const cylinder=(suffix:string,name:string,r:number,l:number)=>primitive(suffix,name,{kind:"cylinder",radiusTop:r,radiusBottom:r,height:l,segments:48},{...IDENTITY_TRANSFORM,position:[xc,0,0],rotation:rot});
+ const carrier=cylinder("_carrier","Carrier outer",ro,L),bore=cylinder("_bore","Carrier bore",ri,L+.04),pOuter=cylinder("_pad_cyl","Conformal pad outer",ro+d.padThicknessM,d.padLengthM);
+ const theta=d.padArcWidthM/(2*ro),R=2*(ro+d.padThicknessM)/Math.cos(theta);
+ const wedge=primitive("_pad_sector","Pad angular boundary",{kind:"extrude",workplaneId:DEFAULT_WORKPLANE_XY_ID,outerLoop2d:[[0,0],[R*Math.cos(theta),-R*Math.sin(theta)],[R*Math.cos(theta),R*Math.sin(theta)]],depth:d.padLengthM},{...IDENTITY_TRANSFORM,position:[xc-d.padLengthM/2,0,0],rotation:[.5,.5,.5,.5]});
+ const pad=bool("_pad","Conformal arc-length pad","intersect",[pOuter,wedge]);
+ const plate=(suffix:string,name:string,x:number,length:number,width:number)=>primitive(suffix,name,{kind:"box",size:[length,top,width],centered:true},{...IDENTITY_TRANSFORM,position:[x,top/2,0] as Vec3});
+ const web=plate("_web","Shoe longitudinal web",xc,d.webLengthM,d.webThicknessM),g1=plate("_g1","Shoe end gusset A",xc-d.gussetSpacingM/2,d.gussetThicknessM,d.gussetSpanM),g2=plate("_g2","Shoe end gusset B",xc+d.gussetSpacingM/2,d.gussetThicknessM,d.gussetSpanM);
+ const all=bool("_union","Joined parent, pad and plate steel (no explicit weld bead)","union",[carrier,pad,web,g1,g2]);
+ bool("",s.name,"subtract",[all,bore],transform,metadata);
+ return {rootNodeId:id,nodes};
+}

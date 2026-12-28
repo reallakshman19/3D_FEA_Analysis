@@ -1,0 +1,17 @@
+import {describe,it,expect} from "vitest";
+import {classifyExactBranchFaces,type BranchFaceWitness} from "../../../packages/mesher-gmsh/src/exactBranchFaces";
+import type {CylindricalNozzleMeshProfile,Vec3} from "@g3d/core-contracts";
+import type {ParsedFaceHint} from "../../../packages/mesher-gmsh/src/faceGeoMatch";
+const p:CylindricalNozzleMeshProfile={origin:[0,0,0],hostAxis:[1,0,0],attachmentAxis:[0,1,0],stationM:.4953,hostOuterRadiusM:.127,hostThicknessM:.00254,attachmentOuterRadiusM:.0635,attachmentThicknessM:.00508,exactBranchMidsurface:true};
+const circle=(r:number,z:number,neck=false)=>Array.from({length:12},(_,i)=>{const a=i*Math.PI/6;return (neck?[p.stationM+r*Math.cos(a),z,r*Math.sin(a)]:[z,r*Math.cos(a),r*Math.sin(a)]) as Vec3;});
+const cyl=(tag:number,r:number,neck=false):BranchFaceWitness=>({tag,points:[...circle(r,neck?.13:0,neck),...circle(r,neck?.4953:.9906,neck)],normals:[[0,0,1]]});
+const rim=(tag:number,z:number,outer:number,inner:number,n:Vec3,neck=false):BranchFaceWitness=>({tag,points:[...circle(outer,z,neck),...circle(inner,z,neck)],normals:[n]});
+const faces=[cyl(1,.127),rim(2,0,.127,.12446,[-1,0,0]),rim(3,.9906,.127,.12446,[1,0,0]),cyl(4,.0635,true),cyl(5,.12446),rim(6,.4953,.0635,.05842,[0,1,0],true),cyl(7,.05842,true)];
+const targets:ParsedFaceHint[]=[{cleanName:"start",point:[0,.12573,0],normal:[-1,0,0],toleranceM:1e-5},{cleanName:"end",point:[.9906,.12573,0],normal:[1,0,0],toleranceM:1e-5},{cleanName:"tip",point:[.55626,.4953,0],normal:[0,1,0],toleranceM:1e-5,attachmentTip:[.4953,.4953,0]}];
+describe("exact open branch physical face custody",()=>{
+ it("classifies the thick neck end ring by its actual plane and both radii, not host strip width",()=>{const got=classifyExactBranchFaces(p,faces,targets);expect([...got]).toEqual([[1,"hostOuter"],[2,"rim"],[3,"rim"],[4,"neckOuter"],[5,"hostInner"],[6,"rim"],[7,"neckInner"]]);});
+ it("rejects a mixed cylindrical face",()=>expect(()=>classifyExactBranchFaces(p,faces.map(f=>f.tag===4?{...f,points:[...f.points,...circle(.05842,.3,true)]}:f),targets)).toThrow(/Unclassified/));
+ it("rejects a false end-plane or missing annular wall",()=>{expect(()=>classifyExactBranchFaces(p,faces.map(f=>f.tag===6?{...f,points:circle(.0635,.4953,true)}:f),targets)).toThrow(/Unclassified/);expect(()=>classifyExactBranchFaces(p,faces.map(f=>f.tag===6?{...f,normals:[[0,0,1]]}:f),targets)).toThrow(/Unclassified/);});
+ it("rejects source wall mismatch and missing or duplicate target",()=>{expect(()=>classifyExactBranchFaces({...p,attachmentThicknessM:.003556},faces,targets)).toThrow();expect(()=>classifyExactBranchFaces(p,faces,targets.slice(0,2))).toThrow(/three distinct/);expect(()=>classifyExactBranchFaces(p,faces,[targets[0],targets[0],targets[2]])).toThrow(/three distinct/);expect(()=>classifyExactBranchFaces(p,faces,[targets[0],targets[1],{...targets[2],attachmentTip:[.4953,.4,0]}])).toThrow(/three distinct/);});
+ it("rejects missing cavity or duplicate BRep tags, excludes repad and invalid basis",()=>{expect(()=>classifyExactBranchFaces(p,faces.filter(f=>f.tag!==7),targets)).toThrow(/missing/);expect(()=>classifyExactBranchFaces(p,[...faces,faces[0]],targets)).toThrow(/Invalid exact branch/);expect(()=>classifyExactBranchFaces({...p,padThicknessM:.005},faces,targets)).toThrow(/unpadded/);expect(()=>classifyExactBranchFaces({...p,attachmentAxis:[1,0,0]},faces,targets)).toThrow(/Invalid exact branch/);});
+});

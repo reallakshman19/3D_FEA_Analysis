@@ -1,0 +1,31 @@
+name: Development verification
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck:src
+      - run: npm run typecheck:test
+      - run: npm test
+      - run: npm run build
+      - run: npm run check:dist
+  native-rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: crates/fea-kernel-rs
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --release --locked
