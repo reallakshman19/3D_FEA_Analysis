@@ -1,10 +1,10 @@
-import {analysisInputSha,analysisMeshSha} from "@g3d/core-contracts";
+import {analysisInputSha,analysisMeshSha,applyDeltaOp} from "@g3d/core-contracts";
 import {MATERIAL_PRESETS,nominalYieldPa,studyTargetMaterial} from "../src/ui/materialLibrary";
 import type { FeaResultPayload, StressLinearizationPayload, VolumeMeshPayload } from "@g3d/core-contracts";
 import { describe, expect, it } from "vitest";
 import { buildDemoPreset } from "../src/ui/demoModels";
 import { buildEngineeringReportHtml,reportInputWithIdentity } from "../src/ui/engineeringReport";
-import { computeMeshBounds, extractActiveScalarArray } from "../src/ui/studioHelpers";
+import { computeMeshBounds, extractActiveScalarArray, assignStudyMaterialCommand } from "../src/ui/studioHelpers";
 import { resolveSlicePlaneEquation } from "../src/ui/VolumetricSlicePanel";
 
 describe("Phase C Interactive CAE Post-Processing & Engineering Report", () => {
@@ -110,6 +110,17 @@ describe("Phase C Interactive CAE Post-Processing & Engineering Report", () => {
     node.materialId=al.id;
     const stale=await reportInputWithIdentity(input);expect(stale.freshness).toBe("stale");expect(stale.staticResult).toBeNull();
     expect(buildEngineeringReportHtml(stale)).not.toContain("150.000 MPa");
+  });
+  it("assigns material to the same fallback body as the blank-study solver before face binding",()=>{
+    const d=buildDemoPreset("cantilever_beam"),doc=d.document,study={...d.study,targetNodeIds:[]};
+    const id=doc.rootNodeIds.at(-1)!,steel=MATERIAL_PRESETS.find(m=>m.id==="mat_steel_a36")!,al=MATERIAL_PRESETS.find(m=>m.id==="mat_al_6061_t6")!;
+    const node=doc.nodes[id];if(!("materialId" in node))throw Error("Expected solid");
+    doc.materials={[al.id]:al};node.materialId=al.id;
+    const cmd=assignStudyMaterialCommand(doc,study,steel);
+    const assigned=cmd.forwardOps.reduce((cur,op)=>applyDeltaOp(cur,op),doc);
+    expect(studyTargetMaterial(assigned,study)?.id).toBe(steel.id);
+    const undone=cmd.inverseOps.reduce((cur,op)=>applyDeltaOp(cur,op),assigned);
+    expect(studyTargetMaterial(undone,study)?.id).toBe(al.id);
   });
   it("holds all six elastic-only reference strengths while retaining nominal values",()=>{
     const refs=MATERIAL_PRESETS.filter(m=>m.id.endsWith("_ref"));
