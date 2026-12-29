@@ -1297,6 +1297,7 @@ fn solve_single_mesh(
         .clone();
 
     let audit = EquilibriumAudit {
+        support_reactions:None,
         total_applied_force_n: total_app_f,
         total_reaction_force_n: total_reac_f,
         force_balance_scale_n:f_scale,

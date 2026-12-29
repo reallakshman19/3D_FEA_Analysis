@@ -119,6 +119,8 @@ pub struct SolveConfig {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct EquilibriumAudit {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub support_reactions: Option<crate::support_reaction_audit::SupportReactionAudit>,
     pub total_applied_force_n: [f64; 3],
     pub total_reaction_force_n: [f64; 3],
     pub force_balance_rel_error: f64,

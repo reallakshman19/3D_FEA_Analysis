@@ -56,9 +56,10 @@ function collectReferencedFaceTags(study: FeaStudySpec): Record<number, string> 
 }
 
 export function createSimulationBridge(kernel: SolidKernelPort): SimulationActions {
+  let tracker: ReturnType<typeof import("./analysisQualificationTracker")["createQualificationTracker"]> | undefined;
   let activeCancelToken: WorkerCancelToken | null = null;
 
-  return {
+  const actions: SimulationActions = {
     async evaluateSphericalWrc(input){const {evaluateWrc537Spherical}=await import("@g3d/solver-fea");return evaluateWrc537Spherical(input);},
     async runStudy(
       doc: Generic3dDocument,
@@ -239,9 +240,15 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
       triggerBrowserDownload(`${doc.name.replace(/\s+/g, "_")}.step`, safe, "application/step");
     },
 
-    async exportCalculixInp(doc: Generic3dDocument, study: FeaStudySpec, mesh: VolumeMeshPayload) {
-      const { exportCalculixInp } = await import("@g3d/exporter-fea");
-      triggerBrowserDownload(`${study.id}.inp`, exportCalculixInp(doc, study, mesh), "text/plain;charset=utf-8");
+    async exportCalculixInp(doc: Generic3dDocument, study: FeaStudySpec, mesh: VolumeMeshPayload,result?:FeaResultPayload) {
+      const {createCalculixDeck}=await import("@g3d/exporter-fea");
+      let resolved,reason;
+      try{resolved=await (await import("./resolvedEngineeringExport")).resolveEngineeringExport(doc,study,mesh);}catch(err){reason=err instanceof Error?err.message:String(err);}
+      const deck=createCalculixDeck(doc,study,mesh,resolved,reason);
+      const suffix=deck.status==="geometry_only"?"_GEOMETRY_ONLY":deck.status==="mapped_shell_alternative"?"_SHELL_ALTERNATIVE":"_STATIC";
+      triggerBrowserDownload(`${study.id}${suffix}.inp`,deck.text,"text/plain;charset=utf-8");
+      triggerBrowserDownload(`${study.id}${suffix}.receipt.json`,JSON.stringify({status:deck.status,reasons:deck.reasons,audit:deck.audit,receipt:deck.receipt,solverEquilibrium:deck.status!=="geometry_only"?result?.equilibriumAudit:undefined,solverSummary:deck.status!=="geometry_only"&&result?{maxDisplacementM:result.maxDisplacementM,maxVonMisesPa:result.maxVonMisesPa,solverUsed:result.solverUsed}:undefined,resolvedSupportIds:resolved?.supportIds},null,2),"application/json");
+      return deck.status==="geometry_only"?"Geometry-only export: "+deck.reasons[0]:"Mapped analysis deck exported; independent CalculiX result not yet verified.";
     },
 
     async exportParaViewVtu(mesh: VolumeMeshPayload, result?: FeaResultPayload) {
@@ -249,4 +256,13 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
       triggerBrowserDownload("fea_results.vtu", exportParaViewVtu(mesh, result), "application/xml;charset=utf-8");
     },
   };
+  return {...actions, async runStudy(doc,study,onProgress) {
+    const {beginEngineeringReceipt,finishEngineeringReceipt,createQualificationTracker}=await import("./analysisQualificationTracker");
+    tracker??=createQualificationTracker();
+    const {normalized,inputSha256}=await beginEngineeringReceipt(doc,study);
+    const out=await actions.runStudy(doc,normalized,onProgress);
+    await finishEngineeringReceipt(normalized,inputSha256,out);
+    await tracker(doc,normalized,out);
+    return out;
+  }};
 }
