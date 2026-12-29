@@ -49,6 +49,7 @@ export interface PhysicalGroupSet {
   edgeSegments?: Uint32Array;
   shellOutwardPressure?: boolean;
   /** Original exterior B-Rep cylinder witness, before shared-node midsurface offset. */
+  qualifiedShoeFootprint?:{areaM2:number;centroid:Vec3;sourcePoint:Vec3};
   qualifiedFootprint?:{tipCenter:Vec3;centroid:Vec3;areaM2:number;plugFactor:number};
   qualifiedCylinder?: {innerRadiusM:number;outerRadiiM:number[];maxDeviationM:number;maxOffsetM:number;sourceSurface?:"inner"|"outer"};
   averageNormal?: Vec3;

@@ -1,9 +1,15 @@
+import {sampleUnpaddedShoeSolidStress} from "./unpaddedShoeSolidStress";
+import {sampleUnpaddedShoeStress} from "./unpaddedShoeStress";
 import {projectSurfaceTriangle,tet10BoundaryFaceIds} from "./surfaceStationProjection";
 import {dotVec3,subVec3,shoePhysicalGussetStation,type ShoeStudyResult,type Vec3,type ShoeMeshProfile,type FeaResultPayload,type VolumeMeshPayload,type ShoeStudySettings} from "@g3d/core-contracts";
 function normalStress(s:number[],a:Vec3){return a[0]*(s[0]*a[0]+s[3]*a[1]+s[5]*a[2])+a[1]*(s[3]*a[0]+s[1]*a[1]+s[4]*a[2])+a[2]*(s[5]*a[0]+s[4]*a[1]+s[2]*a[2]);}
 /** Source IIW 0.4t/1.0t stations, signed directional stress. Candidate only:
  * the shell's recovered nodal layer interpolation is not a weld-resolved solid hot spot. */
 export function sampleShoeStress(p:ShoeMeshProfile,s:ShoeStudySettings,mesh:VolumeMeshPayload,result:FeaResultPayload):NonNullable<ShoeStudyResult["hotSpots"]>{
+ if(p.dimensions.arrangement){
+  if(!mesh.shellMeta?.isShellMesh)return sampleUnpaddedShoeSolidStress(p,s,mesh,result);
+  return sampleUnpaddedShoeStress(p,s,mesh,result);
+ }
  const d=p.dimensions,t=p.hostThicknessM,R=p.innerRadiusM+t/2,Ro=R+t/2,xc=p.lengthM/2,T=t+d.padThicknessM;
  const specs=[{id:"gussetEnd",x:d.gussetSpacingM/2,arc:-(R*Math.asin(d.gussetSpanM/(2*R))+d.weldLegM),dx:0,ds:-1,wall:T},{id:"webSide",x:0,arc:-(d.webThicknessM/2+d.weldLegM),dx:0,ds:-1,wall:T},{id:"padEnd",x:d.padLengthM/2+d.weldLegM,arc:0,dx:1,ds:0,wall:t},{id:"padSide",x:0,arc:-(d.padArcWidthM*R/(2*Ro)+d.weldLegM),dx:0,ds:-1,wall:t}];
  const requested=s.direction==="toward"?[["gussetEnd","top"],["webSide","bottom"],["padEnd","top"]]:s.direction==="along"?[["padEnd","top"]]:[["gussetEnd","top"],["gussetEnd","bottom"],["webSide","top"],["padSide","top"]];

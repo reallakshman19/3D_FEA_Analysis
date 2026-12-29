@@ -1,15 +1,27 @@
 import type {Vec3} from "./math3d";
-export interface ShoeDimensions{webLengthM:number;webThicknessM:number;gussetSpanM:number;gussetThicknessM:number;gussetSpacingM:number;heightM:number;padLengthM:number;padArcWidthM:number;padThicknessM:number;weldLegM:number}
+export type ShoeArrangement="A"|"B"|"E"|"I"|"J";
+export interface ShoeDimensions{webLengthM:number;webThicknessM:number;gussetSpanM:number;gussetThicknessM:number;gussetSpacingM:number;heightM:number;padLengthM:number;padArcWidthM:number;padThicknessM:number;weldLegM:number;arrangement?:ShoeArrangement}
 export interface ShoeMeshProfile{dimensions:ShoeDimensions;innerRadiusM:number;hostThicknessM:number;lengthM:number;origin:Vec3;axis:Vec3;up:Vec3;transverse:Vec3}
 export function parseShoe(value:unknown):ShoeDimensions{
  if(typeof value!=="string")throw Error("Shoe dimensions absent");const x=JSON.parse(value) as ShoeDimensions;
  for(const k of ["webLengthM","webThicknessM","gussetSpanM","gussetThicknessM","gussetSpacingM","heightM","padLengthM","padArcWidthM","padThicknessM","weldLegM"] as const)if(!Number.isFinite(x[k])||x[k]<0)throw Error("Invalid shoe "+k);
+ if(x.arrangement!==undefined&&!["A","B","E","I","J"].includes(x.arrangement))throw Error("Unknown shoe arrangement");
  return x;
 }
 export function defaultShoe():ShoeDimensions{return {webLengthM:.3,webThicknessM:.01,gussetSpanM:.12,gussetThicknessM:.01,gussetSpacingM:.3,heightM:.2,padLengthM:.4,padArcWidthM:.3,padThicknessM:.00927,weldLegM:.006};}
 
-export interface ShoeStudySettings{geometryKey:string;direction:"toward"|"along"|"across";forceN:number;unitDirection:Vec3}
-export interface ShoeStudyResult{movementUm:number;key:string;method:string;hotSpots?:Array<{id:string;face:string;samples:Array<{distanceM:number;stressMpa:number;pointM?:Vec3;surfaceGapM?:number}|null>;hotSpotMpa:number|null}>}
+export interface ShoeWeldStation{id:string;plateIndex:number;edge:"side"|"end";component:"axial"|"hoop";sign:-1|1;toeXM:number;toeArcM:number}
+export function parseShoeWeldStationPlan(value:unknown):ShoeWeldStation[]{
+ const rows=Array.isArray(value)?value:(value&&typeof value==="object"?(value as {stations?:unknown}).stations:undefined);
+ if(!Array.isArray(rows)||!rows.length||rows.length>1000)throw Error("Expected 1–1000 source station coordinates.");
+ const ids=new Set<string>();return rows.map((a:unknown)=>{
+  if(!a||typeof a!=="object")throw Error("Invalid source station.");
+  const r=a as ShoeWeldStation;if(typeof r.id!=="string"||!r.id||ids.has(r.id)||!Number.isInteger(r.plateIndex)||r.plateIndex<0||!["side","end"].includes(r.edge)||!["axial","hoop"].includes(r.component)||![-1,1].includes(r.sign)||!Number.isFinite(r.toeXM)||!Number.isFinite(r.toeArcM))throw Error("Invalid or duplicate source station.");
+  ids.add(r.id);return {id:r.id,plateIndex:r.plateIndex,edge:r.edge,component:r.component,sign:r.sign,toeXM:r.toeXM,toeArcM:r.toeArcM};
+ });
+}
+export interface ShoeStudySettings{geometryKey:string;direction:"toward"|"along"|"across";forceN:number;unitDirection:Vec3;stationPlan?:ShoeWeldStation[]}
+export interface ShoeStudyResult{movementUm:number;key:string;method:string;hotSpots?:Array<{id:string;face:string;station?:ShoeWeldStation;localHotSpotMpa?:number|null;sectionLocalMpa?:number|null;samples:Array<{distanceM:number;stressMpa:number;localStressMpa?:number;beamStressMpa?:number;pointM?:Vec3;surfaceGapM?:number}|null>;hotSpotMpa:number|null}>}
 
 /** Physical outer-pad gusset toe, W source quarter-model station. No weld bead
  * is modelled; the weld leg only offsets the extrapolation datum. */

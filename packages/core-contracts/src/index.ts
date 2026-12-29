@@ -12,6 +12,7 @@ export * from "./branchFlex";
 export * from "./shellStressLayers";
 export * from "./radialThermal";
 export * from "./shoeSpec";
+export * from "./shoeArrangement";
 export * from "./bearingStudy";
 export * from "./meshZones";
 export * from "./trunnionHotspot";
@@ -24,3 +25,5 @@ export * from "./axisymmetricSector";
 export * from "./vesselSkirtGeometry";
 
 export * from "./skirtJunction";
+
+export * from "./shoeEmpirical";

@@ -12,12 +12,15 @@ impl RingReduction{
   let n=coords.len()/3;let mut group_of=vec![None;n];
   let mut centres=Vec::new();
   for (i,group) in groups.iter().enumerate(){
-   if group.len()<3{return Err("Rigid ring requires at least three non-collinear nodes".into())}
+   if group.len() < (if stride==6{2}else{3}){return Err("Rigid coupling requires distinct shell line nodes or at least three non-collinear solid nodes".into())}
    let mut c=[0.;3];
    for &node in group.iter(){let k=node as usize;if k>=n||group_of[k].is_some()||fixed[k*stride..(k+1)*stride].iter().any(|x|*x){return Err("Rigid ring node is duplicated, out of range or restrained".into())}group_of[k]=Some(i);for j in 0..3{c[j]+=coords[k*3+j]/group.len() as f64;}}
    let p=|id:u32|[coords[3*id as usize]-c[0],coords[3*id as usize+1]-c[1],coords[3*id as usize+2]-c[2]];
    let radius=group.iter().map(|id|norm3(p(*id))).fold(0.,f64::max);
-   if radius<1e-9||!group.iter().any(|id|norm3(cross3(p(group[0]),p(*id)))>radius*radius*1e-6){return Err("Degenerate rigid ring".into())}
+   // A shell cap line has explicit rotational DOFs, so a rotation about the line
+   // remains an independent energy-bearing coordinate. A translational-only
+   // solid collinear ring cannot represent that rotation and remains refused.
+   if radius<1e-9||(stride!=6&&!group.iter().any(|id|norm3(cross3(p(group[0]),p(*id)))>radius*radius*1e-6)){return Err("Degenerate rigid ring".into())}
    centres.push((c,radius));
   }
   let mut rows=vec![Vec::new();n*stride];let mut size=0;
@@ -49,6 +52,15 @@ impl RingReduction{
 #[cfg(test)]
 mod tests{
  use super::*;
+ #[test]fn shell_line_has_independent_twist_but_solid_line_does_not(){
+  let coords=[-1.,0.,0.,0.,0.,0.,1.,0.,0.];
+  let c=[BoundaryConstraint::RigidRing{node_indices:vec![0,1,2]}];
+  let r=RingReduction::build(&coords,6,&[false;18],&c).unwrap().unwrap();
+  assert_eq!(r.size,6);
+  let u=r.expand(&[0.,0.,0.,1.,0.,0.]);
+  for k in 0..3{assert_eq!(&u[k*6..k*6+3],&[0.,0.,0.]);assert_eq!(u[k*6+3],1.);}
+  assert!(RingReduction::build(&coords,3,&[false;9],&c).is_err());
+ }
  #[test]fn projected_quadratic_energy_matches_full_matrix(){
   let coords=[0.,1.,0.,0.,0.,1.,0.,-1.,0.,1.,0.,0.];
   let r=RingReduction::build(&coords,3,&[false;12],&[BoundaryConstraint::RigidRing{node_indices:vec![0,1,2]}]).unwrap().unwrap();

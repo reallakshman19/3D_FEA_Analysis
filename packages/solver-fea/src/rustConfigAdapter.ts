@@ -196,7 +196,10 @@ export function buildRustSolveConfig(
     if(l.id==="harmonic_cylinder_pressure"){if(groups.length!==1||l.kind!=="pressure")throw Error("Harmonic pressure needs one qualified cylinder");loads.push(harmonicPressureConfig(study,groups[0],mesh));continue;}
     const { surface_tris, nodes_per_tri } = requireSurfaceTriangles(groups, mesh, load);
     if (l.kind === "pressure") loads.push({ kind: "pressure", surface_tris, nodes_per_tri, pressure_pa: l.pressurePa });
-    else if (l.kind === "force") loads.push({ kind: "total_face_force", surface_tris, nodes_per_tri, force_n: l.vectorN });
+    else if(l.kind==="force"&&study.shoeStudy&&l.id==="shoe_source_force"&&groups[0]?.qualifiedShoeFootprint){
+      const g=groups[0].qualifiedShoeFootprint,r=g.sourcePoint.map((v,k)=>v-g.centroid[k]),f=l.vectorN;
+      loads.push({kind:"force_and_moment",surface_tris,nodes_per_tri,force_n:f,moment_nm:[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]]});
+    } else if (l.kind === "force") loads.push({ kind: "total_face_force", surface_tris, nodes_per_tri, force_n: l.vectorN });
     else if (l.kind === "wrench") loads.push({ kind: "force_and_moment", surface_tris, nodes_per_tri, force_n: l.forceN, moment_nm: l.momentNm });
   }
 
