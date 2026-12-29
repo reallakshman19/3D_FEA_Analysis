@@ -1,9 +1,12 @@
 import {lazy,Suspense,useState} from "react";
+const PhysicalStations=lazy(()=>import("./WrcPhysicalStationPanel"));
+const RectangularFactors=lazy(()=>import("./WrcRectangularFactorInput"));
 const TrunnionHandPanel=lazy(()=>import("./TrunnionHandPanel"));
 import {TrunnionHotspotPanel} from "./TrunnionHotspotPanel";
 import {BranchFlexPanel} from "./BranchFlexPanel";
 import {MultiAttachmentStudyPanel} from "./MultiAttachmentStudyPanel";
-import {CurvedShellStudyPanel} from "./CurvedShellStudyPanel";
+const CurvedShellStudyPanel=lazy(()=>import("./CurvedShellStudyPanel").then(m=>({default:m.CurvedShellStudyPanel})));
+import {attachmentGeometryKey} from "@g3d/core-contracts";
 import type { FeaResultPayload,FeaStudySpec, Generic3dDocument, ShellNozzleStudySettings, ShellWrcLoadSet,SphereWrcInput,SphereWrcEvaluation } from "@g3d/core-contracts";
 import { extractShellNozzleSettingsFromNode } from "./pvNozzleBuilder";
 import { readPvSpecFromNode } from "./pvPipingBuilder";
@@ -32,10 +35,10 @@ export function ShellNozzleStudyPanel(props:ShellNozzleStudyPanelProps){
  const [handOpen,setHandOpen]=useState(false);
  if(node&&spec?.additionalAttachments?.length)return <MultiAttachmentStudyPanel node={node} spec={spec} study={props.study} onStudyChange={props.onStudyChange}/>;
  const shape=props.study.shellNozzleSettings?.hostShape;
- if(shape&&shape!=="CYLINDER")return <CurvedShellStudyPanel {...props}/>;
+ if(shape&&shape!=="CYLINDER")return <Suspense fallback={<p>Loading curved-shell study…</p>}><CurvedShellStudyPanel {...props}/></Suspense>;
  return <>{node&&spec?.attachmentKind==="trunnion"&&<><button type="button" className="w-full rounded border border-amber-700 p-1 text-[11px]" onClick={()=>setHandOpen(!handOpen)}>{handOpen?"Close trunnion hand check":"Open trunnion hand check"}</button>{handOpen&&<Suspense fallback={<p>Loading hand calculation…</p>}><TrunnionHandPanel key={node.id} node={node}/></Suspense>}</>}{node&&props.doc&&(spec?.attachmentKind==="nozzle"||spec?.attachmentKind==="trunnion"&&spec.trunnionConstruction==="HOLLOW")&&<BranchFlexPanel node={node} doc={props.doc} study={props.study} result={props.result} onChange={props.onStudyChange}/>}{node&&props.doc&&spec?.attachmentKind==="trunnion"&&spec.trunnionConstruction==="HOLLOW"&&<TrunnionHotspotPanel node={node} doc={props.doc} study={props.study} result={props.result} onChange={props.onStudyChange}/>}{spec?.padUnrolledWidthM?<p className="text-[11px] text-amber-300">Wrapped pad is not equivalent to a circular WRC polar footprint. Physical Tet10 or the explicit centred equivalent shell study only.</p>:!props.study.branchFlex&&<CylindricalNozzleStudyPanel {...props}/>}</>;
 }
-function CylindricalNozzleStudyPanel({ doc, study, onStudyChange }: ShellNozzleStudyPanelProps) {
+function CylindricalNozzleStudyPanel({ doc, study, result, onStudyChange }: ShellNozzleStudyPanelProps) {
   const targetNode = doc && study.targetNodeIds[0] ? doc.nodes[study.targetNodeIds[0]] : undefined;
   const sh: ShellNozzleStudySettings =
     study.shellNozzleSettings ?? extractShellNozzleSettingsFromNode(targetNode);
@@ -95,6 +98,8 @@ function CylindricalNozzleStudyPanel({ doc, study, onStudyChange }: ShellNozzleS
         }catch(e){SE(String(e))}}} className="w-full rounded bg-sky-800 py-1 text-[11px]">Apply benchmark restraints and WRC wrench from CAD</button>
         {setupError&&<p role="alert" className="text-rose-300">{setupError}</p>}
       </div>}
+      {result?.wrcPhysicalStations&&targetNode&&result.wrcPhysicalStations.key===JSON.stringify([attachmentGeometryKey(targetNode),study.constraints,study.loads,study.meshSettings])&&<Suspense fallback={<p>Loading station witness…</p>}><PhysicalStations receipt={result.wrcPhysicalStations}/></Suspense>}
+      {sh.attachmentKind==="lug"&&<Suspense fallback={<p>Loading factor controls…</p>}><RectangularFactors settings={sh} onChange={rectangularFactors=>updateShell({rectangularFactors})}/></Suspense>}
       {gamma<=15&&<p className="text-amber-300 text-[10px]">Thick-shell zone: polar / Kirchhoff thin-shell is a comparison only. Prefer Tet10 for physical through-thickness response.</p>}
       {cadSpec?.sourceBasis&&<p className="text-[10px] text-amber-200">Source basis: {cadSpec.sourceBasis}</p>}
       {managedWrench && <p className="text-[10px] text-sky-200">Benchmark setup: both end faces fixed; WRC wrench transported from shell midsurface to CAD nozzle tip. WRC load edits refresh the preset wrench. Polar geometry entries are independent; use Sync Geometry before comparing to CAD.</p>}

@@ -268,6 +268,7 @@ export interface ShellNozzleStudySettings {
   attachmentWallM?: number;
   lugLengthAlongM?: number;
   lugWidthAroundM?: number;
+  rectangularFactors?:import("./wrcRectangularFactors").WrcRectangularFactorSet;
   padOdM?: number;
   padThicknessM?: number;
   wrcLoads: ShellWrcLoadSet;

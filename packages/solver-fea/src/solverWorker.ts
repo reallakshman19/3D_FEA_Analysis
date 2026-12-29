@@ -30,6 +30,7 @@ import {
   buildRustThermalConfig,
 } from "./rustConfigAdapter";
 import { evaluateWrc537Cylindrical,evaluateWrcRoundAttachment } from "./wrc537Cylindrical";
+import {makeWrcSignedWitness} from "./wrcSignedWitness";
 import {
   ensureRustFeaWasm,
   executeRustStaticSolve,
@@ -128,7 +129,8 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
         const nodalStressErrorPaF32 = handle.take_stress_error();
         const shellSolveTimeMs = Number((performance.now() - t0).toFixed(2));
 
-        const wrc = sh.attachmentKind === "lug"
+        const rect=sh.attachmentKind==="lug"?{alongM:sh.lugLengthAlongM??0,aroundM:sh.lugWidthAroundM??0,factors:sh.rectangularFactors}:undefined;
+        const wrc = sh.attachmentKind === "lug"&&!sh.rectangularFactors
           ? null
           : evaluateWrc537Cylindrical({
               shellOdM: sh.shellOdM,
@@ -137,7 +139,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
               attachmentOdM: sh.attachmentOdM,
               padOdM: sh.padOdM,
               padThicknessM: sh.padThicknessM,
-              loads: sh.wrcLoads,
+              rectangular:rect,loads: sh.wrcLoads,
               coordinate: sh.coordinate ?? "LINEAR_GAMMA",
             });
         const wrcByLoc = new Map(wrc?.ok ? wrc.rows.map((r) => [r.location, r]) : []);
@@ -160,10 +162,10 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
           };
         });
         const notes = [...(s.notes as string[]), ...(wrc?.notes ?? [])];
-        if (sh.attachmentKind === "lug") notes.push("Rectangular lug: WRC 537 Bijlaard ratio factors not active; 5-DOF Shell FE stands alone.");
+        if (sh.attachmentKind === "lug"&&!sh.rectangularFactors) notes.push("Rectangular lug: WRC 537 Bijlaard ratio factors not active; 5-DOF Shell FE stands alone.");
         const pressurePoints=(s.pressurePlusExternalPoints??[]) as Array<{location:string;stressIntensityMpa:number}>;
         const pressureGov=pressurePoints.length?pressurePoints.reduce((a,b)=>b.stressIntensityMpa>a.stressIntensityMpa?b:a):null;
-        const combinedWrc=pressureGov&&sh.attachmentKind!=="lug"?evaluateWrcRoundAttachment({shellOdM:sh.shellOdM,shellThicknessM:sh.shellThicknessM,corrosionAllowanceM:sh.corrosionAllowanceM,attachmentOdM:sh.attachmentOdM,padOdM:sh.padOdM,padThicknessM:sh.padThicknessM,loads:sh.wrcLoads,coordinate:sh.coordinate,designPressurePa:sh.designPressurePa,Kn:sh.Kn,Kb:sh.Kb}):[];
+        const combinedWrc=sh.attachmentKind!=="lug"||sh.rectangularFactors?evaluateWrcRoundAttachment({rectangular:rect,shellOdM:sh.shellOdM,shellThicknessM:sh.shellThicknessM,corrosionAllowanceM:sh.corrosionAllowanceM,attachmentOdM:sh.attachmentOdM,padOdM:sh.padOdM,padThicknessM:sh.padThicknessM,loads:sh.wrcLoads,coordinate:sh.coordinate,designPressurePa:sh.designPressurePa,Kn:sh.Kn,Kb:sh.Kb}):[];
         const wrcBenchmark: WrcBenchmarkSummary = {
           attachmentKind: sh.attachmentKind,
           gamma: s.gamma,
@@ -175,7 +177,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
           shellNodes: s.nodeCount,
           shellElements: s.elementCount,
           shellSolveTimeMs,
-          wrcTier: wrc?.ok ? wrc.tier : sh.attachmentKind === "lug" ? "FE_ONLY (LUG)" : "BLOCKED",
+          wrcTier: wrc?.ok ? wrc.tier : sh.attachmentKind === "lug"&&!sh.rectangularFactors ? "FE_ONLY (LUG)" : "BLOCKED",
           wrcGoverningLocation: wrc?.ok ? wrc.governingLocation : null,
           wrcGoverningSiMpa: wrc?.ok ? wrc.governingSiMpa : null,
           wrcGoverningPlMpa: wrc?.ok ? wrc.governingPlMpa : null,
@@ -183,6 +185,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
           feGoverningSiMpa: s.governingSiMpa,
           feOverWrcRatio: wrc?.ok && wrc.governingSiMpa && wrc.governingSiMpa > 1e-6 ? s.governingSiMpa / wrc.governingSiMpa : null,
           ...(pressureGov?{pressureComparison:{pressurePa:sh.designPressurePa??0,hoopMpa:s.pressureHoopMpa,feCombinedSiMpa:pressureGov.stressIntensityMpa,feLocation:pressureGov.location,wrcLocations:combinedWrc.map(x=>({locationId:x.locationId,governingSiMpa:x.result.governingSiMpa,governingLocation:x.result.governingLocation}))}}:{}),
+          signedWitness:makeWrcSignedWitness(sh,rustCfg,combinedWrc,pressurePoints),
           convergenceGciPct: s.gciPct ?? null,
           convergenceWord: s.convergenceWord ?? null,
           rows,

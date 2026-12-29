@@ -1,3 +1,5 @@
+import {lazy,Suspense,useState} from "react";
+const SignedReceipt=lazy(()=>import("./WrcSignedReceiptPanel"));
 import type { WrcBenchmarkSummary } from "@g3d/core-contracts";
 
 export interface WrcBenchmarkPanelProps {
@@ -5,6 +7,7 @@ export interface WrcBenchmarkPanelProps {
 }
 
 export function WrcBenchmarkPanel({ benchmark }: WrcBenchmarkPanelProps) {
+  const [show,S]=useState(false);
   return (
     <div className="space-y-2 text-xs">
       <div className="rounded border border-sky-800/70 bg-sky-950/30 p-2 font-mono text-[10px]">
@@ -82,6 +85,8 @@ export function WrcBenchmarkPanel({ benchmark }: WrcBenchmarkPanelProps) {
         </table>
       </div>
 
+      <button type="button" className="w-full rounded bg-slate-800 p-1" onClick={()=>S(!show)}>{show?"Hide signed station receipt":"Open signed station receipt"}</button>
+      {show&&<Suspense fallback={<p>Loading signed station receipt…</p>}><SignedReceipt benchmark={benchmark}/></Suspense>}
       {benchmark.notes.length > 0 && (
         <div className="space-y-1 rounded border border-slate-800 bg-slate-950/50 p-2 text-[10px] text-slate-400">
           {benchmark.notes.map((n, i) => <div key={i}>• {n}</div>)}

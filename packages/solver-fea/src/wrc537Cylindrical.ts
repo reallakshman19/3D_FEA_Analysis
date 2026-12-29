@@ -1,3 +1,4 @@
+import {parseWrcRectangularFactors,type WrcRectangularFactorSet,type WrcTermKey} from "@g3d/core-contracts";
 import { WRC537_COMMON_GAMMAS, WRC537_ORIGINAL_CURVES } from "./wrc537Data";
 
 export type WrcLocation = "Au" | "Al" | "Bu" | "Bl" | "Cu" | "Cl" | "Du" | "Dl";
@@ -14,6 +15,7 @@ export interface WrcCylindricalInput {
   loads: { P: number; Vc: number; Vl: number; Mc: number; Ml: number; Mt: number };
   coordinate?: "LINEAR_GAMMA" | "LOG_GAMMA";
   designPressurePa?:number;
+  rectangular?: {alongM:number;aroundM:number;factors?:WrcRectangularFactorSet};
   Kn?: number;
   Kb?: number;
 }
@@ -100,12 +102,24 @@ export function evaluateWrc537Cylindrical(input: WrcCylindricalInput): WrcCylind
   const r0M = 0.5 * effOdM;
   const rawGamma=rmM/tM;
   const gamma=Math.abs(rawGamma-5)<1e-12?5:rawGamma;
-  const beta = (0.875 * r0M) / rmM;
+  const rect=input.rectangular;
+  const beta=rect?Math.sqrt(rect.alongM*rect.aroundM)/(2*rmM):(0.875*r0M)/rmM;
+  let factors:WrcRectangularFactorSet|undefined;
+  const held=(note:string):WrcCylindricalEvaluation=>({ok:false,tier:"BLOCKED",rmM,tM,r0M,gamma,beta,rows:[],governingLocation:null,governingSiMpa:null,governingPlMpa:null,notes:[note]});
+  if(rect){
+    if(!(rect.alongM>0&&rect.aroundM>0)||!Number.isFinite(rect.alongM+rect.aroundM))return held("Invalid rectangular dimensions.");
+    const ratio=rect.aroundM/rect.alongM;
+    if(padActive||ratio<.25||ratio>4||gamma<15||gamma>300||input.loads.Mt!==0)return held("Rectangular WRC: unpadded only, ratio 0.25–4, gamma 15–300, torsion unsupported.");
+    try{factors=parseWrcRectangularFactors(rect.factors);}catch(e){return held(String(e));}
+    const same=(a:number,b:number)=>Math.abs(a-b)<=1e-10*Math.max(1,Math.abs(a),Math.abs(b));
+    if(!same(factors.shellOdM,input.shellOdM)||!same(factors.effectiveWallM,tM)||!same(factors.lugAlongM,rect.alongM)||!same(factors.lugAroundM,rect.aroundM)||factors.coordinate!==(input.coordinate??"LINEAR_GAMMA"))return held("Rectangular factors are stale for this geometry or interpolation coordinate; load matched source factors.");
+    notes.push("Rectangular WRC from explicitly supplied geometry-pinned Table 6–8 factors; source: "+factors.source+". No torsion qualification; ratio factors not derived from FE.");
+  }
 
   if (gamma < 5 || gamma > 300) {
     return { ok: false, tier: "BLOCKED", rmM, tM, r0M, gamma, beta, rows: [], governingLocation: null, governingSiMpa: null, governingPlMpa: null, notes: [`WRC 537 analytical curves cover 5 <= gamma <= 300 (current gamma = ${gamma.toFixed(2)}). Shell FE stands alone.`] };
   }
-  if (beta < 0.05 || beta > 0.5) {
+  if (!rect&&(beta < 0.05 || beta > 0.5)) {
     return { ok: false, tier: "BLOCKED", rmM, tM, r0M, gamma, beta, rows: [], governingLocation: null, governingSiMpa: null, governingPlMpa: null, notes: [`WRC 537 analytical curves cover 0.05 <= beta <= 0.50 (current beta = ${beta.toFixed(3)}). Shell FE stands alone.`] };
   }
 
@@ -136,9 +150,14 @@ export function evaluateWrc537Cylindrical(input: WrcCylindricalInput): WrcCylind
   const ord = { circ: {} as Record<string, number>, long: {} as Record<string, number> };
   for (const fam of ["circ", "long"] as const) {
     for (const [k, fig] of Object.entries(FIGURE_MAP[fam])) {
-      const yLo = evalRational(WRC537_ORIGINAL_CURVES[fig][gLo], beta);
-      const yHi = evalRational(WRC537_ORIGINAL_CURVES[fig][gHi], beta);
-      ord[fam][k] = Math.abs(wLo * yLo + wHi * yHi);
+      const term=factors?.terms[fam][k as WrcTermKey];
+      const familyLoad=k.startsWith("P")?input.loads.P:k.startsWith("Mc")?input.loads.Mc:input.loads.Ml;
+      if(term&&familyLoad===0){ord[fam][k]=0;continue;}
+      const readBeta=term?.beta??beta;
+      if(!(readBeta>=.05&&readBeta<=.5))return held("Active rectangular term "+fam+"."+k+" outside curve beta 0.05–0.5.");
+      const yLo = evalRational(WRC537_ORIGINAL_CURVES[fig][gLo], readBeta);
+      const yHi = evalRational(WRC537_ORIGINAL_CURVES[fig][gHi], readBeta);
+      ord[fam][k] = Math.abs(wLo * yLo + wHi * yHi)*(term?.factor??1)*(term&&!k.startsWith("P")?beta/readBeta:1);
     }
   }
 
@@ -159,8 +178,8 @@ export function evaluateWrc537Cylindrical(input: WrcCylindricalInput): WrcCylind
     mcBend: (6 * Math.abs(l.Mc) * Kb) / (rmM * beta * tM ** 2) * 1e-6,
     mlMem: (Math.abs(l.Ml) * Kn) / (rmM ** 2 * beta * tM) * 1e-6,
     mlBend: (6 * Math.abs(l.Ml) * Kb) / (rmM * beta * tM ** 2) * 1e-6,
-    vcShear: Math.abs(l.Vc) / (Math.PI * r0M * tM) * 1e-6,
-    vlShear: Math.abs(l.Vl) / (Math.PI * r0M * tM) * 1e-6,
+    vcShear: Math.abs(l.Vc) / ((rect?2*rect.aroundM:Math.PI*r0M)*tM) * 1e-6,
+    vlShear: Math.abs(l.Vl) / ((rect?2*rect.alongM:Math.PI*r0M)*tM) * 1e-6,
     mtShear: Math.abs(l.Mt) / (2 * Math.PI * r0M ** 2 * tM) * 1e-6,
   };
 
@@ -203,7 +222,7 @@ export function evaluateWrc537Cylindrical(input: WrcCylindricalInput): WrcCylind
 
   return {
     ok: true,
-    tier,
+    tier:rect?"RECTANGULAR_TYPED_SOURCE_FACTORS · "+tier:tier,
     rmM,
     tM,
     r0M,

@@ -123,6 +123,17 @@ export interface WrcPointRow {
   ratio?: number | null;
 }
 
+export interface WrcSignedReferencePoint {location:WrcPointRow["location"];circumferentialMpa:number;longitudinalMpa:number;shearMpa:number;stressIntensityMpa:number;membraneIntensityMpa?:number}
+export interface WrcSignedWitness {
+  schema:"wrc-polar-signed/1";
+  method:"polar-CST-DKT";
+  externalLocation:"ATTACHMENT"|"PAD_EDGE";
+  settings: import("./sceneModel").ShellNozzleStudySettings;
+  material:{elasticModulusPa:number;poissonsRatio:number};
+  analyticalLocations:Array<{locationId:string;ok:boolean;tier:string;rows:WrcSignedReferencePoint[];notes:string[]}>;
+  pressureSuperpositionPoints:WrcSignedReferencePoint[];
+}
+
 export interface WrcBenchmarkSummary {
   attachmentKind: ShellNozzleAttachmentKind;
   gamma: number;
@@ -141,6 +152,7 @@ export interface WrcBenchmarkSummary {
   feGoverningLocation: string;
   feGoverningSiMpa: number;
   feOverWrcRatio: number | null;
+  signedWitness?:WrcSignedWitness;
   pressureComparison?:{pressurePa:number;hoopMpa:number;feCombinedSiMpa:number;feLocation:string;wrcLocations:Array<{locationId:string;governingSiMpa:number|null;governingLocation:string|null}>};
   convergenceGciPct?: number | null;
   convergenceWord?: string | null;
@@ -172,6 +184,7 @@ export interface FeaResultPayload {
   reactionForceN: Vec3;
   equilibriumAudit?: EquilibriumAuditSummary;
   wrcBenchmark?: WrcBenchmarkSummary;
+  wrcPhysicalStations?:import("./wrcPhysicalStations").WrcPhysicalStationReceipt;
   harmonicRadialAmplitudeM?:number;
   harmonicSettingsKey?:string;
   branchFlexResult?:BranchFlexResult;

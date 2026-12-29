@@ -29,3 +29,6 @@ export * from "./skirtJunction";
 export * from "./shoeEmpirical";
 
 export * from "./trunnionEmpirical";
+
+export * from "./wrcRectangularFactors";
+export * from "./wrcPhysicalStations";

@@ -75,6 +75,7 @@ export function extractShellNozzleSettingsFromNode(
     padOdM: typeof m.pvPadOdM === "number" ? m.pvPadOdM : 0,
     padThicknessM: typeof m.pvRepadThickM === "number" ? m.pvRepadThickM : 0,
     wrcLoads: defaultWrc,
+    rectangularFactors:prev?.rectangularFactors,
     coordinate: prev?.coordinate ?? "LINEAR_GAMMA",
     runConvergence: prev?.runConvergence ?? true,
     designPressurePa:typeof m.pvDesignPressurePa==="number"?m.pvDesignPressurePa:prev?.designPressurePa,
