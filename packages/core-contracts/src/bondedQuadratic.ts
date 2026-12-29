@@ -1,3 +1,4 @@
+import type {Generic3dDocument} from "./sceneModel";
 import type {Vec3} from "./math3d";
 import type {QuadraticCell,QuadraticFace} from "./quadraticMesh";
 export interface BondedBody {
@@ -40,3 +41,15 @@ export function q8(s:number,t:number){
  ];
 }
 export type BondedOptions=Pick<BondedRequest,"master"|"forceN"|"momentNm">&{leftId:string;rightId:string;leftAxial:number;rightAxial:number;leftTransverse:number;rightTransverse:number;patch:boolean};
+
+/** Construction operands can appear in rootNodeIds (e.g. a generated shoe).
+ * They are not standalone solid bodies and cannot enter this cut study.
+ * Use this same predicate for authoring UI and deck export. */
+export function bondedBoxIds(doc:Generic3dDocument):string[]{
+ const owned=new Set(Object.values(doc.nodes).flatMap(n=>n.type==="boolean"?n.operandIds:n.type==="group"?n.childIds:[]));
+ return [...new Set(doc.rootNodeIds)].filter(id=>{
+  const n=doc.nodes[id];
+  return !owned.has(id)&&n?.type==="primitive"&&n.op.kind==="box"&&n.op.centered===true&&!n.modifiers.length&&
+   n.transform.rotation.every((a,i)=>Math.abs(a-[0,0,0,1][i])<=1e-10)&&n.transform.scale.every(x=>Math.abs(x-1)<=1e-10);
+ });
+}
