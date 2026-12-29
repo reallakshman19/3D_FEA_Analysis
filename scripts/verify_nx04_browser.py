@@ -59,7 +59,7 @@ def main():
         page.goto(f"http://127.0.0.1:{srv.server_port}/",wait_until="domcontentloaded",timeout=90000)
         expect(page.get_by_label("Add raw shape")).to_be_visible(timeout=60000);page.screenshot(path=str(out/"blank.png"))
         page.get_by_role("button",name="+ PV / Piping",exact=True).click()
-        page.get_by_role("button",name=re.compile("Pipe Spool \(NPS / Sch\)")).click()
+        page.get_by_role("button",name="Pipe Spool (NPS / Sch)").click()
         for label,value in [("Inside Dia",160),("Wall Thick t",20),("Run / Shell L",1000)]:
             loc=page.get_by_label(re.compile(label));text=loc.locator("..").inner_text()
             if "(mm)" not in text:raise AssertionError("Expected mm authoring UI: "+text)
