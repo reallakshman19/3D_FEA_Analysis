@@ -1,3 +1,4 @@
+import type {ExternalPressureRecord} from "./externalPressureCheck";
 import type {TrunnionHotspotSettings} from "./trunnionHotspot";
 import type {MeshRefinementZone} from "./meshZones";
 import type {BearingStudy} from "./bearingStudy";
@@ -311,6 +312,7 @@ export interface FeaStudySpec {
   skirtBenchmark?:SkirtBenchmarkSettings;
   shoeStudy?:ShoeStudySettings;
   bearingStudy?:BearingStudy;
+  externalPressureCheck?:ExternalPressureRecord;
   cachedMeshAssetHash?: string;
   cachedResultAssetHash?: string;
 }

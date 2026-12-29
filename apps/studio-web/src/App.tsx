@@ -32,7 +32,7 @@ import { PostProcessDrawer } from "./ui/PostProcessDrawer";
 import { PropertiesInspector } from "./ui/PropertiesInspector";
 import { buildPvScenarioPreset, makeDefaultPvSpec, type PvComponentKind, type PvComponentSpec, type PvScenarioId } from "./ui/pvPipingBuilder";
 import { SimulateInspector, type SimulationActions } from "./ui/SimulateInspector";
-import { SketchEditorModal, type SketchCommitPayload } from "./ui/SketchEditorModal";
+import type { SketchCommitPayload } from "./ui/SketchEditorModal";
 import {
   applyFormulationChange, assignStudyMaterialCommand,
   applyPvCreateToStudy,
@@ -46,16 +46,15 @@ import { StudioRibbon, type ModifierCreateKind, type PrimitiveCreateKind } from 
 import { useStudioHotkeys } from "./ui/useStudioHotkeys";
 import { resolveSlicePlaneEquation, type SlicePlaneState } from "./ui/VolumetricSlicePanel";
 import { ViewportCanvas, type ViewportCanvasHandle } from "./viewport/ViewportCanvas";
-
 export interface AppProps {
   kernel?: SolidKernelPort;
   simulationActions?: SimulationActions;
 }
+const SketchEditorModal=lazy(()=>import("./ui/SketchEditorModal").then(m=>({default:m.SketchEditorModal})));
 const EquipmentBuilderModal=lazy(()=>import("./ui/EquipmentBuilderModal").then(m=>({default:m.EquipmentBuilderModal})));
 export function App({ kernel, simulationActions }: AppProps = {}) {
   const renderCountRef = useRef(0);
   renderCountRef.current += 1;
-
   const doc = useSceneStore((s) => s.document);
   const dirty = useSceneStore((s) => s.dirty);
   const markSaved = useSceneStore((s) => s.markSaved);
@@ -69,7 +68,7 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
   const [rightWidthPx, setRightWidthPx] = useState(296);
   const [licencesOpen, setLicencesOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
-  const [sketchOpen, setSketchOpen] = useState(false);
+  const [sketchOpen, setSketchOpen] = useState(false),[sketchSeen,setSketchSeen]=useState(false);
   const [equipmentOpen, setEquipmentOpen] = useState(false),[equipmentMounted,setEquipmentMounted]=useState(false);
   useEffect(()=>{if(equipmentOpen)setEquipmentMounted(true)},[equipmentOpen]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -323,7 +322,7 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
         onQuickCreatePv={(k: PvComponentKind) => handleCreatePvComponent(makeDefaultPvSpec(k))}
         onCreateBoolean={handleCreateBoolean} onAddModifier={handleAddModifier}
         onLoadDemo={handleLoadDemo} onLoadPvScenario={handleLoadPvScenario}
-        onOpenSketcher={() => setSketchOpen(true)} onTriggerImport={() => fileInputRef.current?.click()}
+        onOpenSketcher={() => {setSketchSeen(true);setSketchOpen(true)}} onTriggerImport={() => fileInputRef.current?.click()}
         onChangeAnalysisType={(t) => setStudy(syncStudyForAnalysisType(doc, study, t))}
         onChangeFormulation={(f) => setStudy(applyFormulationChange(doc, study, f))}
         onRunSimulation={() => void handleRunSimulation()} onCancelSimulation={() => simulationActions?.cancelActiveJob()}
@@ -442,7 +441,7 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
 
       <input ref={fileInputRef} type="file" accept=".stl,.step,.stp,.brep,.g3d.json" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
       {(equipmentOpen||equipmentMounted)&&<Suspense fallback={<p role="status">Loading engineering component form…</p>}><EquipmentBuilderModal open={equipmentOpen} displayUnit={doc.displayUnit} onCancel={() => setEquipmentOpen(false)} onCreate={handleCreatePvComponent}/></Suspense>}
-      <SketchEditorModal open={sketchOpen} displayUnit={doc.displayUnit} onCancel={() => setSketchOpen(false)} onCommit={handleCommitSketch} />
+      {sketchSeen&&<Suspense fallback={null}><SketchEditorModal open={sketchOpen} displayUnit={doc.displayUnit} onCancel={() => setSketchOpen(false)} onCommit={handleCommitSketch}/></Suspense>}
       <LicenceNoticeModal open={licencesOpen} onClose={() => setLicencesOpen(false)} />
     </div>
   );

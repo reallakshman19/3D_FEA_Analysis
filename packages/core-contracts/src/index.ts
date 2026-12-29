@@ -32,3 +32,5 @@ export * from "./trunnionEmpirical";
 
 export * from "./wrcRectangularFactors";
 export * from "./wrcPhysicalStations";
+
+export * from "./externalPressureCheck";

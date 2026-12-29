@@ -13,6 +13,7 @@ import {
   solveSketchConstraints,
   type SketchConstraint,
 } from "./sketchSolver";
+import {parseSketchCoordinates} from "./sketchCoordinates";
 import { displayToMeters, formatLength, metersToDisplay } from "./units";
 
 export interface SketchCommitPayload {
@@ -43,10 +44,11 @@ export function SketchEditorModal({ open, displayUnit, onCancel, onCommit }: Ske
   const [selectedSegIdx, setSelectedSegIdx] = useState<number | null>(0);
   const [distInputDisplay, setDistInputDisplay] = useState(200);
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
+  const [coordinateText,C]=useState(""),[coordinateError,CE]=useState("");
   const svgRef = useRef<SVGSVGElement | null>(null);
 
   // Viewport scale: 1 meter = 1000 SVG px, centered at (260, 190)
-  const scalePxPerM = 900;
+  const [scalePxPerM,setScalePxPerM]=useState(900);
   const cx = 260;
   const cy = 190;
   const toSvg = (p: Vec2): [number, number] => [cx + p[0] * scalePxPerM, cy - p[1] * scalePxPerM];
@@ -182,13 +184,13 @@ export function SketchEditorModal({ open, displayUnit, onCancel, onCommit }: Ske
           </div>
 
           {/* Right Sketch Controls */}
-          <aside className="flex w-64 shrink-0 flex-col gap-3 border-l border-slate-800 p-3 text-xs">
+          <aside className="flex max-h-[75vh] overflow-y-auto w-64 shrink-0 flex-col gap-3 border-l border-slate-800 p-3 text-xs">
             <section className="space-y-1.5">
               <div className="font-semibold text-slate-200">Quick Profiles</div>
               <div className="grid grid-cols-3 gap-1">
-                <button type="button" onClick={() => { setPoints(makeRectangleLoop(0.2, 0.12)); setConstraints([]); }} className="rounded bg-slate-800 py-1 text-[11px] hover:bg-slate-700">Rect</button>
-                <button type="button" onClick={() => { setPoints(makeLBracketLoop(0.18, 0.16, 0.04)); setConstraints([]); }} className="rounded bg-slate-800 py-1 text-[11px] hover:bg-slate-700">L-Shape</button>
-                <button type="button" onClick={() => { setPoints(makeCirclePolygonLoop(0.08, 24)); setConstraints([]); }} className="rounded bg-slate-800 py-1 text-[11px] hover:bg-slate-700">Circle</button>
+                <button type="button" onClick={() => { setPoints(makeRectangleLoop(0.2, 0.12)); setScalePxPerM(900); setConstraints([]); }} className="rounded bg-slate-800 py-1 text-[11px] hover:bg-slate-700">Rect</button>
+                <button type="button" onClick={() => { setPoints(makeLBracketLoop(0.18, 0.16, 0.04)); setScalePxPerM(900); setConstraints([]); }} className="rounded bg-slate-800 py-1 text-[11px] hover:bg-slate-700">L-Shape</button>
+                <button type="button" onClick={() => { setPoints(makeCirclePolygonLoop(0.08, 24)); setScalePxPerM(900); setConstraints([]); }} className="rounded bg-slate-800 py-1 text-[11px] hover:bg-slate-700">Circle</button>
               </div>
               <label className="flex items-center gap-2 text-[11px] text-slate-300">
                 <input type="checkbox" checked={snapGrid} onChange={(e) => setSnapGrid(e.target.checked)} />
@@ -196,6 +198,13 @@ export function SketchEditorModal({ open, displayUnit, onCancel, onCommit }: Ske
               </label>
             </section>
 
+            <details className="space-y-1 border-t border-slate-800 pt-2"><summary>Exact coordinate table ({displayUnit})</summary>
+              <p className="text-[10px]">One X,Y pair per line in current display units. Existing constraints cleared when applied. Closed loop implicit.</p>
+              <textarea aria-label="Exact sketch coordinates" className="w-full h-24 font-mono bg-slate-950" value={coordinateText} onChange={e=>C(e.target.value)}/>
+              <button type="button" className="bg-slate-800 px-1 mr-1" onClick={()=>C(points.map(p=>p.map(v=>metersToDisplay(v,displayUnit)).join(",")).join("\n"))}>Copy current points</button>
+              <button type="button" className="bg-sky-800 px-1" onClick={()=>{try{const pts=parseSketchCoordinates(coordinateText,displayUnit);setPoints(pts);setScalePxPerM(Math.min(900,165/Math.max(.12,...pts.map(p=>Math.max(Math.abs(p[0]),Math.abs(p[1]))))));setConstraints([]);setSelectedSegIdx(null);CE("")}catch(e){CE(String(e))}}}>Apply exact coordinates</button>
+              {coordinateError&&<p role="alert">{coordinateError}</p>}
+            </details>
             <section className="space-y-1.5 border-t border-slate-800 pt-2">
               <div className="font-semibold text-slate-200">Edge Constraints ({constraints.length})</div>
               <div className="flex gap-1">
