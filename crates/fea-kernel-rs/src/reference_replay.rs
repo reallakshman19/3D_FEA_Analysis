@@ -4,7 +4,6 @@ use crate::shell_general::{solve_general_shell,GeneralShellConfig,GeneralShellLo
 use crate::types::{MaterialProps,BoundaryConstraint,HarmonicCylinderPressure};
 use crate::radial_thermal::{solve_radial_thermal,RadialThermalConfig};
 use crate::shell_buckling::{shell_buckling,BucklingConfig};
-use serde_json::{json,Value};
 use std::f64::consts::PI;
 const PIN:&str="9969499ef30a2cdacb72538f14665091cde3c36f";
 
@@ -27,10 +26,25 @@ fn config(constraints:Vec<BoundaryConstraint>,load:GeneralShellLoad)->GeneralShe
  constraints,loads:vec![load]}
 }
 fn change(a:f64,b:f64)->Option<f64>{if b!=0.&&a.is_finite()&&b.is_finite(){Some(100.*(a-b).abs()/b.abs())}else{None}}
-fn row(c:&str,r:&str,unit:&str,method:&str,result:Result<(f64,Option<f64>,String),String>)->Value{
- let mut v=json!({"caseId":c,"rowId":r,"unit":unit,"basisKey":format!("{PIN}:{c}:{r}"),"method":method,"value":null});
- match result{Ok((n,d,q))=>{v["value"]=json!(n);v["meshChangePct"]=json!(d);v["qualityNote"]=json!(q);},Err(e)=>v["reason"]=json!(e)}
- v
+// Write the small test receipt without adding a native or WASM dependency.
+fn quote(s:&str)->String{
+ let mut out=String::from("\"");
+ for ch in s.chars(){match ch{
+  '"'=>out.push_str("\\\""),'\\'=>out.push_str("\\\\"),
+  c if (c as u32)<32=>out.push_str(&format!("\\u{:04x}",c as u32)),
+  c=>out.push(c),
+ }}
+ out.push('"');out
+}
+fn number(n:f64)->String{if n.is_finite(){n.to_string()}else{"null".into()}}
+fn row(c:&str,r:&str,unit:&str,method:&str,result:Result<(f64,Option<f64>,String),String>)->String{
+ let header=format!("\"caseId\":{},\"rowId\":{},\"unit\":{},\"basisKey\":{},\"method\":{}",quote(c),quote(r),quote(unit),quote(&format!("{PIN}:{c}:{r}")),quote(method));
+ let body=match result{
+  Ok((n,d,q)) if n.is_finite()=>format!("\"value\":{},\"meshChangePct\":{},\"qualityNote\":{}",number(n),d.map(number).unwrap_or_else(||"null".into()),quote(&q)),
+  Ok(_)=>"\"value\":null,\"reason\":\"nonfinite native result\"".into(),
+  Err(e)=>format!("\"value\":null,\"reason\":{}",quote(&e)),
+ };
+ format!("{{{header},{body}}}")
 }
 fn cylinder(n:u32,r:f64)->Result<(f64,Option<f64>,String),String>{
  let mut values=Vec::new();let mut note=String::new();
@@ -85,5 +99,6 @@ fn reference_candidate_replay(){
  let result=buckling();for(i,id,unit)in[(0,"pressure","MPa"),(1,"lobes","")]{
   measurements.push(row("buckling-b2",id,unit,"native shell stability eigenpair",result.clone().map(|(v,d,n)|(v[i],d[i],n))));
  }
- std::fs::write(path,serde_json::to_string_pretty(&json!({"schema":"g3d-reference-candidate/1","candidateSha":sha,"sourceCommit":PIN,"route":"native-core structured source fixtures (not CAD/UI)","measurements":measurements})).unwrap()).unwrap();
+ let receipt=format!("{{\"schema\":\"g3d-reference-candidate/1\",\"candidateSha\":{},\"sourceCommit\":{},\"route\":\"native-core structured source fixtures (not CAD/UI)\",\"measurements\":[{}]}}\n",quote(&sha),quote(PIN),measurements.join(","));
+ std::fs::write(path,receipt).unwrap();
 }
