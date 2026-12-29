@@ -30,6 +30,7 @@ import { ShellNozzleStudyPanel } from "./ShellNozzleStudyPanel";
 import { MeshSolverSection } from "./MeshSolverSection";
 import { applyFormulationChange, resolveStudyFormulation } from "./studioHelpers";
 
+const ReferenceComparisonPanel=lazy(()=>import("./ReferenceComparisonPanel"));
 const ExternalPressurePanel=lazy(()=>import("./ExternalPressurePanel")),FacePickerPanel=lazy(()=>import("./FacePickerPanel"));
 const SkirtBenchmarkPanel=lazy(()=>import("./SkirtBenchmarkPanel").then(m=>({default:m.SkirtBenchmarkPanel})));
 export interface SimulationRunOutput {
@@ -71,6 +72,7 @@ export function SimulateInspector({
   onStudyChange, onAssignMaterial, onRunSimulation, onCancelSimulation,evaluateSphericalWrc,
 }: SimulateInspectorProps) {
   const pressureNodeId=study.targetNodeIds[0]??selectedHit?.nodeId??doc?.rootNodeIds.at(-1);
+  const [showReferenceComparison,setShowReferenceComparison]=useState(false);
   const [selectedMatId, setSelectedMatId] = useState(MATERIAL_PRESETS[2]?.id ?? MATERIAL_PRESETS[0].id);
   const [bcKind, setBcKind] = useState<"fixed" | "sliding" | "cylindrical" | "elastic" | "prescribed">("fixed");
   const [cylAxis, setCylAxis] = useState<"x" | "y" | "z">("y");
@@ -178,6 +180,9 @@ export function SimulateInspector({
           4. Solve {activeResult ? "✓" : ""}
         </div>
       </div>
+
+      <button className="rounded border border-slate-700 px-2 py-1" onClick={()=>setShowReferenceComparison(v=>!v)}>{showReferenceComparison?"Hide reference comparison":"Reference comparison"}</button>
+      {showReferenceComparison&&<Suspense fallback={<p>Loading reference comparison…</p>}><ReferenceComparisonPanel/></Suspense>}
 
       {/* Face Target Indicator */}
       <div className={`rounded-md border px-2.5 py-1.5 font-mono text-[10px] ${

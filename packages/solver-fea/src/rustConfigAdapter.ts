@@ -1,7 +1,7 @@
 import {buildBearingConfig} from "./bearingConfig";
 import {harmonicAxialDatum,harmonicPressureConfig} from "./harmonicCylinderConfig";
 import {cylindricalConstraint} from "./cylindricalConstraint";
-import {crossVec3,subVec3,normalOffsetEllipseDistance} from "@g3d/core-contracts";
+import {crossVec3,subVec3,normalOffsetEllipseDistance,cylinderBucklingPressure} from "@g3d/core-contracts";
 import type {
   FeaStudySpec,
   Generic3dDocument,
@@ -207,7 +207,7 @@ export function buildRustSolveConfig(
     const b=study.bucklingCylinder,g=mesh.physicalGroups.find(g=>g.name==="face_930003"),ro=2*b.meanRadiusM-b.surfaceRadiusM;
     if(!g?.surfaceTris?.length||mesh.shellMeta?.isShellMesh)throw Error("Missing physical outer solid cylinder face for buckling.");
     for(const i of g.nodeIndices){const v=Array.from(mesh.nodeCoordsF64.slice(3*i,3*i+3)).map((x,k)=>x-b.origin[k]),x=v.reduce((a,u,k)=>a+u*b.axis[k],0),r=Math.hypot(...v.map((u,k)=>u-x*b.axis[k]));if(Math.abs(r-ro)>Math.max(1e-6,(ro-b.surfaceRadiusM)*.1))throw Error("Buckling pressure must bind the true outer cylindrical surface.");}
-    loads.push({kind:"pressure",surface_tris:Array.from(g.surfaceTris),nodes_per_tri:g.nodesPerSurfaceTri??3,pressure_pa:b.amplitudePa*b.meanRadiusM/ro});
+    loads.push({kind:"pressure",surface_tris:Array.from(g.surfaceTris),nodes_per_tri:g.nodesPerSurfaceTri??3,pressure_pa:cylinderBucklingPressure(b).solidPressurePa});
   }
   return {
     element_type: mesh.elementType,
@@ -284,7 +284,7 @@ export function buildRustGeneralShellConfig(
   if(study.bucklingCylinder){
     const g=mesh.physicalGroups.find(g=>g.name==="face_930003");
     if(!g?.surfaceTris?.length||!mesh.shellMeta?.isShellMesh)throw Error("Buckling requires qualified cylinder shell skin.");
-    loads.splice(0,loads.length,{kind:"pressure",surface_tris:Array.from(g.surfaceTris),pressure_pa:study.bucklingCylinder.amplitudePa,along_normal:false});
+    loads.splice(0,loads.length,{kind:"pressure",surface_tris:Array.from(g.surfaceTris),pressure_pa:cylinderBucklingPressure(study.bucklingCylinder).shellPressurePa,along_normal:false});
   }
   return {
     default_thickness_m: study.meshSettings.shellThicknessM ?? mesh.shellMeta?.defaultThicknessM ?? 0.012,

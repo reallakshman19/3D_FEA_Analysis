@@ -28,7 +28,40 @@ jobs:
         working-directory: crates/fea-kernel-rs
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: cargo test --release --locked
+      - name: Reconcile actual native candidate measurements
+        continue-on-error: true
+        env:
+          G3D_REFERENCE_CANDIDATE_OUT: ${{ runner.temp }}/candidate-reference.json
+          G3D_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$G3D_CANDIDATE_SHA"
+          cargo test --release --locked reference_candidate_replay -- --ignored --nocapture
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compare against exact previously reproduced public reference
+        continue-on-error: true
+        working-directory: .
+        env:
+          G3D_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node --experimental-strip-types scripts/reconcile_reference.mjs \
+            --reference apps/studio-web/tests/fixtures/calculix-2.21-pinned-summary.json \
+            --reference-sha256 2d6b9eb414e98c2057a9dffdf9069dcd6a46c9e78354eb1b449e3307a9c5ddf8 \
+            --candidate "${RUNNER_TEMP}/candidate-reference.json" \
+            --candidate-sha "$G3D_CANDIDATE_SHA" --tolerance 5 \
+            --out "${RUNNER_TEMP}/candidate-comparison.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-reference-comparison
+          path: |
+            ${{ runner.temp }}/candidate-reference.json
+            ${{ runner.temp }}/candidate-comparison.json
+          if-no-files-found: warn
   # Source-reference replay only. Does not certify this application's FEA.
   # A source-native miss remains visible but is not a new merge gate.
   calculix-reference:
@@ -79,3 +112,4 @@ jobs:
           name: calculix-pinned-reference
           path: ${{ runner.temp }}/calculix-reference
           if-no-files-found: warn
+

@@ -246,7 +246,7 @@ export interface ModalModeSummary {
 export interface ModalResultPayload {
   equationDofCount?:number;
   formulation?:"shell_cst_dkt"|"solid";
-  buckling?:{factors:number[];pressuresMpa:number[];lobes:number[];residuals:number[];referencePressureMpa:number;pressureDirection?:"fixed"|"follower";closedEndThrustN?:number};
+  buckling?:{factors:number[];pressuresMpa:number[];lobes:number[];residuals:number[];referencePressureMpa:number;pressureDirection?:"fixed"|"follower";closedEndThrustN?:number;pressureBasis?:"midsurface_equivalent"|"outer_surface";barrelPressureMpa?:number};
   dofCount: number;
   totalMassKg: number;
   iterations: number;

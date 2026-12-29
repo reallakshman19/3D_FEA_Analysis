@@ -3,10 +3,11 @@ import {bucklingMethodLabel,type FeaStudySpec,type VolumeMeshPayload,type ModalR
 import {buildEngineeringReportHtml} from "../src/ui/engineeringReport";
 import {buildDemoPreset} from "../src/ui/demoModels";
 import {cylinderBucklingEndLoads} from "../../../packages/solver-fea/src/cylinderBucklingLoads";
-const study={bucklingCylinder:{amplitudePa:1e6,meanRadiusM:1,lengthM:1,axis:[0,1,0],closedEndThrust:true}} as FeaStudySpec;
+const study={bucklingCylinder:{amplitudePa:1e6,meanRadiusM:1,surfaceRadiusM:.95,lengthM:1,axis:[0,1,0],origin:[0,0,0],closedEndThrust:true}} as FeaStudySpec;
 const groups=[930001,930002].map((id,i)=>({name:"face_"+id,nodeIndices:new Uint32Array([3*i,3*i+1,3*i+2]),edgeSegments:new Uint32Array([3*i,3*i+1,3*i+1,3*i+2,3*i+2,3*i]),surfaceTris:new Uint32Array([3*i,3*i+1,3*i+2])}));
-const shell={physicalGroups:groups,shellMeta:{isShellMesh:true}} as unknown as VolumeMeshPayload;
-const solid={physicalGroups:groups} as unknown as VolumeMeshPayload;
+const nodeCoordsF64=Float64Array.from([0,1].flatMap(y=>[0,1,2].flatMap(a=>[Math.cos(a*2*Math.PI/3),y,Math.sin(a*2*Math.PI/3)])));
+const shell={physicalGroups:groups,nodeCoordsF64,shellMeta:{isShellMesh:true}} as unknown as VolumeMeshPayload;
+const solid={physicalGroups:groups,nodeCoordsF64} as unknown as VolumeMeshPayload;
 describe("Hydrostatic cylinder end thrust",()=>{
  it("applies full pπRm² on each distinct end in opposite directions",()=>{
   for(const mesh of [shell,solid]){
