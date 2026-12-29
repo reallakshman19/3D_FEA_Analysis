@@ -1,17 +1,19 @@
 import {
   isCancelBufferTriggered,
   postWorkerMessage,
-  type FeaMeshSettings,
+  type FeaMeshSettings,type QuadraticSpoolRequest,
   type VolumeMeshPayload,
   type WorkerProgress,
   type WorkerRequest,
   type WorkerResponse,
 } from "@g3d/core-contracts";
+import { meshQuadraticSpoolCad } from "./quadraticSpoolCad";
 import { GmshMesherSession } from "./mesherSession";
 
 export type GmshWorkerReq =
   | WorkerRequest<"init", null>
   | WorkerRequest<"generateVolumeMesh", { brepBytes: Uint8Array; settings: FeaMeshSettings; faceTagMap: Record<number, string> }>
+  | WorkerRequest<"meshQuadraticSpool",{brepBytes:Uint8Array;request:QuadraticSpoolRequest}>
   | WorkerRequest<"dispose", null>;
 
 const session = new GmshMesherSession();
@@ -61,6 +63,9 @@ self.onmessage = async (ev: MessageEvent<GmshWorkerReq>) => {
         collectVolumeMeshTransferables(mesh)
       );
       return;
+    }
+    if(req.type==="meshQuadraticSpool"){
+      const result=await meshQuadraticSpoolCad(req.payload.brepBytes,req.payload.request);self.postMessage({reqId:req.reqId,kind:"response",ok:true,result} satisfies WorkerResponse);return;
     }
     if (req.type === "dispose") {
       session.dispose();

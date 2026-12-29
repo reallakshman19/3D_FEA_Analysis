@@ -40,3 +40,4 @@ export * from "./engineeringReceipt";
 export * from "./meshQualification";
 export * from "./engineeringCanonical";
 export * from "./faceRevisionWitness";
+export * from "./quadraticMesh";
