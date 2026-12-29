@@ -6,10 +6,10 @@ use super::source_deck::{Deck,SourceMesh,add,sub,cross};
 use crate::shell_general::solve_general_shell;
 use std::{collections::BTreeMap,path::Path};
 #[path="shoe_gauge.rs"]
-mod shoe_gauge;
+pub(super) mod shoe_gauge;
 use shoe_gauge::{ShoeGauges,READS};
 
-const LOADS:[(&str,usize,f64);3]=[("W:move",3,-1000.),("WL:move",1,1000.),("WC:move",2,1000.)];
+pub(super) const LOADS:[(&str,usize,f64);3]=[("W:move",3,-1000.),("WL:move",1,1000.),("WC:move",2,1000.)];
 const METHOD:&str="native shell source-deck S8R-to-CST/DKT equivalent mesh, rigid base reference displacement";
 const STRESS_METHOD:&str="native shell source-deck signed axial/hoop hot-spot stresses at exact source READ points, physical radial faces, native DKT affine recovery at exact source S8R in-plane Gauss locations";
 
@@ -27,7 +27,7 @@ fn norm(v:[f64;3])->f64 {v.iter().map(|x|x*x).sum::<f64>().sqrt()}
 fn reference_motion(translation:[f64;3],rotation:[f64;3],center:[f64;3],reference:[f64;3])->[f64;3]{
  add(translation,cross(rotation,sub(reference,center)))
 }
-fn setup(root:&Path)->Result<Deck,String>{
+pub(super) fn setup(root:&Path)->Result<Deck,String>{
  let deck=Deck::load(&root.join("shoe/model.inp"))?;
  if deck.rigid.len()!=1||deck.rigid[0].set!="BASE"||deck.fixed_sets.len()!=2||
   !["END0","ENDL"].iter().all(|x|deck.fixed_sets.iter().any(|n|n.as_str()==*x))||

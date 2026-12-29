@@ -8,9 +8,12 @@ use std::{f64::consts::PI,path::PathBuf};
 mod source_deck;
 mod source_refinement;
 mod source_gauss;
+mod source_expanded;
+mod source_solid_replay;
 mod flexibility_replay;
 mod source_stress;
 mod shoe_replay;
+mod shoe_expanded;
 const PIN:&str="9969499ef30a2cdacb72538f14665091cde3c36f";
 
 fn mesh(nt:usize,nx:usize,r:f64)->(Vec<f64>,Vec<u32>,Vec<BoundaryConstraint>){
@@ -109,7 +112,7 @@ fn reference_candidate_replay(){
   measurements.push(row("buckling-b2",id,unit,"native shell stability eigenpair",result.clone().map(|(v,d,n)|(v[i],d[i],n))));
  }
  let source=std::env::var_os("G3D_REFERENCE_SOURCE_DIR");
- let route=if source.is_some(){"Native-core structured fixtures and original CalculiX S8R/S6 to candidate Tri3 source-deck replay (not CAD/UI)"}else{"Native-core structured fixtures only; original verified source-deck artifact unavailable (not CAD/UI)"};
+ let route=if source.is_some(){"Native-core structured fixtures; source-matched Tri3 and independent expanded quadratic-solid geometry replay (not CAD/UI)"}else{"Native-core structured fixtures only; original verified source-deck artifact unavailable (not CAD/UI)"};
  let write_receipt=|measurements:&[String]|{
   let receipt=format!("{{\"schema\":\"g3d-reference-candidate/1\",\"candidateSha\":{},\"sourceCommit\":{},\"route\":{},\"measurements\":[{}]}}\n",quote(&sha),quote(PIN),quote(route),measurements.join(","));
   std::fs::write(&path,receipt).unwrap();
@@ -117,11 +120,20 @@ fn reference_candidate_replay(){
  write_receipt(&measurements);
  if let Some(root)=source{
   let source_cases=PathBuf::from(root).join("cases");
-  measurements.extend(flexibility_replay::flexibility_rows(&source_cases));
+  let expanded_ex=source_cases.join("trunnion-example/model-geometry.frd").is_file();
+  measurements.extend(flexibility_replay::flexibility_rows(&source_cases,expanded_ex));
   write_receipt(&measurements);
-  source_stress::append_stress_measurements(&source_cases,&mut measurements);
+  source_stress::append_stress_measurements(&source_cases,&mut measurements,expanded_ex);
   write_receipt(&measurements);
-  measurements.extend(shoe_replay::shoe_rows(&source_cases));
+  if expanded_ex{
+   measurements.extend(source_solid_replay::ex_rows(&source_cases));
+   write_receipt(&measurements);
+  }
+  if source_cases.join("shoe/model-geometry.frd").is_file(){
+   measurements.extend(shoe_expanded::shoe_rows(&source_cases));
+  }else{
+   measurements.extend(shoe_replay::shoe_rows(&source_cases));
+  }
   write_receipt(&measurements);
  }
 }

@@ -30,9 +30,9 @@ fn ring(d:&Deck,name:&str,axis:usize)->Result<([f64;3],f64),String>{
  let points=ids.iter().map(|q|d.nodes.get(q).copied().ok_or("source ring node absent")).collect::<Result<Vec<_>,_>>()?;
  ring_geometry(&points,axis)
 }
-struct Geometry{run_mid:f64,branch_mid:f64,run_wall:f64,branch_wall:f64,len:f64,arm:f64}
+pub(super) struct Geometry{run_mid:f64,branch_mid:f64,run_wall:f64,branch_wall:f64,len:f64,arm:f64}
 impl Geometry{
- fn read(d:&Deck)->Result<Self,String>{
+ pub(super) fn read(d:&Deck)->Result<Self,String>{
   let(a,run_mid)=ring(d,"END0",0)?;let(b,end_mid)=ring(d,"ENDL",0)?;let(c,branch_mid)=ring(d,"CAP",2)?;
   let tol=run_mid*1e-7;
   if (end_mid-run_mid).abs()>tol||(b[1]-a[1]).abs()>tol||(b[2]-a[2]).abs()>tol{return Err("source host rings do not share a cylinder axis".into())}
@@ -43,7 +43,7 @@ impl Geometry{
   if ![run_mid,branch_mid,run_wall,branch_wall,len,arm].iter().all(|x|x.is_finite()&&*x>0.){return Err("invalid physical source dimensions".into())}
   Ok(Self{run_mid,branch_mid,run_wall,branch_wall,len,arm})
  }
- fn k(&self,branch:bool,mode:usize,rotation:f64,m:f64,e:f64,nu:f64)->f64{
+ pub(super) fn k(&self,branch:bool,mode:usize,rotation:f64,m:f64,e:f64,nu:f64)->f64{
   let do_=2.*self.run_mid+self.run_wall;let d=2.*self.branch_mid+self.branch_wall;
   let inertia=|diam:f64,t:f64|PI/64.*(diam.powi(4)-(diam-2.*t).powi(4));
   let exact_ib=inertia(d,self.branch_wall);
@@ -88,9 +88,10 @@ fn replay(d:&Deck,g:&Geometry,branch:bool,mode:usize)->Numeric{
  let n=values.len();
  Ok((values[n-1],change(values[n-2],values[n-1]),note))
 }
-pub(super) fn flexibility_rows(source_dir:&Path)->Vec<String>{
+pub(super) fn flexibility_rows(source_dir:&Path,expanded_ex:bool)->Vec<String>{
  let mut rows=Vec::new();
  for(case,id,dir)in [("branch","8","branch-8"),("branch","13","branch-13"),("branch","17","branch-17"),("trunnion","E1","trunnion-E1"),("trunnion","E3","trunnion-E3"),("trunnion","E4","trunnion-E4"),("trunnion","EX","trunnion-example")]{
+  if expanded_ex&&id=="EX"{continue}
   let deck=Deck::load(&source_dir.join(dir).join("model.inp"));
   // The source harness supplies 14.5 in branch arm, 14 in EPRI
   // trunnion arm and 300 mm EX arm; cross-check actual fitted geometry.
