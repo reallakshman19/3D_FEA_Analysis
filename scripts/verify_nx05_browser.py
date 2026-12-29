@@ -183,7 +183,7 @@ def run(browser,url,case,modes,folder,root,cache,isolated,cancel=False):
             with page.expect_download(timeout=60000) as f:page.get_by_role("button",name="Save quadratic result receipt").click()
             negative=d/"result.json";f.value.save_as(str(negative));p=json.loads(negative.read_text())["payload"]
             result=native_compare(p,d,root,cache,case);eq=inspect_spool_reaction_ui(page,p)
-            assert p["result"]["runtime"]=="mt" and p["result"]["summary"]["threads"]>=2 and eq["target_Nm"]==-1000
+            assert p["result"]["runtime"]=="mt" and p["result"]["summary"]["threads"]>=2 and abs(eq["target_Nm"]+1000)<1e-6
             positive=next(x for x in results if x["runtime"]=="mt")["physical"]["twist"]["wasm"];neg=result["physical"]["twist"]["wasm"]
             assert positive>0 and neg<0 and abs(neg+positive)<=abs(positive)*1e-6
             result.update(spool_equilibrium=eq,mt_cancel_stage=observed,positive_twist_rad=positive,negative_twist_rad=neg)
