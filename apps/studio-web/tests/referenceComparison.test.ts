@@ -43,3 +43,30 @@ describe("pinned source comparison (native values, not historical app)",()=>{
   expect(()=>compareNativeReference(summary,receipt([m]),{tolerancePct:-1})).toThrow(/tolerance/);
  });
 });
+
+describe("full source inventory numerical target (arithmetic controls only)",()=>{
+ const all=()=>readNativeReference(summary).map(r=>measurement(r.caseId,r.rowId,r.value,r.unit));
+ it("distinguishes full coverage from full-inventory agreement",()=>{
+  const r=compare(all());expect(r.numericalCoveragePct).toBe(100);expect(r.withinInventoryPct).toBe(100);expect(r.allInventoryWithinTolerance).toBe(true);
+ });
+ it("does not claim full achievement with a single numerical miss",()=>{
+  const m=all();m[0].value=m[0].value!*1.06;const r=compare(m);expect(r.numericalCoveragePct).toBe(100);expect(r.withinInventoryPct).toBeCloseTo(100*61/62);expect(r.allInventoryWithinTolerance).toBe(false);
+ });
+ it("does not treat 100% of comparable rows as 100% of the inventory",()=>{
+  const r=compare(all().slice(1));expect(r.withinComparablePct).toBe(100);expect(r.numericalCoveragePct).toBeCloseTo(100*61/62);expect(r.allInventoryWithinTolerance).toBe(false);
+ });
+ it("keeps an explicit unknown result out of coverage",()=>{
+  const m=all();m[0].value=null;const r=compare(m);expect(r.counts.NOT_RUN).toBe(1);expect(r.allInventoryWithinTolerance).toBe(false);
+ });
+ it("wrong physical basis and unit remain not comparable despite numerical coincidence",()=>{
+  const m=all();m[0].basisKey="unrelated";m[1].unit="MPa";const r=compare(m);expect(r.counts.NON_COMPARABLE).toBe(2);expect(r.numericalCoveragePct).toBeCloseTo(100*60/62);expect(r.allInventoryWithinTolerance).toBe(false);
+ });
+ it("does not treat a broader tolerance as the owner’s 5% target",()=>{
+  const m=all();m[0].value=m[0].value!*1.06;
+  expect(compareNativeReference(summary,receipt(m),{tolerancePct:10}).allInventoryWithinTolerance).toBe(true);
+  expect(compare(m).allInventoryWithinTolerance).toBe(false);
+ });
+ it("keeps an extra row visible without changing the exact 62-row denominator",()=>{
+  const r=compare([...all(),measurement("unrelated","item",1,"")]);expect(r.rows).toHaveLength(62);expect(r.unexpectedCandidateRows).toEqual(["unrelated/item"]);expect(r.numericalCoveragePct).toBe(100);
+ });
+});

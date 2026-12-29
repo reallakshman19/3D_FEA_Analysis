@@ -6,6 +6,8 @@ use crate::radial_thermal::{solve_radial_thermal,RadialThermalConfig};
 use crate::shell_buckling::{shell_buckling,BucklingConfig};
 use std::{f64::consts::PI,path::PathBuf};
 mod source_deck;
+mod source_refinement;
+mod source_gauss;
 mod flexibility_replay;
 mod source_stress;
 mod shoe_replay;
@@ -106,13 +108,20 @@ fn reference_candidate_replay(){
  let result=buckling();for(i,id,unit)in[(0,"pressure","MPa"),(1,"lobes","")]{
   measurements.push(row("buckling-b2",id,unit,"native shell stability eigenpair",result.clone().map(|(v,d,n)|(v[i],d[i],n))));
  }
- let route=if let Some(root)=std::env::var_os("G3D_REFERENCE_SOURCE_DIR"){
+ let source=std::env::var_os("G3D_REFERENCE_SOURCE_DIR");
+ let route=if source.is_some(){"Native-core structured fixtures and original CalculiX S8R/S6 to candidate Tri3 source-deck replay (not CAD/UI)"}else{"Native-core structured fixtures only; original verified source-deck artifact unavailable (not CAD/UI)"};
+ let write_receipt=|measurements:&[String]|{
+  let receipt=format!("{{\"schema\":\"g3d-reference-candidate/1\",\"candidateSha\":{},\"sourceCommit\":{},\"route\":{},\"measurements\":[{}]}}\n",quote(&sha),quote(PIN),quote(route),measurements.join(","));
+  std::fs::write(&path,receipt).unwrap();
+ };
+ write_receipt(&measurements);
+ if let Some(root)=source{
   let source_cases=PathBuf::from(root).join("cases");
   measurements.extend(flexibility_replay::flexibility_rows(&source_cases));
+  write_receipt(&measurements);
   source_stress::append_stress_measurements(&source_cases,&mut measurements);
+  write_receipt(&measurements);
   measurements.extend(shoe_replay::shoe_rows(&source_cases));
-  "Native-core structured fixtures and original CalculiX S8R/S6 to candidate Tri3 source-deck replay (not CAD/UI)"
- }else{"Native-core structured fixtures only; original verified source-deck artifact unavailable (not CAD/UI)"};
- let receipt=format!("{{\"schema\":\"g3d-reference-candidate/1\",\"candidateSha\":{},\"sourceCommit\":{},\"route\":{},\"measurements\":[{}]}}\n",quote(&sha),quote(PIN),quote(route),measurements.join(","));
- std::fs::write(path,receipt).unwrap();
+  write_receipt(&measurements);
+ }
 }

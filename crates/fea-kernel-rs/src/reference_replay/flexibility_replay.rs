@@ -76,16 +76,17 @@ fn replay(d:&Deck,g:&Geometry,branch:bool,mode:usize)->Numeric{
   if d.fixed_sets!=["END0"]||!d.rigid.iter().any(|r|r.set=="ENDL"){return Err("branch source must be one clamp and free rigid ENDL".into())}
  }else if d.fixed_sets!=["END0","ENDL"]{return Err("trunnion source must be clamped at both ends".into())}
  let(mut values,mut notes)=(Vec::new(),Vec::new());
- for fine in [false,true]{
-  let m=d.mesh(fine)?;let cfg=d.config(&m,mode)?;
+ for level in if d.thicknesses.contains_key("PAD"){vec![1,2,4]}else{vec![1,2]}{
+  let m=if level<=2{d.mesh(level==2)?}else{d.mesh_refined(level)?};let cfg=d.config(&m,mode)?;
   let o=solve_general_shell(&m.coords,&m.tris,&cfg)?;
   let(_,w,res)=m.rigid_fit(d,"CAP",&o.nodal_disp_f32)?;
   let k=g.k(branch,mode,w[axis],moment,d.material.youngs_modulus_pa,d.material.poissons_ratio);
   values.push(k);
   notes.push(format!("{} nodes/{} Tri3, K={:.7e}, cap rotation={:.6e} rad, rigid fit RMS={:.3e} m, balance force/moment={:.3e}/{:.3e}",m.coords.len()/3,m.tris.len()/3,k,w[axis],res,o.audit.force_balance_rel_error,o.audit.moment_balance_rel_error));
  }
- let note=format!("S8R/S6 source corners → source midsides plus S8R serendipity center, linear Tri3 facets (different FE basis). Fitted physical host Rm={:.7} m, L={:.7} m H={:.7} m, EPRI source beam subtraction, {}. {}{}",g.run_mid,g.len,g.arm,if branch{"one clamp + free rigid ENDL"}else{"both run ends clamped"},notes.join("; "),if d.thicknesses.contains_key("PAD"){"; source PAD uses its centered shell thickness, not physical eccentric pad."}else{""});
- Ok((values[1],change(values[0],values[1]),note))
+ let note=format!("S8R/S6 source corners → source midsides plus S8R serendipity center → EX isoparametric quarter edge subdivision, conformal linear Tri3 facets (different FE basis). Fitted physical host Rm={:.7} m, L={:.7} m H={:.7} m, EPRI source beam subtraction, {}. {}{}",g.run_mid,g.len,g.arm,if branch{"one clamp + free rigid ENDL"}else{"both run ends clamped"},notes.join("; "),if d.thicknesses.contains_key("PAD"){"; source PAD uses its centered shell thickness, not physical eccentric pad."}else{""});
+ let n=values.len();
+ Ok((values[n-1],change(values[n-2],values[n-1]),note))
 }
 pub(super) fn flexibility_rows(source_dir:&Path)->Vec<String>{
  let mut rows=Vec::new();
@@ -101,7 +102,7 @@ pub(super) fn flexibility_rows(source_dir:&Path)->Vec<String>{
   });
   for(mode,key)in ["inPlane","outOfPlane","torsion"].into_iter().enumerate(){
    let value=match (&deck,&g){(Ok(d),Ok(g))=>replay(d,g,case=="branch",mode),(Err(e),_)|(_,Err(e))=>Err(e.clone())};
-   rows.push(row(case,&format!("{id}:{key}"),"","native GeneralShell on pinned quadratic-shell source geometry, two conformal Tri3 facet levels",value));
+   rows.push(row(case,&format!("{id}:{key}"),"","native GeneralShell on pinned quadratic-shell source geometry, two conformal Tri3 facet levels; third for padded EX",value));
   }
  }
  rows
