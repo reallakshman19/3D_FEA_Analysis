@@ -2,6 +2,7 @@ import type {QuadraticTrunnionRequest,QuadraticTrunnionMesh,QuadraticTrunnionHal
 import {loadGmshWasm,type GmshApi} from "./gmshRuntime";
 import {buildQuadraticTrunnion,trunnionPhysicalVolume} from "./quadraticTrunnionMesh";
 import {buildTrunnionHalf} from "./quadraticTrunnionHalf";
+import {trimmedCurveDistance} from "./trimmedCurveDistance";
 function closest(g:GmshApi,dim:number,tag:number,p:Vec3){try{
  const q=g.model.getClosestPoint(dim,tag,p);
  if(q.closestCoord.length!==3||!q.closestCoord.every(Number.isFinite)||q.parametricCoord.length!==dim||!q.parametricCoord.every(Number.isFinite)||g.model.isInside(dim,tag,q.parametricCoord,true)!==1)return Infinity;
@@ -50,14 +51,11 @@ export async function meshQuadraticTrunnionCad(bytes:Uint8Array,r:QuadraticTrunn
   const groups=outerPoints.map(p=>fs.filter(t=>closest(g,2,t,p)<1e-6));
   if(groups.some(x=>!x.length))throw fail("Missing mirrored physical pad gauge.");
   const outerTags=[...new Set(groups.flat())],edges=[...new Set(outerTags.flatMap(t=>g.model.getBoundary([2,t],false,false).outDimTags.filter((_,i)=>i%2).map(Math.abs)))];
-  // A projection may fall beyond the trimmed curve. Endpoints are legitimate
-  // nearest points as well: evaluate the actual vertex, not its control box.
-  const edgeDistance=(e:number,p:Vec3)=>{
-   const d=closest(g,1,e,p),vertices=g.model.getBoundary([1,e],false,false).outDimTags.filter((_,i)=>i%2).map(Math.abs);
-   return Math.min(d,...vertices.map(v=>{try{const q=g.model.getValue(0,v,[]).coord;return q.length===3&&q.every(Number.isFinite)?Math.hypot(...q.map((x,i)=>x-p[i])):Infinity;}catch{return Infinity;}}));
-  };
+  // The current WASM closest-point API returned stale parameters for actual
+  // trimmed edge 11 (straight tip). Use bounded physical curve evaluation.
+  const distances=edges.map(e=>trimmedCurveDistance(g,e));
   const physicalEdge=mesh.padEdgeWitnessPoints.flatMap(reflect);
-  const gaps=physicalEdge.map(p=>({p,d:Math.min(...edges.map(e=>edgeDistance(e,p)))})),worst=gaps.reduce((a,b)=>a.d>=b.d?a:b),gap=worst.d;
+  const gaps=physicalEdge.map(p=>({p,d:Math.min(...distances.map(distance=>distance(p)))})),worst=gaps.reduce((a,b)=>a.d>=b.d?a:b),gap=worst.d;
   // Pad shape is a section-loft approximation. This explicit physical edge
   // tolerance is only a geometry screen, not a stress or code acceptance.
   if(!Number.isFinite(gap)||gap>.0005)throw fail("Actual wrapped pad edge differs from mapped developed outline: "+(gap*1000)+" mm; partition or correct CAD first. "+JSON.stringify({worst,outerTags,edges}));
