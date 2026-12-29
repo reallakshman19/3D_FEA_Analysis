@@ -5,6 +5,7 @@ export interface PinnedProbesPanelProps {
   pinModeEnabled: boolean;
   deformScale: number;
   studyName: string;
+  strengthAvailable?: boolean;
   onTogglePinMode: (enabled: boolean) => void;
   onRenamePin: (pinId: string, nextLabel: string) => void;
   onRemovePin: (pinId: string) => void;
@@ -12,11 +13,11 @@ export interface PinnedProbesPanelProps {
 }
 
 export function PinnedProbesPanel({
-  pins, pinModeEnabled, deformScale, studyName, onTogglePinMode, onRenamePin, onRemovePin, onClearPins,
+  pins, pinModeEnabled, deformScale, studyName, strengthAvailable=false, onTogglePinMode, onRenamePin, onRemovePin, onClearPins,
 }: PinnedProbesPanelProps) {
   const handleDownloadCsv = () => {
     if (pins.length === 0) return;
-    const csv = exportPinnedProbesCsv(pins, deformScale, studyName);
+    const csv = exportPinnedProbesCsv(pins, deformScale, studyName,strengthAvailable);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -59,7 +60,7 @@ export function PinnedProbesPanel({
               <div className="mt-1 flex justify-between text-[10px] text-slate-300">
                 <span>{(pin.vonMisesPa / 1e6).toFixed(2)} MPa</span>
                 <span>{(pin.displacementMagM * 1000).toFixed(3)} mm</span>
-                <span>SF {pin.safetyFactor.toFixed(2)}</span>
+                <span>Nominal SF {strengthAvailable?pin.safetyFactor.toFixed(2):"HELD"}</span>
               </div>
             </li>
           ))}

@@ -101,7 +101,7 @@ def max_frd_displacement(path):
     assert ds, "CCX FRD contains no readable displacement values"
     return max(ds)
 
-def run_case(browser,url,name,path,ccx):
+def run_case(browser,url,name,path,ccx,report_check=False):
     path.mkdir(parents=True,exist_ok=True)
     ctx=browser.new_context(viewport={"width":1600,"height":1000},accept_downloads=True)
     # Feature-unavailable path of the real Save button; no model or result injection.
@@ -173,6 +173,19 @@ def run_case(browser,url,name,path,ccx):
         assert deck and rp,"Visible .INP did not deliver both artifacts"
         receipt=json.loads(rp.read_text())
         result["deck_status"]=receipt["status"];result["receipt"]=receipt
+        if report_check:
+            page.get_by_role("button",name="report",exact=True).click()
+            with page.expect_download(timeout=30000) as dl:
+                page.get_by_role("button",name="Download Engineering Report (.HTML)",exact=True).click()
+            report=path/"actual-report.html";dl.value.save_as(str(report))
+            html=report.read_text()
+            for field in ["inputSha256","meshSha256","wasmSha256"]:
+                assert receipt["receipt"][field] in html,field
+            assert "DEVELOPMENT PREVIEW ONLY" in html and "Engineering approval and code compliance UNVERIFIED" in html
+            if name=="box_pressure":assert "A36 Mild Steel" in html and "200.00 GPa" in html
+            result["report_identity_verified"]=True
+            page.screenshot(path=str(path/"03-report.png"))
+
         assert receipt["status"]=="mapped_static",receipt.get("reasons")
         assert receipt["receipt"]["meshSha256"] and receipt["receipt"]["inputSha256"] and receipt["receipt"]["wasmSha256"],"Missing actual source/mesh/solver identity"
         # The source force is checked against the numerical deck load receipt, not the solver's own answer.

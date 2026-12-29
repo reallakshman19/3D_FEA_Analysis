@@ -28,6 +28,21 @@ Completely isolated from `2.5_Editor` (zero shared imports, zero 2.5D elevation 
   - Unit tests: `math3d.test.ts`, `stateAndHistory.test.ts`, `incrementalPersistence.test.ts`
   - Static dist gate (`scripts/check_dist_gates.mjs`) & GitHub Actions CI (`.github/workflows/ci.yml`)
 
+## Development builds versus sealed candidate
+
+`npm run build` is a development bundle only: the opt-in current-source and
+quadratic runtimes require a separately generated artifact and are unavailable
+if that runtime is missing or belongs to a different source build. For a
+clean committed checkout with the pinned Rust toolchain and wasm-pack 0.13.1,
+run `npm ci` then `npm run build:release`. This rebuilds ST/MT WASM, requires
+exact source and full runtime hashes, and emits a complete dist receipt. It
+does not deploy or authorize engineering use. The legacy default binary stays
+unchanged; Perf diagnostics offers an explicitly opt-in ST candidate in a new
+tab. Save your current work before opening it.
+
+See [RR05 license decision preparation](docs/release/RR05-owner-license-decision.md).
+Engineering and public release remain withheld.
+
 ## Quick Start
 
 ```bash

@@ -1,4 +1,5 @@
-import {bucklingMethodLabel} from "@g3d/core-contracts";
+import {nominalYieldPa,studyTargetMaterial} from "./materialLibrary";
+import {bucklingMethodLabel,analysisInputSha,analysisMeshSha,engineeringFreshness,normalizeAnalysisStudy,type Freshness} from "@g3d/core-contracts";
 import type {
   FeaResultPayload,
   FeaStudySpec,
@@ -19,6 +20,7 @@ export interface EngineeringReportInput {
   thermalResult: ThermalResultPayload | null;
   linearization: StressLinearizationPayload | null;
   pinnedProbes: readonly PinnedFeaProbe[];
+  freshness?: Freshness;
 }
 
 function esc(raw: string | number): string {
@@ -31,7 +33,10 @@ function esc(raw: string | number): string {
 
 export function buildEngineeringReportHtml(input: EngineeringReportInput): string {
   const { doc, study, mesh, staticResult, modalResult, thermalResult, linearization, pinnedProbes } = input;
-  const mat = Object.values(doc.materials).find((m) => m.engineering);
+  const mat = studyTargetMaterial(doc,study);
+  const nominalYield = nominalYieldPa(mat), receipt=mesh?.engineeringReceipt;
+  const targets=normalizeAnalysisStudy(doc,study).targetNodeIds;
+  const target=doc.nodes[targets[0]];
   const eng = mat?.engineering;
   const eq = staticResult?.equilibriumAudit;
   const wrc = staticResult?.wrcBenchmark;
@@ -61,7 +66,7 @@ export function buildEngineeringReportHtml(input: EngineeringReportInput): strin
     .map(
       (p) =>
         `<tr><td>${esc(p.label)}</td><td>#${p.elementId}</td><td>${(p.vonMisesPa / 1e6).toFixed(2)} MPa</td>` +
-        `<td>${(p.displacementMagM * 1000).toFixed(4)} mm</td><td>${p.safetyFactor.toFixed(2)}×</td><td>${p.elementQuality.toFixed(3)}</td></tr>`
+        `<td>${(p.displacementMagM * 1000).toFixed(4)} mm</td><td>${nominalYield===null?"HELD":p.safetyFactor.toFixed(2)+"×"}</td><td>${p.elementQuality.toFixed(3)}</td></tr>`
     )
     .join("");
 
@@ -85,19 +90,22 @@ export function buildEngineeringReportHtml(input: EngineeringReportInput): strin
 </head>
 <body>
   <h1>Engineering Simulation Report</h1>
+  <p style="color:#9a3412;font-weight:bold">DEVELOPMENT PREVIEW ONLY · Engineering approval and code compliance UNVERIFIED.</p>
+  <p>Target body: ${esc(target?.name??"Unassigned")} (${esc(targets.join(", "))}); material identity: ${esc(mat?.id??"unassigned")}. Strength values are nominal inputs only.</p>
+  <h2>Analysis receipt</h2><p>Input/mesh/kernel identity: ${esc(input.freshness??"not_verified")} (identity check is not engineering qualification).</p><table><tr><th>Study ID</th><td>${esc(study.id)}</td></tr><tr><th>Input SHA-256</th><td>${esc(receipt?.inputSha256??"NOT VERIFIED")}</td></tr><tr><th>Mesh SHA-256</th><td>${esc(receipt?.meshSha256??"NOT VERIFIED")}</td></tr><tr><th>Kernel WASM SHA-256</th><td>${esc(receipt?.wasmSha256??"NOT VERIFIED")}</td></tr><tr><th>Formulation</th><td>${esc(receipt?.formulation??"NOT VERIFIED")}</td></tr></table>
   <div class="meta">
     Model: <strong>${esc(doc.name)}</strong> · Study: <strong>${esc(study.name)}</strong> · Type: <span class="badge">${esc(study.analysisType)}</span> · Generated: ${esc(new Date().toISOString())}
   </div>
 
   <h2>1. Material &amp; Domain Properties</h2>
   <table>
-    <tr><th>Material</th><th>Young's Modulus</th><th>Poisson's Ratio</th><th>Density</th><th>Yield Strength</th><th>Conductivity</th></tr>
+    <tr><th>Material</th><th>Young's Modulus</th><th>Poisson's Ratio</th><th>Density</th><th>Nominal yield input (not allowable)</th><th>Conductivity</th></tr>
     <tr>
       <td>${esc(mat?.name ?? "Unassigned")}${eng?.isAnisotropicFdm ? ` (FDM ×${((eng.zAxisStrengthFactor ?? 0.65) * 100).toFixed(0)}%)` : ""}</td>
       <td class="mono">${eng ? `${(eng.youngsModulusPa / 1e9).toFixed(2)} GPa` : "—"}</td>
       <td class="mono">${eng ? eng.poissonsRatio.toFixed(3) : "—"}</td>
       <td class="mono">${eng ? `${eng.densityKgM3} kg/m³` : "—"}</td>
-      <td class="mono">${eng ? `${(eng.yieldStrengthPa / 1e6).toFixed(1)} MPa` : "—"}</td>
+      <td class="mono">${nominalYield===null?"HELD — elastic only / unknown":(nominalYield/1e6).toFixed(1)+" MPa"}</td>
       <td class="mono">${eng?.thermalConductivityWmK ? `${eng.thermalConductivityWmK} W/m·K` : "—"}</td>
     </tr>
   </table>
@@ -118,13 +126,13 @@ export function buildEngineeringReportHtml(input: EngineeringReportInput): strin
   ${mesh?.meshZoneAudit?.length?`<h3>Local mesh refinement zones</h3><p>Measured corner-edge lengths inside each named 3D zone. Resolved refers to mesh size only, not stress convergence.</p><table><tr><th>Zone</th><th>Target (mm)</th><th>Elements</th><th>p90 edge (mm)</th><th>Max edge (mm)</th><th>Local min quality</th><th>Disposition</th></tr>${mesh.meshZoneAudit.map(z=>`<tr><td>${esc(z.name)}</td><td>${(z.requestedSizeM*1000).toFixed(3)}</td><td>${z.elements}</td><td>${z.edgeP90M===null?"—":(z.edgeP90M*1000).toFixed(3)}</td><td>${z.edgeMaxM===null?"—":(z.edgeMaxM*1000).toFixed(3)}</td><td>${z.minShape===null?"—":z.minShape.toFixed(4)}</td><td>${study.meshSettings.refinementZones?.some(v=>JSON.stringify(v)===z.zoneKey)?esc(z.status):"STALE — remesh"}</td></tr>`).join("")}</table>`:""}
   ${staticResult ? `<h2>3. Linear Static Elasticity &amp; Equilibrium Audit</h2>
   <table>
-    <tr><th>Solver</th><th>DOFs</th><th>Max Von Mises</th><th>Max Displacement</th><th>Min Safety Factor</th><th>Solve Time</th></tr>
+    <tr><th>Solver</th><th>DOFs</th><th>Max Von Mises</th><th>Max Displacement</th><th>Nominal yield ratio (not code)</th><th>Solve Time</th></tr>
     <tr class="mono">
       <td>${esc(staticResult.solverUsed)}</td>
       <td>${staticResult.dofCount.toLocaleString()}</td>
       <td>${(staticResult.maxVonMisesPa / 1e6).toFixed(3)} MPa</td>
       <td>${(staticResult.maxDisplacementM * 1000).toFixed(4)} mm</td>
-      <td>${staticResult.minSafetyFactor.toFixed(2)}×</td>
+      <td>${nominalYield===null?"HELD":staticResult.minSafetyFactor.toFixed(2)+"×"}</td>
       <td>${staticResult.solveTimeMs} ms</td>
     </tr>
   </table>
@@ -186,8 +194,13 @@ export function buildEngineeringReportHtml(input: EngineeringReportInput): strin
 </html>`;
 }
 
-export function downloadEngineeringReportHtml(input: EngineeringReportInput): void {
-  const html = buildEngineeringReportHtml(input);
+export async function reportInputWithIdentity(input:EngineeringReportInput):Promise<EngineeringReportInput>{
+  const {doc,study,mesh,staticResult,modalResult,thermalResult}=input;
+  const freshness=engineeringFreshness(mesh?.engineeringReceipt,await analysisInputSha(doc,study),mesh?await analysisMeshSha(mesh):null,staticResult?.kernelWasmSha256??modalResult?.kernelWasmSha256??thermalResult?.kernelWasmSha256??null);
+  return freshness==="stale"?{...input,freshness,mesh:null,staticResult:null,modalResult:null,thermalResult:null,linearization:null,pinnedProbes:[]}: {...input,freshness};
+}
+export async function downloadEngineeringReportHtml(input: EngineeringReportInput): Promise<void> {
+  const html = buildEngineeringReportHtml(await reportInputWithIdentity(input));
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

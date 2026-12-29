@@ -17,7 +17,7 @@ import {
 } from "@g3d/core-contracts";
 import { feaSkinRange,type FeaScalarFieldKind,type ViewportFeaStyle } from "@g3d/viewport-gpu";
 import type { FeaDisplayControls } from "./FeaLegendHud";
-import { findMaterialPreset,studyTargetMaterial } from "./materialLibrary";
+import { findMaterialPreset,studyTargetMaterial,nominalYieldPa } from "./materialLibrary";
 import { extractShellNozzleSettingsFromNode } from "./pvNozzleBuilder";
 import { buildPvSolidNodes, type PvComponentSpec } from "./pvPipingBuilder";
 import type { ModifierCreateKind, PrimitiveCreateKind } from "./StudioRibbon";
@@ -88,9 +88,8 @@ export function buildStaticViewportStyle(
   result: FeaResultPayload,
   mesh: VolumeMeshPayload,study:FeaStudySpec
 ): ViewportFeaStyle {
-  const mat = studyTargetMaterial(doc,study)?.engineering;
-  const effectiveYield =
-    (mat?.yieldStrengthPa ?? 250e6) * (mat?.isAnisotropicFdm ? (mat.zAxisStrengthFactor ?? 0.65) : 1);
+  const effectiveYield=nominalYieldPa(studyTargetMaterial(doc,study))??0;
+  if(!effectiveYield&&controls.field==="safety_factor") controls={...controls,field:"von_mises"};
   const isSafety = controls.field === "safety_factor";
   const range=feaSkinRange(mesh,selectShellStressSurface(result,controls.shellSurface),controls.field);
 

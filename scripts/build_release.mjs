@@ -1,0 +1,15 @@
+import {execFileSync} from "node:child_process";
+import {writeFileSync} from "node:fs";
+import {resolve} from "node:path";
+import {inventory} from "./verify_runtime_manifest.mjs";
+const git=(...args)=>execFileSync("git",args,{encoding:"utf8"}).trim();
+if(git("status","--porcelain"))throw Error("Release candidate must be built from a clean committed checkout.");
+const sourceCommit=git("rev-parse","HEAD"),sourceTree=git("rev-parse","HEAD^{tree}");
+const run=(script,env={})=>execFileSync("npm",["run",script],{stdio:"inherit",env:{...process.env,...env}});
+run("build:quadratic-wasm");
+run("build");
+run("check:dist",{G3D_REQUIRE_QUADRATIC:"1",G3D_EXPECT_QUADRATIC_SHA:sourceCommit,G3D_EXPECT_QUADRATIC_TREE:sourceTree});
+const root=resolve("apps/studio-web/dist");
+const files=inventory(root);delete files["release-receipt.json"];
+writeFileSync(resolve(root,"release-receipt.json"),JSON.stringify({schema:"g3d-development-release-candidate/1",sourceCommit,sourceTree,files,authority:"Development preview only; not engineering approval."},null,2)+"\n");
+console.log("Sealed development release candidate",sourceCommit,Object.keys(files).length,"files.");
