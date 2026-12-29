@@ -414,7 +414,7 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
             <div className="flex flex-1 flex-col overflow-y-auto">
               <Suspense fallback={<p>Loading analysis inspector...</p>}><SimulateInspector
                 doc={doc} selectedHit={selectedHit} kernel={kernel} onChooseFace={hit=>{setSelectedHit(hit);viewportRef.current?.setSelection(hit.nodeId,hit.faceId);}} study={study} progress={simProgress} errorText={simError} activeMesh={activeMesh} activeResult={activeResult} activeThermal={activeThermal}
-                simRunning={simRunning} evaluateSphericalWrc={simulationActions?.evaluateSphericalWrc} exportQuadraticSpool={simulationActions?.exportQuadraticSpool} inspectQuadraticCad={simulationActions?.inspectQuadraticCad} exportQuadraticShoe={simulationActions?.exportQuadraticShoe} exportQuadraticTrunnion={simulationActions?.exportQuadraticTrunnion}
+                simRunning={simRunning} evaluateSphericalWrc={simulationActions?.evaluateSphericalWrc} exportQuadraticSpool={simulationActions?.exportQuadraticSpool} inspectQuadraticCad={simulationActions?.inspectQuadraticCad} exportQuadraticShoe={simulationActions?.exportQuadraticShoe} exportQuadraticTrunnion={simulationActions?.exportQuadraticTrunnion} solveQuadratic={simulationActions?.solveQuadratic}
                 onStudyChange={setStudy}
                 onRunSimulation={() => void handleRunSimulation()}
                 onCancelSimulation={() => simulationActions?.cancelActiveJob()}

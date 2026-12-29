@@ -1,0 +1,10 @@
+import {describe,it,expect} from "vitest";
+import {validateQuadraticResult,quadraticFaceScalars,type QuadraticRuntimeResult,type QuadraticSpoolMesh} from "@g3d/core-contracts";
+const mesh={schema:"g3d-quadratic-spool/1",coordinates:Array.from({length:20},(_,i)=>[i,0,0]),cells:[{kind:"hex20",nodes:Array.from({length:20},(_,i)=>i)}],faces:{start:[{nodes:[0,1,2,3,8,9,10,11],owner:0}]}} as unknown as QuadraticSpoolMesh;
+const make=():QuadraticRuntimeResult=>({summary:{nodes:20,elements:1,equations:57,nnz:100,threads:1,volume_m3:1,min_sampled_jacobian:1,max_sampled_jacobian:1,residual:1e-12,energy_j:1},runtime:"st",wasmSha256:"a".repeat(64),deckSha256:"b".repeat(64),solveTimeMs:5,displacements:new Float64Array(60),internalForces:new Float64Array(60),appliedForces:new Float64Array(60),fixedDofs:new Uint32Array([0]),gauss:new Float64Array(96),gaussOffsets:new Uint32Array([0,8]),elementIds:new Uint32Array([1])});
+describe("quadratic result contract",()=>{
+ it("keeps signed raw Gauss tensor and fixed reaction distinct",()=>{const r=make();for(let i=0;i<8;i++)r.gauss[i*12+6]=-2e6;r.internalForces[0]=-40;r.appliedForces[0]=10;r.internalForces[3]=1e6;validateQuadraticResult(r,mesh);expect(quadraticFaceScalars(mesh,r,"sxx")[0].value).toBe(-2);expect(quadraticFaceScalars(mesh,r,"rx")[0].value).toBe(-6.25);});
+ it("rejects incorrect cell offsets, nonfinite result, and false thread provenance",()=>{const r=make();r.gaussOffsets[1]=7;expect(()=>validateQuadraticResult(r,mesh)).toThrow();r.gaussOffsets[1]=8;r.displacements[0]=NaN;expect(()=>validateQuadraticResult(r,mesh)).toThrow();r.displacements[0]=0;r.runtime="mt";expect(()=>validateQuadraticResult(r,mesh)).toThrow();});
+ it("rejects a linear-memory receipt beyond its declared cap",()=>{const r=make();r.linearMemoryBytes=2**30+65536;r.memoryLimitBytes=2**30;expect(()=>validateQuadraticResult(r,mesh)).toThrow(/memory/);});
+ it("rejects malformed boundary owners",()=>expect(()=>validateQuadraticResult(make(),{...mesh,faces:{...mesh.faces,start:[{nodes:[0,1,2,3,8,9,10,11],owner:3}]}})).toThrow());
+});

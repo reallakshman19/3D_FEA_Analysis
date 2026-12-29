@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import {createHash} from "node:crypto";
 import { brotliCompressSync } from "node:zlib";
 
 const distDir = resolve("apps/studio-web/dist");
@@ -64,6 +65,23 @@ for (const file of allFiles) {
     if (m) failures.push(`${rel} contains Node.js built-in reference: ${m[0]}`);
     if (/["']\/assets\//.test(text)) failures.push(`${rel} contains root-relative '/assets/' path leak.`);
   }
+}
+
+const runtimeManifest=join(distDir,"quadratic-runtime/manifest.json");
+if(process.env.G3D_REQUIRE_QUADRATIC==="1"&&!existsSync(runtimeManifest))failures.push("Required fresh quadratic WASM runtime is missing.");
+if(existsSync(runtimeManifest)){
+ try{
+  const m=JSON.parse(readFileSync(runtimeManifest,"utf8")),root=join(distDir,"quadratic-runtime");
+  if(m.schema!=="g3d-quadratic-runtime/1"||(process.env.G3D_EXPECT_QUADRATIC_SHA&&m.sourceCommit!==process.env.G3D_EXPECT_QUADRATIC_SHA))throw Error("Quadratic runtime source identity mismatch");
+  for(const mode of ["st","mt"]){
+   const v=m.variants[mode],dir=mode+"-"+v.sha256.slice(0,16);
+   if(!/^[a-f0-9]{64}$/.test(v.sha256)||v.module!==dir+"/quadratic_kernel.js"||v.wasm!==dir+"/quadratic_kernel_bg.wasm")throw Error("Invalid "+mode+" descriptor");
+   const bytes=readFileSync(join(root,v.wasm));if(bytes.length!==v.bytes||createHash("sha256").update(bytes).digest("hex")!==v.sha256||!existsSync(join(root,v.module)))throw Error(mode+" asset hash or glue mismatch");
+   const imports=WebAssembly.Module.imports(new WebAssembly.Module(bytes)).filter(i=>i.kind==="memory");if(imports.length!==(mode==="mt"?1:0))throw Error(mode+" memory import mismatch");
+   if(mode==="mt"&&(v.memoryLimitBytes!==1717960704||!new RegExp("maximum\\s*:\\s*"+(v.memoryLimitBytes/65536)+"\\b").test(readFileSync(join(root,v.module),"utf8"))))throw Error("MT linear memory cap mismatch");
+  }
+  if(m.variants.st.sha256===m.variants.mt.sha256)throw Error("ST and MT are not distinct");
+ }catch(e){failures.push(String(e));}
 }
 
 if (failures.length > 0) {

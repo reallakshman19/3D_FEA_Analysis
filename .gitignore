@@ -14,3 +14,6 @@ benchmark-evidence/
 *.dat
 *.sta
 .DS_Store
+
+# NX05 generated, content-addressed Rust/WASM runtime assets
+apps/studio-web/public/quadratic-runtime/
