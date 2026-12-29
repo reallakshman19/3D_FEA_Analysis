@@ -28,7 +28,7 @@ export interface QuadraticSpoolExport {deck:string;receipt:{schema:string;status
 
 /** Direct Gmsh preflight; topology is a necessary, not sufficient, sweep predicate. */
 export interface QuadraticCadFace {tag:number;edgeTags:number[];areaM2:number}
-export interface QuadraticCadBlock {tag:number;volumeM3:number;faceTags:number[];vertices:number;edges:number;kind:QuadraticKind|null;reason:string}
+export interface QuadraticCadBlock {tag:number;volumeM3:number;boundsM?:number[];centerOfMassM?:Vec3;faceTags:number[];vertices:number;edges:number;kind:QuadraticKind|null;reason:string}
 export interface QuadraticCadReport {
  schema:"g3d-quadratic-cad/1";brepSha256:string;divisions:number;
  status:"mesh_only"|"partition_required"|"meshing_refused";
@@ -61,7 +61,7 @@ export interface QuadraticTrunnionMesh {
  faces:Record<"symX"|"symZ"|"end"|"base"|"physicalExterior",QuadraticFace[]>;
  gauges:{node:number;pointM:Vec3;angleRad:number;distanceM:number;surface:"outer"|"inner";touchingCells:number[]}[];
  padEdgeWitnessPoints:Vec3[];
- cad:{brepSha256:string;fullVolumeM3:number;analyticFullVolumeM3:number;faceCount:number;gaugeFaceTags:number[];padEdgeMaxGapM:number};
+ cad:{brepSha256:string;fullVolumeM3:number;analyticFullVolumeM3:number;faceCount:number;gaugeFaceTags:number[];padEdgeMaxGapM:number;planeTags?:{start:number;end:number;cap:number};boundsM?:number[];centerOfMassM?:Vec3;addedVolumeErrorPct?:number};
  topology:QuadraticSpoolMesh["topology"];
 }
 

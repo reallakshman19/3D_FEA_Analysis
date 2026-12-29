@@ -13,20 +13,39 @@ export async function meshQuadraticTrunnionCad(bytes:Uint8Array,r:QuadraticTrunn
  try{
   g.clear();g.model.add("physical_ex");g.FS.writeFile(path,bytes);g.model.occ.importShapes(path);g.model.occ.synchronize();
   const vs=g.model.getEntities(3).dimTags;if(vs.length!==2||vs[0]!==3)throw Error("Wrapped EX requires one actual joined hollow-trunnion CAD solid.");
-  const v=vs[1],fullVolumeM3=g.model.occ.getMass(3,v).mass,b=g.model.getBoundingBox(3,v),ro=r.outerM,L=r.lengthM,top=ro+r.projectionM,Rs=ro+r.padThicknessM;
-  // Check attachment-added volume separately; a large carrier must not hide a pad mismatch.
-  if(!Number.isFinite(fullVolumeM3)||Math.abs(fullVolumeM3-expected)>.01*(expected-carrier)||[b.xmin,b.xmax,b.ymin,b.ymax].some((x,i)=>Math.abs(x-[0,L,-ro,top][i])>2e-6)||!Number.isFinite(b.zmax)||b.zmax>Rs+2e-6||b.zmax<ro-2e-6||Math.abs(b.zmin+b.zmax)>2e-6)throw Error("Actual wrapped EX CAD volume/envelope fails mapped physical fixture tolerance.");
+  const v=vs[1],fullVolumeM3=g.model.occ.getMass(3,v).mass,b=g.model.getBoundingBox(3,v),ro=r.outerM,L=r.lengthM,top=ro+r.projectionM;
+  // OCC boxes of trimmed B-spline loft faces may bound the underlying
+  // control net, so do not mistake a loose box for solid material. Bind the
+  // exact physical end annuli and cap planes, check the solid centroid and
+  // additional volume, and then sample the actual trimmed wrapped edge.
   const fs=g.model.getBoundary(vs,true,false).outDimTags.filter((_,i)=>i%2).map(Math.abs);
-  const mesh=buildQuadraticTrunnion(r,{brepSha256,fullVolumeM3,analyticFullVolumeM3:expected,faceCount:fs.length,gaugeFaceTags:[],padEdgeMaxGapM:0});
+  const co=g.model.occ.getCenterOfMass(3,v),centerOfMassM:Vec3=[co.x,co.y,co.z],boundsM=[b.xmin,b.ymin,b.zmin,b.xmax,b.ymax,b.zmax],addedVolumeErrorPct=Math.abs(fullVolumeM3-expected)/(expected-carrier)*100;
+  const fail=(reason:string)=>Error(reason+" "+JSON.stringify({fullVolumeM3,expected,addedVolumeErrorPct,boundsM,centerOfMassM}));
+  if(!Number.isFinite(fullVolumeM3)||addedVolumeErrorPct>1||!boundsM.every(Number.isFinite)||Math.abs(co.x-L/2)>2e-6||Math.abs(co.z)>2e-6)throw fail("Actual wrapped EX CAD volume or centroid fails physical fixture tolerance.");
+  const annulus=Math.PI*(ro*ro-r.innerM*r.innerM),capArea=Math.PI*(r.attachmentOuterM**2-(r.attachmentOuterM-r.attachmentWallM)**2);
+  const bindPlane=(axis:0|1,value:number,area:number)=>{
+   const tags=fs.filter(tag=>{const b=g.model.getBoundingBox(2,tag),A=g.model.occ.getMass(2,tag).mass;
+    return Math.abs([b.xmin,b.ymin][axis]-value)<=2e-6&&Math.abs([b.xmax,b.ymax][axis]-value)<=2e-6&&Math.abs(A/area-1)<1e-5;
+   });
+   if(tags.length!==1)throw fail("Cannot uniquely bind exact annular end/cap plane "+axis+" at "+value);
+   return tags[0];
+  };
+  const planeTags={start:bindPlane(0,0,annulus),end:bindPlane(0,L,annulus),cap:bindPlane(1,top,capArea)};
+  // Physical carrier outer-bottom and bore points, independent of loose
+  // loft bounding boxes. They must be on the actual trimmed surfaces.
+  const physical=[ro,r.innerM].map(R=>[L*.1,-R*Math.cos(.2),R*Math.sin(.2)] as Vec3);
+  if(physical.some(q=>!fs.some(t=>closest(g,2,t,q)<1e-6)))throw fail("Carrier radius witness missing.");
+  const mesh=buildQuadraticTrunnion(r,{brepSha256,fullVolumeM3,analyticFullVolumeM3:expected,faceCount:fs.length,gaugeFaceTags:[],padEdgeMaxGapM:0,planeTags,boundsM,centerOfMassM,addedVolumeErrorPct});
   const hits=mesh.gauges.map(q=>{
-   const candidates=fs.filter(t=>closest(g,2,t,q.pointM)<1e-6);if(candidates.length!==1)throw Error("Actual EX source gauge missing or ambiguous on trimmed CAD surface.");return candidates[0];
+   const candidates=fs.filter(t=>closest(g,2,t,q.pointM)<1e-6);if(candidates.length!==1)throw fail("Actual EX source gauge missing or ambiguous: "+JSON.stringify({point:q.pointM,surface:q.surface,candidates}));return candidates[0];
   });
   const outerTags=[...new Set(mesh.gauges.flatMap((q,i)=>q.surface==="outer"?[hits[i]]:[]))];
   const edges=[...new Set(outerTags.flatMap(t=>g.model.getBoundary([2,t],false,false).outDimTags.filter((_,i)=>i%2).map(Math.abs)))];
-  const gap=Math.max(...mesh.padEdgeWitnessPoints.map(p=>Math.min(...edges.map(e=>closest(g,1,e,p)))));
+  const physicalEdge=mesh.padEdgeWitnessPoints.flatMap(p=>[p,[L-p[0],p[1],p[2]],[p[0],p[1],-p[2]],[L-p[0],p[1],-p[2]]] as Vec3[]);
+  const gap=Math.max(...physicalEdge.map(p=>Math.min(...edges.map(e=>closest(g,1,e,p)))));
   // Pad shape is a section-loft approximation. This explicit physical edge
   // tolerance is only a geometry screen, not a stress or code acceptance.
-  if(!Number.isFinite(gap)||gap>.0005)throw Error("Actual wrapped pad edge differs from mapped developed outline by >0.5 mm; partition or correct CAD first.");
+  if(!Number.isFinite(gap)||gap>.0005)throw fail("Actual wrapped pad edge differs from mapped developed outline: "+(gap*1000)+" mm; partition or correct CAD first.");
   mesh.cad.gaugeFaceTags=hits;mesh.cad.padEdgeMaxGapM=gap;return mesh;
  }finally{try{g.FS.unlink(path)}catch{/* no file */}g.clear();}
 }

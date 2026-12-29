@@ -27,3 +27,6 @@ PR5 abadf37 / CI 52516872716: blank UI model, direct CAD preflight verified one 
 - [ ] Actual CAD check on full joined model with outside-pad volume increment and edge deviation (0.5 mm geometry screen) and four trimmed source gauge bindings.
 - [ ] Actual FA quarter rigid-cap load and native/CalculiX same deck; compare historical solid FA Cu=+0.10970981426358344 MPa and Cl=-0.04554609491172773 MPa, <5% each, last change <=3%. Actual source pinned solid/run.mjs uses outside pad, no weld bead and independent physical solid.
 - [ ] Other W/WL/WC/ML/MC/MT and original 20 expanded source quantities are not yet physical CAD qualified. No contact, fatigue, code, arbitrary CAD or WASM production solve claim.
+
+## Gauge-refined physical W closure (860c5b)
+Actual fourth mesh 4432 cells/23653 nodes, -0.860211 MPa versus historical -0.850783 MPa; 1.1081% source error, 0.003577% same-mesh CCX difference and final gauge refinement change 0.193604%. This one physical W signed gauge is qualified in this bounded source fixture. Wrapped EX actual CAD volume 0.028429630236229488 m³ vs analytic mapped 0.028429794306936915 m³; initial envelope guard refused. Investigate actual geometric witness; no solve or acceptance for EX so far. Exact CAD outer edge tolerance unchanged.
