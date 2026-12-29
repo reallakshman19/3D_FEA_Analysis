@@ -1,7 +1,7 @@
-import type {Generic3dDocument,FeaStudySpec} from "@g3d/core-contracts";
+import {normalizeAnalysisStudy,type Generic3dDocument,type FeaStudySpec} from "@g3d/core-contracts";
 import {parseProjectJson} from "../state/projectArchive";
 export function withActiveStudy(doc:Generic3dDocument,study:FeaStudySpec):Generic3dDocument{
- const {cachedMeshAssetHash,cachedResultAssetHash,...safe}=study;
+ const {cachedMeshAssetHash,cachedResultAssetHash,...safe}=normalizeAnalysisStudy(doc,study);
  return {...doc,studies:{[study.id]:safe}};
 }
 export function readBenchmarkProject(text:string):{document:Generic3dDocument;study:FeaStudySpec}{
@@ -10,11 +10,14 @@ export function readBenchmarkProject(text:string):{document:Generic3dDocument;st
  const studies=Object.values(document.studies??{});
  if(studies.length!==1)throw Error("Expected a single explicitly saved active analysis study.");
  const study=studies[0];
- if(!study||typeof study.id!=="string"||!Array.isArray(study.targetNodeIds)||study.targetNodeIds.length===0||
+ if(!study||typeof study.id!=="string"||!Array.isArray(study.targetNodeIds)||
  !study.targetNodeIds.every(id=>document.nodes[id])||!Array.isArray(study.constraints)||!Array.isArray(study.loads)||!study.meshSettings||
  !["linear_static","shell_nozzle","modal","buckling","thermal_steady","coupled_thermal_static"].includes(study.analysisType))throw Error("Saved analysis study is invalid.");
  for(const x of [...study.constraints,...study.loads]){
   if("targets" in x&&(!Array.isArray(x.targets)||!x.targets.every(t=>document.nodes[t.nodeId])))throw Error("Saved study contains missing geometry targets.");
  }
- return {document,study:withActiveStudy(document,study).studies![study.id]};
+ // A legacy raw-primitive save may have an empty target list. Resolve exactly
+ // as the solver does, not from a guessed new body or a stale cached result.
+ const normalized=withActiveStudy(document,study);
+ return {document:normalized,study:normalized.studies![study.id]};
 }
