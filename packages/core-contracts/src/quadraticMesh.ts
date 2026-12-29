@@ -35,3 +35,18 @@ export interface QuadraticCadReport {
  reason:string;blocks:QuadraticCadBlock[];cadFaces:QuadraticCadFace[];
  mesh?:{coordinates:Vec3[];cells:QuadraticCell[];sourceElementTags:number[];boundaryByCadFace:Record<number,QuadraticFace[]>;topology:QuadraticSpoolMesh["topology"]};
 }
+
+/** Padded Type E, physical outside pad, W-only doubly symmetric benchmark. */
+export interface QuadraticShoeRequest {
+ innerM:number;outerM:number;lengthM:number;dimensions:import("./shoeSpec").ShoeDimensions;
+ fineM:number;coarseM:number;wallLayers:number;padLayers:number;
+}
+export interface QuadraticShoeMesh {
+ schema:"g3d-quadratic-shoe-quarter/1";request:QuadraticShoeRequest;coordinates:Vec3[];cells:QuadraticCell[];
+ faces:Record<"symX"|"symZ"|"end"|"base"|"physicalExterior",QuadraticFace[]>;
+ gauges:{node:number;pointM:Vec3;angleRad:number;distanceM:number;touchingCells:number[]}[];
+ cad:{brepSha256:string;fullVolumeM3:number;analyticFullVolumeM3:number;faceCount:number;gaugeFaceTags:number[]};
+ topology:QuadraticSpoolMesh["topology"];
+}
+export type ShoeMeshOptions=Pick<QuadraticShoeRequest,"fineM"|"coarseM"|"wallLayers"|"padLayers">;
+export interface QuadraticShoeExport {deck:string;receipt:{schema:string;status:string;nodeId:string;meshSha256:string|null;mesh:QuadraticShoeMesh;load:{fullForceN:number;quarterForceN:number;masterNode:number;material:{youngsModulusPa:number;poissonsRatio:number}}}}

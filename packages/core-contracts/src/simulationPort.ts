@@ -80,6 +80,7 @@ export interface VolumeMeshPayload {
 }
 
 export interface MesherPort {
+  meshQuadraticShoe?(brepBytes:Uint8Array,request:import("./quadraticMesh").QuadraticShoeRequest):Promise<import("./quadraticMesh").QuadraticShoeMesh>;
   meshQuadraticCad?(brepBytes:Uint8Array,divisions:number):Promise<import("./quadraticMesh").QuadraticCadReport>;
   meshQuadraticSpool?(brepBytes:Uint8Array, request:import("./quadraticMesh").QuadraticSpoolRequest):Promise<import("./quadraticMesh").QuadraticSpoolMesh>;
   init(): Promise<void>;

@@ -1,12 +1,12 @@
 //! Native replay of the exact browser-exported INP. No reference output enters assembly.
 use crate::solid_shell_quadratic::{QuadraticSolidElement,QuadraticSolidModel,solve_quadratic_solid};
-use std::{fs,path::Path};
+use std::{collections::{BTreeMap,BTreeSet},fs,path::Path};
 #[test]
 #[ignore="requires actual browser-authored quadratic INP"]
 fn quadratic_cad_replay(){
  let p=std::env::var("G3D_QUADRATIC_INP").expect("actual browser deck required");
  let text=fs::read_to_string(&p).unwrap();
- let mut xyz=Vec::<[f64;3]>::new();let mut els=Vec::new();let mut conn=Vec::new();let mut fixed=Vec::new();let mut loads=Vec::<(usize,usize,f64)>::new();
+ let mut xyz=Vec::<[f64;3]>::new();let mut els=Vec::new();let mut conn=Vec::new();let mut fixed=BTreeSet::new();let mut tied=BTreeMap::new();let mut equation_terms=0;let mut loads=Vec::<(usize,usize,f64)>::new();
  let(mut mode,mut typ,mut e,mut nu)=("",0,0.,0.);
  for l in text.lines(){
   if l.starts_with("**")||l.trim().is_empty(){continue}
@@ -21,15 +21,19 @@ fn quadratic_cad_replay(){
     if conn.len()==typ{els.push(if typ==20{QuadraticSolidElement::Hex20Reduced(conn.clone().try_into().unwrap())}else{QuadraticSolidElement::Wedge15(conn.clone().try_into().unwrap())});conn.clear();}
    }
    "*ELASTIC"=>{e=v(0);nu=v(1);}
-   "*BOUNDARY"=>{assert_eq!((n(1),n(2),v(3)),(1,3,0.));fixed.push(n(0)-1);}
+   "*BOUNDARY"=>{assert!(n(1)>=1&&n(2)<=3&&n(1)<=n(2)&&v(3)==0.);for k in n(1)..=n(2){fixed.insert(3*(n(0)-1)+k-1);}}
+   "*EQUATION"=>{if f.len()==1{assert_eq!(equation_terms,0);assert_eq!(n(0),2);equation_terms=2;}else{assert_eq!(equation_terms,2);assert_eq!(f.len(),6);assert_eq!(n(1),n(4));assert!(n(1)>=1&&n(1)<=3);assert_eq!((v(2),v(5)),(1.,-1.));assert!(tied.insert(3*(n(0)-1)+n(1)-1,3*(n(3)-1)+n(4)-1).is_none());equation_terms=0;}}
+
    "*CLOAD"=>loads.push((n(0)-1,n(1)-1,v(2))),
    _=>{}
   }
  }
  assert!(!xyz.is_empty()&&!els.is_empty()&&!fixed.is_empty()&&!loads.is_empty());
- assert!(xyz.len()<10000);
+ assert!(xyz.len()<=30000&&equation_terms==0);
  let mut rows=vec![vec![];xyz.len()*3];let mut nd=0;
- for i in 0..xyz.len(){if !fixed.contains(&i){for k in 0..3 {rows[3*i+k].push((nd,1.));nd+=1;}}}
+ for i in 0..xyz.len()*3{if !fixed.contains(&i)&&!tied.contains_key(&i){rows[i].push((nd,1.));nd+=1;}}
+ for (&slave,&master) in &tied{assert!(slave<rows.len()&&master<rows.len()&&slave!=master&&!fixed.contains(&slave)&&!fixed.contains(&master)&&!tied.contains_key(&master));assert_eq!(rows[master].len(),1);rows[slave]=rows[master].clone();}
+
  let mut f=vec![0.;nd];for &(i,k,x) in &loads{let ix=rows[3*i+k][0].0;f[ix]+=x;}
  let m=QuadraticSolidModel{coordinates:xyz,elements:els,constraint_rows:rows,reduced_dofs:nd,youngs_modulus_pa:e,poissons_ratio:nu};
  let sol=solve_quadratic_solid(&m,&f).unwrap();
@@ -37,8 +41,8 @@ fn quadratic_cad_replay(){
  let mut data=String::from("node,x,y,z,ux,uy,uz,fx,fy,fz\n");
  for(i,((p,u),rf))in m.coordinates.iter().zip(&sol.physical_displacements).zip(&sol.physical_internal_forces).enumerate(){data.push_str(&format!("{},{},{},{},{},{},{},{},{},{}\n",i+1,p[0],p[1],p[2],u[0],u[1],u[2],rf[0],rf[1],rf[2]));}
  fs::write(out,data).unwrap();
- let mut gauss=String::from("element,x,y,z,sxx,syy,szz,sxy,syz,szx\n");
- for(i,cell) in sol.gauss_samples.iter().enumerate(){for q in cell{let [x,y,z]=q.position;let [sxx,syy,szz,sxy,syz,szx]=q.tensor;gauss.push_str(&format!("{},{x},{y},{z},{sxx},{syy},{szz},{sxy},{syz},{szx}\n",i+1));}}
+ let mut gauss=String::from("element,r,s,t,x,y,z,sxx,syy,szz,sxy,syz,szx\n");
+ for(i,cell) in sol.gauss_samples.iter().enumerate(){for q in cell{let [r,s,t]=q.natural;let [x,y,z]=q.position;let [sxx,syy,szz,sxy,syz,szx]=q.tensor;gauss.push_str(&format!("{},{r},{s},{t},{x},{y},{z},{sxx},{syy},{szz},{sxy},{syz},{szx}\n",i+1));}}
  fs::write(Path::new(&p).with_extension("gauss.csv"),gauss).unwrap();
  fs::write(Path::new(&p).with_extension("native-metadata.txt"),format!("volume_m3={}\nmin_sampled_jacobian={}\nmax_sampled_jacobian={}\nresidual={}\nenergy_j={}\n",sol.quadrature_volume_m3,sol.min_quadrature_jacobian,sol.max_quadrature_jacobian,sol.reduced_residual_rel,sol.strain_energy_j)).unwrap();
  assert!(sol.reduced_residual_rel<1e-7);
