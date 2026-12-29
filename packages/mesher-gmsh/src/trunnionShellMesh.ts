@@ -2,6 +2,7 @@ import {projectCylinderZones,addSpanKeys,spanSize} from "./structuredZoneSizing"
 import {crossVec3,dotVec3,subVec3,type CylindricalNozzleMeshProfile,type FeaMeshSettings,type VolumeMeshPayload,type PhysicalGroupSet,type Vec3} from "@g3d/core-contracts";
 import {inspectShellTopology} from "./shellTopology";
 import {stationAlignedRingOffsets,rebalanceLastInterval} from "./stationAlignedRings";
+import {triangulateConcentricSaddle} from "./concentricSaddleTriangulation";
 /** Closed carrier and hollow tube share their analytic saddle. The carrier
  * inside the tube is explicitly retained, not inferred from overlapping BRep faces. */
 export function trunnionShellMesh(p:CylindricalNozzleMeshProfile,s:FeaMeshSettings):VolumeMeshPayload{
@@ -24,10 +25,11 @@ export function trunnionShellMesh(p:CylindricalNozzleMeshProfile,s:FeaMeshSettin
  const rad=carrier?v.map((a,k)=>a-dotVec3(v,axis)*axis[k]) as Vec3:v.map((a,k)=>a-p.stationM*axis[k]-dotVec3(v,up)*up[k]) as Vec3;
  if(dotVec3(normal,rad)<0)[ids[1],ids[2]]=[ids[2],ids[1]];tri.push(...ids);thick.push(h);};
  const quad=(a:number,b:number,c:number,d:number,h:number,carrier:boolean,j:number)=>{if(j%2){addTri([a,b,d],h,carrier);addTri([b,c,d],h,carrier);}else{addTri([a,b,c],h,carrier);addTri([a,c,d],h,carrier);}};
- const levels=(dist:number,small:number,big:number)=>{let x=0,h=small,out=[0];while(x<dist-1e-10){x=Math.min(dist,x+h);out.push(x/dist);h=Math.min(big,h*1.35);}return aligned?rebalanceLastInterval(out):out;};
- const ni=Math.max(4,Math.ceil(r/fine/2)),inner=Array.from({length:ni+1},(_,i)=>i/ni);
- for(let k=0;k<inner.length-1;k++)for(let j=0;j<m;j++){
-  const u=(i:number,f:number)=>host(...weld(i,f));quad(u(j,inner[k]),u(j+1,inner[k]),u(j+1,inner[k+1]),u(j,inner[k+1]),T+padT,true,j+k);}
+ const levels=(dist:number,small:number,big:number)=>{let x=0,h=small,out=[0];while(x<dist-1e-10){x=Math.min(dist,x+h);out.push(x/dist);h=Math.min(big,h*1.35);}return rebalanceLastInterval(out);};
+ const ni=Math.max(4,Math.ceil(r/fine/2));
+ // Do not carry full weld azimuth density to the center: that creates
+ // vanishing circumferential edge lengths under local refinement.
+ triangulateConcentricSaddle(m,ni,(a,f)=>host(...weld(a*m,f)),ids=>addTri(ids,T+padT,true));
  // Weld-to-square graded rings. Exact shared outer grid and weld edges.
  const rr=levels(half-edge,fine,Math.max(fine,coarse/2));
  const at=(j:number,f:number)=>{const a=weld(j),b=square(j);return host(a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f);};
@@ -51,5 +53,5 @@ export function trunnionShellMesh(p:CylindricalNozzleMeshProfile,s:FeaMeshSettin
  const groups=[group("face_900001",ss.slice(0,-1).map(x=>host(-L/2,x)),100),group("face_900002",ss.slice(0,-1).map(x=>host(L/2,x)),101),group("face_900003",Array.from({length:m},(_,j)=>neck(j,1)),102)];
  const flat=Float64Array.from(coords),conn=Uint32Array.from(tri),q=inspectShellTopology(flat,conn),count=tri.length/3;
  if(q.componentSizes.length!==1||q.degenerate||count>150000)throw Error("Invalid closed trunnion shell topology or density.");
- return{nodeCoordsF64:flat,elementConn:new Int32Array(0),elementType:"tet4",boundaryTriIndices:conn,boundaryTriToElement:Uint32Array.from({length:count},(_,i)=>i),elementQuality:q.elementShapes,physicalGroups:groups,qualityStats:{elementCount:count,nodeCount:coords.length/3,minScaledJacobian:q.minShape,maxAspectRatio:q.maxAspect,invertedElementCount:q.degenerate},shellMeta:{isShellMesh:true,defaultThicknessM:T,elementThicknessesM:Float64Array.from(thick),approximationNotes:["Closed carrier wall retained inside the hollow tube; exact shared analytic saddle and graded full cylindrical mesh. No physical weld bead. User zones conservatively refine saddle and projected far-field grid stripes.",...(pad?["Unrolled pad edge follows midsurface saddle offset; conformal thickness T+pad, centred shell reference approximation, not actual eccentric solid pad or weld geometry."]:[]),...(aligned?["Opt-in source-aligned weld toe, 0.4t, 1.0t and pad-edge rings; balanced interval lengths and bounded angular density. Verify actual shape and stress convergence."]:[])]}};
+ return{nodeCoordsF64:flat,elementConn:new Int32Array(0),elementType:"tet4",boundaryTriIndices:conn,boundaryTriToElement:Uint32Array.from({length:count},(_,i)=>i),elementQuality:q.elementShapes,physicalGroups:groups,qualityStats:{elementCount:count,nodeCount:coords.length/3,minScaledJacobian:q.minShape,maxAspectRatio:q.maxAspect,invertedElementCount:q.degenerate},shellMeta:{isShellMesh:true,defaultThicknessM:T,elementThicknessesM:Float64Array.from(thick),approximationNotes:["Closed carrier wall retained inside the hollow tube; exact shared analytic saddle, radius-scaled conformal inner rings and balanced graded full cylindrical mesh. No physical weld bead. User zones conservatively refine saddle and projected far-field grid stripes.",...(pad?["Unrolled pad edge follows midsurface saddle offset; conformal thickness T+pad, centred shell reference approximation, not actual eccentric solid pad or weld geometry."]:[]),...(aligned?["Opt-in source-aligned weld toe, 0.4t, 1.0t and pad-edge rings; balanced interval lengths and bounded angular density. Verify actual shape and stress convergence."]:[])]}};
 }

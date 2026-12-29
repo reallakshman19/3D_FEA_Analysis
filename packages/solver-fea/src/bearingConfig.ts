@@ -1,4 +1,5 @@
-import {crossVec3,dotVec3,subVec3,type FeaStudySpec,type VolumeMeshPayload,type Vec3} from "@g3d/core-contracts";
+import {dotVec3,subVec3,type FeaStudySpec,type VolumeMeshPayload,type Vec3} from "@g3d/core-contracts";
+import { bearingSurfaceMeasure } from "./bearingSurfaceMeasure";
 function group(mesh:VolumeMeshPayload,n:number){const g=mesh.physicalGroups.find(g=>g.name==="face_"+n);if(!g?.nodeIndices.length)throw Error("Bearing required physical group "+n+" missing.");return g;}
 export function buildBearingConfig(study:FeaStudySpec,mesh:VolumeMeshPayload){
  const p=study.bearingStudy;
@@ -18,7 +19,7 @@ export function buildBearingConfig(study:FeaStudySpec,mesh:VolumeMeshPayload){
  }
  const patch=(opposite:boolean)=>{
   const g=group(mesh,opposite?960004:960003),tri=Array.from(g.surfaceTris??[]),stride=g.nodesPerSurfaceTri??3,selected:number[]=[],weights=new Map<number,number>();let area=0;
-  const sub=(ids:number[])=>{const ps=ids.map(pos),ar=Math.hypot(...crossVec3(subVec3(ps[1],ps[0]),subVec3(ps[2],ps[0])))/2;area+=ar;for(const i of ids)weights.set(i,(weights.get(i)??0)+ar/3);};
+  const add=(ids:number[])=>{const m=bearingSurfaceMeasure(ids.map(pos));area+=m.area;for(let j=0;j<ids.length;j++)weights.set(ids[j],(weights.get(ids[j])??0)+m.tributary[j]);};
   for(let i=0;i<tri.length;i+=stride){
    const ids=tri.slice(i,i+stride);
    if(!mesh.shellMeta?.isShellMesh){
@@ -26,7 +27,7 @@ export function buildBearingConfig(study:FeaStudySpec,mesh:VolumeMeshPayload){
     if(Math.abs(x-p.lengthM/2)>p.footprintLengthM/2|| (p.mode!=="band"&&(opposite?Math.PI-Math.abs(th):Math.abs(th))>p.footprintWidthM/(p.innerM+p.outerM)))continue;
    }
    selected.push(...ids);
-   if(stride===6){for(const t of [[0,3,5],[3,1,4],[5,4,2],[3,4,5]])sub(t.map(j=>ids[j]));}else sub(ids);
+   add(ids);
   }
   const expected=p.footprintLengthM*p.footprintWidthM*(mesh.shellMeta?.isShellMesh?1:2*p.outerM/(p.innerM+p.outerM));
   if(!selected.length||Math.abs(area/expected-1)>.15)throw Error("Bearing patch is not resolved by the actual mesh; refine surface sizing (area mismatch exceeds 15%).");

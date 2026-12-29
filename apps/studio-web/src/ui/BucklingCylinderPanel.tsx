@@ -25,6 +25,7 @@ export function BucklingCylinderPanel({node,study,onChange}:{node:SolidNode;stud
  <label>Pressure direction<select className="w-full bg-slate-950" value={direction} onChange={e=>D(e.target.value==="follower"?"follower":"fixed")}>
  <option value="fixed">Fixed direction (geometric stiffness only)</option><option value="follower">Follower (shell pressure tangent)</option></select></label>
  <label className="flex items-center gap-2"><input type="checkbox" checked={closed} onChange={e=>C(e.target.checked)}/>Closed ends — hydrostatic axial thrust</label>
+ {closed&&<p>End-cap idealization: equal and opposite axial dead-load resultants pπRₘ² at the two separate rims; no explicit cap shell or follower cap tangent.</p>}
  {direction==="follower"&&<p className="text-amber-300">Follower linearization is currently available for 5-DOF shell only. Physical solid follower result is held, not replaced by a fixed-direction result.</p>}
  <button type="button" className="w-full rounded bg-sky-800 p-1" onClick={apply}>Apply external pressure and ring restraints</button>
  {applied&&<p>Applied: {applied.pressureDirection==="follower"?"follower pressure (symmetric load tangent)":"fixed direction pressure"}, {applied.closedEndThrust?`closed ends, ${(applied.amplitudePa*Math.PI*applied.meanRadiusM**2/1000).toFixed(3)} kN per end`:"open ends, no axial thrust"}. Reference pressure {(applied.amplitudePa/1e6).toFixed(4)} MPa.</p>}

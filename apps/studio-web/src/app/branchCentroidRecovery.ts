@@ -42,6 +42,6 @@ export function elementBranchRecovery(mesh:VolumeMeshPayload,result:FeaResultPay
    }
   }
  }
- const complete=stationCounts.run===64&&stationCounts.branch===64,C=complete?peak/(moment/(Math.PI*rt*rt*tw)):null;
+ const complete=stationCounts.run===64&&stationCounts.branch===64,nominal=Math.abs(moment)/(Math.PI*rt*rt*tw),C=complete&&nominal>0&&Number.isFinite(nominal)?peak/nominal:null;
  return {candidateC:C,candidateSif:C===null?null:Math.max(1,C/2),stationCounts,maxSupportDistanceM,qualified:false,reason:"Element centroid tensor interpolation within a local enclosing same-cylinder triangle; no extrapolation. Independent source and three-mesh convergence required; not code SIF."};
 }
