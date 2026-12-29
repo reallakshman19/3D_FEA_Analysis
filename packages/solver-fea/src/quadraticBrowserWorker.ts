@@ -19,7 +19,9 @@ self.onmessage=async(ev:MessageEvent<Request>)=>{
   if(url.origin!==self.location.origin||wasmUrl.origin!==self.location.origin)throw Error("Cross-origin runtime is not permitted.");
   const wasm=await fetch(wasmUrl);if(!wasm.ok)throw Error("WASM asset missing.");const bytes=await wasm.arrayBuffer();
   const digest=await sha(bytes);if(bytes.byteLength!==v.bytes||digest!==v.sha256)throw Error("WASM asset hash mismatch.");
-  const mod=await import(/* @vite-ignore */url.href);await mod.default({module_or_path:bytes});
+  const mod=await import(/* @vite-ignore */url.href);const initialized=await mod.default({module_or_path:bytes});
+  const shared=typeof SharedArrayBuffer!=="undefined"&&initialized.memory?.buffer instanceof SharedArrayBuffer;
+  if(shared!==(runtime==="mt"))throw Error("Loaded WASM memory does not match requested threading mode.");
   let threads=1;
   if(runtime==="mt"){threads=Math.max(2,Math.min(navigator.hardwareConcurrency||2,8));if(typeof mod.initThreadPool!=="function")throw Error("Thread pool export absent.");await mod.initThreadPool(threads);}
   if(typeof mod.run_quadratic_cad_wasm!=="function")throw Error("Fresh quadratic Rust entry point missing.");

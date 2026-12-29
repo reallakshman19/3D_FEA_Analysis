@@ -98,9 +98,17 @@ def run(browser,url,case,modes,folder,root,cache,isolated,cancel=False):
             results.append(native_compare(p,d,root,cache,case))
             # Verify receipt reopen via the actual file input, even if it is historical.
             page.get_by_label("Reopen quadratic result").set_input_files(str(receipt));expect(page.get_by_text("Historical quadratic receipt reopened; not applied to current model.",exact=True)).to_be_visible(timeout=60000)
+        if not isolated:
+            page.get_by_label("Quadratic browser runtime").select_option("mt");page.get_by_role("button",name="Solve quadratic in browser").click()
+            expect(page.get_by_text("Multi-thread runtime requires COOP/COEP",exact=False)).to_be_visible(timeout=90000)
         if cancel:
+            invalid=json.loads(receipt.read_text());invalid["payload"]["result"]["displacements"][0]+=1
+            corrupted=folder/"tampered.json";corrupted.write_text(json.dumps(invalid))
+            page.get_by_label("Reopen quadratic result").set_input_files(str(corrupted));expect(page.get_by_text("Result receipt SHA-256 mismatch",exact=False)).to_be_visible(timeout=60000)
+            page.get_by_label("Circumferential divisions").fill("24");page.get_by_label("Axial divisions").fill("12");page.get_by_label("Radial layers").fill("2")
+            expect(page.get_by_role("button",name="Save quadratic result receipt")).to_have_count(0)
             page.get_by_label("Quadratic browser runtime").select_option("st");page.get_by_role("button",name="Solve quadratic in browser").click()
-            expect(page.get_by_role("button",name="Cancel quadratic solve")).to_be_visible();page.get_by_role("button",name="Cancel quadratic solve").click()
+            expect(page.get_by_text("Solving physical quadratic system",exact=False)).to_be_visible(timeout=150000);expect(page.get_by_role("button",name="Cancel quadratic solve")).to_be_visible();page.get_by_role("button",name="Cancel quadratic solve").click()
             expect(page.get_by_text("Quadratic solve cancelled.",exact=False)).to_be_visible(timeout=60000);expect(page.get_by_role("button",name="Save quadratic result receipt")).to_have_count(0);page.screenshot(path=str(folder/"cancel.png"))
         assert not errors,errors
     except Exception:

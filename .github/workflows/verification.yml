@@ -316,6 +316,9 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run check:dist
+        env:
+          G3D_REQUIRE_QUADRATIC: 1
+          G3D_EXPECT_QUADRATIC_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: python -m pip install playwright==1.56.0 && python -m playwright install --with-deps chromium
       - run: python scripts/verify_nx05_browser.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/nx05-${{ matrix.group }}" --group "${{ matrix.group }}"
       - uses: actions/upload-artifact@v4

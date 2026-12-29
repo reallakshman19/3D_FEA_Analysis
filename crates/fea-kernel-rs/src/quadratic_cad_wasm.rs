@@ -25,6 +25,8 @@ pub fn run_quadratic_cad_wasm(deck:&str,threads:usize)->Result<QuadraticCadHandl
  let err=|e:String|JsValue::from_str(&e);
  if !(1..=8).contains(&threads){return Err(err("Thread count outside 1..8".into()))}
  #[cfg(not(feature="wasm-threads"))]if threads!=1{return Err(err("Single-thread WASM cannot claim multi-thread execution".into()))}
+ #[cfg(feature="wasm-threads")]
+ if threads>1&&rayon::current_num_threads()!=threads{return Err(err("Rayon pool does not match requested thread count".into()))}
  let parsed=parse_quadratic_cad_deck(deck).map_err(err)?;let m=&parsed.model;
  if m.coordinates.len()>30002||m.elements.len()>8000||m.reduced_dofs>90000{return Err(err("Quadratic browser memory preflight: 30,002 nodes / 8,000 cells / 90,000 equations maximum".into()))}
  faer::set_global_parallelism(if threads==1{Par::Seq}else{Par::rayon(threads)});
