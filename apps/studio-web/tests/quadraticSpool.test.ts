@@ -1,6 +1,6 @@
 import {describe,it,expect} from "vitest";
 import createGmsh from "@loumalouomega/gmsh-wasm";
-import {gmshQuadraticGather} from "../../../packages/mesher-gmsh/src/quadraticGmshOrder";
+import {gmshQuadraticGather,extractGmshQuadraticCells} from "../../../packages/mesher-gmsh/src/quadraticGmshOrder";
 import {buildQuadraticSpool} from "../../../packages/mesher-gmsh/src/quadraticSpoolMesh";
 import {quadraticBoundary} from "../../../packages/mesher-gmsh/src/quadraticSpoolTopology";
 import {quadraticSpoolDeck} from "../../../packages/exporter-fea/src/quadraticSpoolDeck";
@@ -14,6 +14,25 @@ describe("NX04 explicit mixed quadratic CAD sweep",()=>{
    expect(gmshQuadraticGather("wedge15",g.model.mesh.getElementProperties(18))).toEqual([0,1,2,3,4,5,6,9,7,12,14,13,8,10,11]);
    expect(()=>gmshQuadraticGather("hex20",g.model.mesh.getElementProperties(12))).toThrow(/truncation/);
    expect(()=>gmshQuadraticGather("wedge15",g.model.mesh.getElementProperties(13))).toThrow(/truncation/);
+  }finally{g.finalize();}
+ },30000);
+ it("extracts actual Gmsh Hex20 from re-imported CAD, and asymmetric extruded Prism15; validates each edge rather than just an assumed map",async()=>{
+  const g=await createGmsh();g.initialize();g.option.setNumber("General.Terminal",0);
+  const verify=(kind:"hex20"|"wedge15")=>{
+   const actual=extractGmshQuadraticCells(g.model.mesh.getNodes(),g.model.mesh.getElements(3),t=>g.model.mesh.getElementProperties(t));
+   expect(actual.cells).toHaveLength(1);expect(actual.cells[0].kind).toBe(kind);
+   const {nodes}=actual.cells[0],nc=kind==="hex20"?8:6,edges=kind==="hex20"?[[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]]:[[0,1],[1,2],[2,0],[3,4],[4,5],[5,3],[0,3],[1,4],[2,5]];
+   for(const [[a,b],i] of edges.map((e,i)=>[e,i] as const))for(let k=0;k<3;k++)expect(actual.coordinates[nodes[nc+i]][k]).toBeCloseTo((actual.coordinates[nodes[a]][k]+actual.coordinates[nodes[b]][k])/2,10);
+   expect(quadraticBoundary(actual.cells,actual.coordinates.length).boundary).toHaveLength(kind==="hex20"?6:5);
+  };
+  try{
+   g.model.add("actual_hex");g.model.occ.addBox(0,0,0,.2,.3,.4);g.model.occ.synchronize();g.write("/nx04box.brep");const b=g.FS.readFile("/nx04box.brep");
+   g.clear();g.model.add("imported_hex");g.FS.writeFile("/nx04box2.brep",b);g.model.occ.importShapes("/nx04box2.brep");g.model.occ.synchronize();
+   g.option.setNumber("Mesh.CharacteristicLengthMin",.4);g.option.setNumber("Mesh.CharacteristicLengthMax",.4);g.option.setNumber("Mesh.ElementOrder",2);g.option.setNumber("Mesh.SecondOrderIncomplete",1);g.model.mesh.setTransfiniteAutomatic([],2.35,true);g.model.mesh.generate(3);verify("hex20");
+   g.clear();g.model.add("actual_wedge");
+   const points=[[0,0,0],[.2,0,0],[.05,.3,0]].map(p=>g.model.occ.addPoint(p[0],p[1],p[2],.5));
+   const curves=points.map((a,i)=>g.model.occ.addLine(a,points[(i+1)%3]));
+   const f=g.model.occ.addPlaneSurface([g.model.occ.addCurveLoop(curves)]);g.model.occ.extrude([2,f],0,0,.4,[1],[],true);g.model.occ.synchronize();g.model.mesh.generate(3);verify("wedge15");
   }finally{g.finalize();}
  },30000);
  it("preserves shared midside nodes at all mixed interfaces, all four boundary groups",()=>{
