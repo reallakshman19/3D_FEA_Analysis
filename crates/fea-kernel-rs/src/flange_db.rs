@@ -379,10 +379,10 @@ const CATALOG_PRESETS: &[CatalogRowMm] = &[
     // --- ASME B16.47-2020 SERIES A WELD NECK (NPS 26–60, Cl 150–900) ---
     CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "26", class: 150, a_mm: 870.0, tf_mm: 66.7, rf_od_mm: 749.3, rf_h_mm: 1.6, c_mm: 806.5, hub_base_x_mm: 676.3, len_thru_hub_y_mm: 120.7, pipe_od_mm: 660.4, bolt_count: 24, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
     CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "30", class: 150, a_mm: 984.3, tf_mm: 73.0, rf_od_mm: 857.3, rf_h_mm: 1.6, c_mm: 914.4, hub_base_x_mm: 781.1, len_thru_hub_y_mm: 136.5, pipe_od_mm: 762.0, bolt_count: 28, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "36", class: 300, a_mm: 1270.0, tf_mm: 103.2, rf_od_mm: 1022.4, rf_h_mm: 1.6, c_mm: 1168.4, hub_base_x_mm: 965.2, len_thru_hub_y_mm: 200.0, pipe_od_mm: 914.4, bolt_count: 32, bolt_size_in: "2", bolt_hole_mm: 53.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "48", class: 300, a_mm: 1651.0, tf_mm: 131.8, rf_od_mm: 1355.9, rf_h_mm: 1.6, c_mm: 1543.1, hub_base_x_mm: 1282.7, len_thru_hub_y_mm: 223.8, pipe_od_mm: 1219.2, bolt_count: 32, bolt_size_in: "2", bolt_hole_mm: 53.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "36", class: 600, a_mm: 1314.5, tf_mm: 123.8, rf_od_mm: 1022.4, rf_h_mm: 6.4, c_mm: 1193.8, hub_base_x_mm: 1031.7, len_thru_hub_y_mm: 244.5, pipe_od_mm: 914.4, bolt_count: 28, bolt_size_in: "2-1/2", bolt_hole_mm: 66.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "36", class: 900, a_mm: 1460.5, tf_mm: 171.5, rf_od_mm: 1022.4, rf_h_mm: 6.4, c_mm: 1295.4, hub_base_x_mm: 1073.2, len_thru_hub_y_mm: 298.5, pipe_od_mm: 914.4, bolt_count: 20, bolt_size_in: "3-1/2", bolt_hole_mm: 91.9, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "36", class: 300, a_mm: 1270.0, tf_mm: 103.2, rf_od_mm: 1022.4, rf_h_mm: 1.6, c_mm: 1168.4, hub_base_x_mm: 990.6, len_thru_hub_y_mm: 241.3, pipe_od_mm: 914.4, bolt_count: 32, bolt_size_in: "2", bolt_hole_mm: 53.8, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "48", class: 300, a_mm: 1466.9, tf_mm: 131.8, rf_od_mm: 1301.8, rf_h_mm: 1.6, c_mm: 1371.6, hub_base_x_mm: 1254.3, len_thru_hub_y_mm: 223.8, pipe_od_mm: 1219.2, bolt_count: 32, bolt_size_in: "1-7/8", bolt_hole_mm: 50.8, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "36", class: 600, a_mm: 1314.5, tf_mm: 123.8, rf_od_mm: 1022.4, rf_h_mm: 6.4, c_mm: 1193.8, hub_base_x_mm: 1031.7, len_thru_hub_y_mm: 282.4, pipe_od_mm: 914.4, bolt_count: 28, bolt_size_in: "2-1/2", bolt_hole_mm: 66.8, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "36", class: 900, a_mm: 1460.5, tf_mm: 171.5, rf_od_mm: 1022.4, rf_h_mm: 6.4, c_mm: 1289.1, hub_base_x_mm: 1063.8, len_thru_hub_y_mm: 361.9, pipe_od_mm: 914.4, bolt_count: 20, bolt_size_in: "3-1/2", bolt_hole_mm: 91.9, sw_socket: None },
 ];
 
 /// Hydrates a `FlangeGeometrySpec` from an ASME B16.5 / B16.47 Series A preset and applies any
@@ -420,19 +420,20 @@ pub fn resolve_catalog_flange(
     let pipe_od_m = row.pipe_od_mm * MM;
     let bore_b_m = pipe_od_m - 2.0 * pipe_wall_m;
     let a_m = row.a_mm * MM;
-    let tf_m = row.tf_mm * MM;
-    // `ring_thickness_t_m` excludes the raised face, so take it off where the table includes it.
-    let rf_in_tf_m = if pressure_class <= 300 { row.rf_h_mm * MM } else { 0.0 };
-    let t_m = tf_m - rf_in_tf_m;
+    // The rows hold `tf` as in the 2009 and later editions, which leave the raised face out for every
+    // class (the older Class 150/300 values are 0.06 in. larger because they include it).
+    let t_m = row.tf_mm * MM;
     let hub_base_x_m = row.hub_base_x_mm * MM;
-    let len_y_m = row.len_thru_hub_y_mm * MM;
+    // The `Y` rows are the older inch values, which include the raised face for Class 150/300.
+    let rf_in_y_m = if pressure_class <= 300 { row.rf_h_mm * MM } else { 0.0 };
+    let len_y_m = row.len_thru_hub_y_mm * MM - rf_in_y_m;
 
     let (g0_m, g1_m, h_m, sw_bore, sw_depth, sw_gap, sw_leg) = match flange_type {
         FlangeType::SocketWeld => {
             let (sb_mm, sd_mm) = row.sw_socket.unwrap_or((row.pipe_od_mm + 1.0, 13.0));
             let sb_m = sb_mm * MM;
             let g1 = (0.5 * (hub_base_x_m - sb_m)).max(pipe_wall_m);
-            let h = (len_y_m - tf_m).max(0.003);
+            let h = (len_y_m - t_m).max(0.003);
             let min_leg = (1.09 * pipe_wall_m).max(SOCKET_WELD_MIN_FILLET_FLOOR_M);
             (
                 pipe_wall_m,
@@ -446,7 +447,7 @@ pub fn resolve_catalog_flange(
         }
         _ => {
             let g1 = (0.5 * (hub_base_x_m - bore_b_m)).max(pipe_wall_m);
-            let h = (len_y_m - tf_m).max(0.005);
+            let h = (len_y_m - t_m).max(0.005);
             (pipe_wall_m, g1, h, None, None, None, None)
         }
     };
@@ -796,27 +797,19 @@ pub fn list_catalog_presets() -> Vec<CatalogPresetEntry> {
 mod tests {
     use super::*;
 
-    /// ASME B16.5: `tf` and the length through hub include the raised face for Class 150/300 and
-    /// exclude it for Class 400 and above. Front face to weld end is then `Y` or `Y + rf`.
+    /// The finished Class 150/300 weld neck is as thick as in the older editions, whose published
+    /// thickness (NPS 4: 0.94 in. and 1.25 in.) and length `Y` include the 0.06 in. raised face.
     #[test]
     fn raised_face_is_counted_once_in_ring_and_hub_lengths() {
-        for (class, rf_included) in [(150, true), (300, true), (600, false)] {
-            let row = CATALOG_PRESETS
-                .iter()
-                .find(|r| r.nps == "4" && r.class == class
-                    && r.standard == FlangeStandard::AsmeB165Ed2020
-                    && r.flange_type == FlangeType::WeldNeck)
-                .unwrap();
+        for (class, total_mm, y_mm) in [(150, 23.9, 76.2), (300, 31.8, 85.9), (600, 38.1 + 6.4, 101.6 + 6.4)] {
             let spec = resolve_catalog_flange(
                 FlangeStandard::AsmeB165Ed2020, FlangeType::WeldNeck, "4", class, PipeSchedule::Sch40Std, None,
             )
             .unwrap();
-            let rf = spec.raised_face_height_m;
-            let ring = if rf_included { row.tf_mm * 1e-3 - rf } else { row.tf_mm * 1e-3 };
-            assert!((spec.ring_thickness_t_m - ring).abs() < 1e-9, "class {class} ring");
-            let overall = rf + spec.ring_thickness_t_m + spec.hub_length_h_m;
-            let expected = row.len_thru_hub_y_mm * 1e-3 + if rf_included { 0.0 } else { rf };
-            assert!((overall - expected).abs() < 1e-9, "class {class}: {overall} vs {expected}");
+            let face_to_back = (spec.raised_face_height_m + spec.ring_thickness_t_m) * 1e3;
+            assert!((face_to_back - total_mm).abs() < 0.1, "class {class} ring {face_to_back}");
+            let overall = face_to_back + spec.hub_length_h_m * 1e3;
+            assert!((overall - y_mm).abs() < 0.1, "class {class}: {overall} vs {y_mm}");
         }
     }
 }

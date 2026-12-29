@@ -266,6 +266,7 @@ export async function executeLafeaBenchmark(
     rows,
     modelingNotes: [
       "The reference is an axisymmetric Q8 model with uniform gasket pressure and constant bolt load W = 436.4 kN at P = 1.0 MPa. The table uses a 3D solve with the same loading; the viewport shows the physical spiral-wound gasket (E = 450 MPa) and elastic bolts.",
+      "The reference counts the 2 mm raised face inside the B16.5 thickness, so its ring (56.8 mm) is 2 mm thinner than the catalog flange (58.9 mm). The benchmark keeps the reference's geometry.",
       "The 3D mesh has no hub fillet and no bolt holes. 'Matched' is the reference model with both removed, so it isolates solver differences; the difference to the published values also contains those two geometry simplifications.",
       "SH is linearized at the top of the hub fillet, SR on the ring at the hub outside radius and ST at the bore. Rotation is the chord of the ring back face from hub to flange OD.",
     ],
