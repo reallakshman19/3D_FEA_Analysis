@@ -1,0 +1,12 @@
+import {describe,expect,it} from "vitest";
+import {makeDefaultPvSpec} from "../src/ui/pvPipingBuilder";
+import {nozzleGeometryError} from "../src/ui/pvNozzleGeometry";
+import {nozzleMeshProfile} from "../src/app/nozzleMeshProfile";
+import {branchMidsurfacePoint} from "../../../packages/mesher-gmsh/src/branchMidsurface";
+import {type CylindricalNozzleMeshProfile,type SolidNode} from "@g3d/core-contracts";
+describe("equal-OD source-authored open tee",()=>{
+ const p={...makeDefaultPvSpec("nozzle_on_shell"),innerDiameterM:.24892,wallThicknessM:.00254,lengthM:.9906,nozzleOdM:.254,nozzleWallM:.00254,nozzleHeightM:.3683,attachmentStationM:.4953,attachmentKind:"nozzle" as const,padOdM:0,repadThicknessM:0,padUnrolledWidthM:0};
+ it("allows only the exact equal-wall unpadded open geometry above the former limit",()=>{expect(nozzleGeometryError(p)).toBeNull();expect(nozzleGeometryError({...p,nozzleWallM:.003})).not.toBeNull();expect(nozzleGeometryError({...p,nozzleOdM:.256})).not.toBeNull();expect(nozzleGeometryError({...p,padOdM:.27,repadThicknessM:.005})).not.toBeNull();});
+ it("projects the equal-cylinder tangent without imaginary midsurface radius",()=>{const c:CylindricalNozzleMeshProfile={origin:[0,0,0],hostAxis:[1,0,0],attachmentAxis:[0,1,0],stationM:.4953,hostOuterRadiusM:.127,hostThicknessM:.00254,attachmentOuterRadiusM:.127,attachmentThicknessM:.00254,exactBranchMidsurface:true};const q=branchMidsurfacePoint(c,[.4953,0,.127]);expect(q[0]).toBeCloseTo(.4953,12);expect(q[1]).toBeCloseTo(0,8);expect(q[2]).toBeCloseTo(.12573,12);});
+ it("derives matching exact mesh profile, and rejects unequal wall or over-size metadata",()=>{const node={id:"n",type:"boolean",name:"ORNL",visible:true,transform:{position:[0,0,0],rotation:[0,0,0,1],scale:[1,1,1]},materialId:"mat_ornl_ref",booleanOp:"subtract",operandIds:[],modifiers:[],metadata:{pvKind:"nozzle_on_shell",pvHostShape:"CYLINDER",pvAttachmentKind:"nozzle",pvIdM:.24892,pvWtM:.00254,pvLengthM:.9906,pvStationM:.4953,pvNozzleOdM:.254,pvNozzleWtM:.00254,pvNozzleHeightM:.3683,pvAngleDeg:0,pvPadOdM:0,pvRepadThickM:0,pvPadUnrolledWidthM:0}} as SolidNode;const q=nozzleMeshProfile(node);expect(q?.hostOuterRadiusM).toBeCloseTo(.127,12);expect(q?.attachmentOuterRadiusM).toBeCloseTo(.127,12);expect(nozzleMeshProfile({...node,metadata:{...node.metadata,pvNozzleWtM:.003}})).toBeUndefined();expect(nozzleMeshProfile({...node,metadata:{...node.metadata,pvNozzleOdM:.256}})).toBeUndefined();});
+});

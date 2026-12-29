@@ -1,0 +1,6 @@
+import type {WrcPhysicalStationReceipt} from "@g3d/core-contracts";
+const f=(n:number|undefined)=>n===undefined?"Held":n.toFixed(5);
+export default function WrcPhysicalStationPanel({receipt:r}:{receipt:WrcPhysicalStationReceipt}){
+ const save=()=>{const blob=new Blob([JSON.stringify(r,null,2)],{type:"application/json"}),u=URL.createObjectURL(blob),a=document.createElement("a");a.href=u;a.download="wrc-physical-stations.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+ return <details className="rounded border border-amber-800 p-1 text-[10px]"><summary>Physical signed stations · {r.method} · {r.rows.filter(x=>x.point).length}/8 recovered</summary><p>{r.location} · {r.pressureMode}. Not the polar patch.</p><button type="button" className="w-full rounded bg-slate-800 p-1" onClick={save}>Export physical WRC stations (.JSON)</button><table className="w-full font-mono"><thead><tr><th>Pt</th><th>Circ</th><th>Long</th><th>Shear</th><th>SI</th></tr></thead><tbody>{r.rows.map(x=><tr key={x.location}><td>{x.location}</td><td>{f(x.point?.circumferentialMpa)}</td><td>{f(x.point?.longitudinalMpa)}</td><td>{f(x.point?.shearMpa)}</td><td>{f(x.point?.stressIntensityMpa)}</td></tr>)}</tbody></table>{r.notes.map(n=><p key={n}>{n}</p>)}</details>;
+}

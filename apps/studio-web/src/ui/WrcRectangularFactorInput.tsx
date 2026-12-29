@@ -1,0 +1,6 @@
+import {useState} from "react";
+import {parseWrcRectangularFactors,type ShellNozzleStudySettings,type WrcRectangularFactorSet} from "@g3d/core-contracts";
+export default function WrcRectangularFactorInput({settings,onChange}:{settings:ShellNozzleStudySettings;onChange:(f:WrcRectangularFactorSet|undefined)=>void}){
+ const [err,E]=useState("");const f=settings.rectangularFactors;
+ return <section className="rounded border border-amber-800 p-1 text-[10px]"><b>Rectangular WRC analytical factors (Tables 6–8)</b><p>Optional geometry-pinned source factor JSON. No table supplied: FE-only. Changes to shell size, lug size or interpolation require matched factors; rectangular torsion is held.</p><label>Load rectangular factors (.JSON)<input type="file" accept=".json,application/json" aria-label="Load rectangular factors (.JSON)" onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{if(file.size>100000)throw Error("Factor file exceeds 100 kB.");onChange(parseWrcRectangularFactors(JSON.parse(await file.text())));E("");}catch(ex){E(String(ex));}e.target.value="";}}/></label>{f&&<><p>{f.source} · {f.lugAlongM*1000} × {f.lugAroundM*1000} mm</p><button type="button" onClick={()=>onChange(undefined)}>Clear rectangular factors</button></>}{err&&<p role="alert">{err}</p>}</section>;
+}

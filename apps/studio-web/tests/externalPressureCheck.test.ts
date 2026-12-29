@@ -1,0 +1,22 @@
+import {describe,it,expect} from "vitest";
+import {evaluateExternalPressure,pressureFactorKey,pressureInputKey,type ExternalPressureRecord,type ExternalPressureMode} from "@g3d/core-contracts";
+const record=(mode:ExternalPressureMode,values:Record<string,number|string>,attest=true):ExternalPressureRecord=>{
+ const r={mode,source:"Source-qualified calculation, stated edition; explicit factors",values:Object.fromEntries(Object.entries(values).map(([k,v])=>[k,String(v)]))};
+ return {...r,factorKey:attest?pressureFactorKey(r):undefined};
+};
+const PSI=.0068948,IN=25.4;
+const cyl={Do:92.25*IN,t:IN,L:636*IN,P:.101,temperature:20,A:.00018838692114616235,B:2761.819*PSI,factorBasis:"typedB"};
+const stays={t:4.1656,P:.2068,S:126.5196,C:2.2,p:152.4,h:152.4,v:152.4,d:12.7,Sstay:126.5196};
+const cone={DL:5143.5,Ds:1289.05,alpha:29.98,Lc:3823.2588,P:.3447,Ss:120.659,k:1,tc:31.75,trL:"",trS:25.8318,E1L:.85,tsL:31.75,tL:"",LL:6350,f1:43.7663,AsL:0,IL:"",IpL:26801141.4944,E1S:1,tsS:9.525,tS:8.255,Ls:1905,f2:10.9486,AsS:0,IS:"",IpS:486990.768,temperature:343.3333,delta:5.907303015189948,AL:.00037795418842461067,AS:.00022239640100305062};
+describe("External pressure: bounded empirical, no substituted FE allowable",()=>{
+ it("U3/U4 typed cylinder factors reproduce source allowable",()=>{const r=evaluateExternalPressure(record("shell",cyl));expect(r.verdict).toBe("SCREEN PASS");expect(r.rows.Pa).toBeCloseTo(.275225866539476,11);});
+ it.each([[77.3125,2.8125,15958.15,580.53],[72.625,.5,8098.2799,55.7541],[92.25*.8786,1,13924.45,171.8045]])("U5 head, Ro %s", (Ro,t,B,Pa)=>{const r=evaluateExternalPressure(record("head",{Ro:Ro*IN,t:t*IN,B:B*PSI,P:.1,temperature:20,factorBasis:"typedB"}));expect(Math.abs(Number(r.rows.Pa)/PSI-Pa)/Pa).toBeLessThan(.001);});
+ it("elastic branches derive B = AE/2 without borrowing eigenvalue",()=>{const r=evaluateExternalPressure(record("shell",{...cyl,E:200000,A:.001,factorBasis:"elastic"}));expect(r.rows.B).toBe(100);expect(r.rows.Pa).toBeCloseTo(400/(3*92.25),10);});
+ it("holds missing/stale source and rejects thick-cylinder alternative",()=>{const r=record("shell",cyl);expect(evaluateExternalPressure({...r,values:{...r.values,Do:"2300"}}).verdict).toBe("HOLD");expect(evaluateExternalPressure(record("shell",{...cyl,Do:100,t:20})).verdict).toBe("HOLD");expect(evaluateExternalPressure(record("shell",cyl,false)).verdict).toBe("HOLD");expect(evaluateExternalPressure({...r,source:""}).verdict).toBe("HOLD");expect(pressureInputKey(r)).not.toEqual(pressureInputKey({...r,values:{...r.values,P:".2"}}));});
+ it("an overpressure remains FAIL",()=>expect(evaluateExternalPressure(record("shell",{...cyl,P:1})).verdict).toBe("FAIL"));
+ it("stayed plate S1 and inverse pitch",()=>{const r=evaluateExternalPressure(record("stays",stays));expect(r.rows.tRequired).toBeCloseTo(4.154033444,7);expect(r.rows.load).toBeCloseTo(4803.087168,6);expect(r.rows.stress).toBeCloseTo(37.91605505,6);expect(r.verdict).toBe("SCREEN PASS");expect(evaluateExternalPressure(record("stays",{...stays,t:1,d:3})).verdict).toBe("FAIL");expect(evaluateExternalPressure(record("stays",{...stays,p:100})).verdict).toBe("HOLD");});
+ it("cone published source K2 area and K1/K7 inertia failure, no false area PASS for blank thickness",()=>{const r=evaluateExternalPressure(record("cone",cone));expect(r.rows.areaL).toBeNull();expect(r.rows.areaS).toBe(true);expect(r.rows.AeS).toBeCloseTo(493.78995663,4);expect(r.rows.stiffnessL).toBe(false);expect(r.rows.stiffnessS).toBe(false);expect(r.verdict).toBe("FAIL");});
+ it("negative source Q/F cannot issue an area or inertia PASS",()=>{const r=evaluateExternalPressure(record("cone",{...cone,f1:-1e6}));expect(r.verdict).toBe("HOLD");expect(r.rows.areaL).toBeUndefined();expect(r.rows.stiffnessL).toBeUndefined();});
+ it("cone with missing section and large required wall stays held",()=>{const r=evaluateExternalPressure(record("cone",{...cone,IpL:"",IpS:""}));expect(r.verdict).toBe("HOLD");expect(r.rows.areaL).toBeNull();});
+ it("rejects invalid pitch, source temperature, missing C, invalid slant and efficiency",()=>{expect(evaluateExternalPressure(record("stays",{...stays,C:""})).verdict).toBe("HOLD");expect(evaluateExternalPressure(record("shell",{...cyl,temperature:-280})).verdict).toBe("HOLD");expect(evaluateExternalPressure(record("cone",{...cone,Lc:1})).verdict).toBe("HOLD");expect(evaluateExternalPressure(record("cone",{...cone,E1L:2})).verdict).toBe("HOLD");});
+});
