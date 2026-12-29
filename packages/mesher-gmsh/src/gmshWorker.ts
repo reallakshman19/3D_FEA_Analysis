@@ -7,12 +7,14 @@ import {
   type WorkerRequest,
   type WorkerResponse,
 } from "@g3d/core-contracts";
+import { meshQuadraticCad } from "./quadraticCad";
 import { meshQuadraticSpoolCad } from "./quadraticSpoolCad";
 import { GmshMesherSession } from "./mesherSession";
 
 export type GmshWorkerReq =
   | WorkerRequest<"init", null>
   | WorkerRequest<"generateVolumeMesh", { brepBytes: Uint8Array; settings: FeaMeshSettings; faceTagMap: Record<number, string> }>
+  | WorkerRequest<"meshQuadraticCad",{brepBytes:Uint8Array;divisions:number}>
   | WorkerRequest<"meshQuadraticSpool",{brepBytes:Uint8Array;request:QuadraticSpoolRequest}>
   | WorkerRequest<"dispose", null>;
 
@@ -63,6 +65,9 @@ self.onmessage = async (ev: MessageEvent<GmshWorkerReq>) => {
         collectVolumeMeshTransferables(mesh)
       );
       return;
+    }
+    if(req.type==="meshQuadraticCad"){
+      const result=await meshQuadraticCad(req.payload.brepBytes,req.payload.divisions);self.postMessage({reqId:req.reqId,kind:"response",ok:true,result} satisfies WorkerResponse);return;
     }
     if(req.type==="meshQuadraticSpool"){
       const result=await meshQuadraticSpoolCad(req.payload.brepBytes,req.payload.request);self.postMessage({reqId:req.reqId,kind:"response",ok:true,result} satisfies WorkerResponse);return;

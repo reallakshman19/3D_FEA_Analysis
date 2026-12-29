@@ -16,3 +16,9 @@ export async function exportQuadraticSpool(kernel:SolidKernelPort,doc:Generic3dD
  const receipt={schema:"g3d-quadratic-torsion-export/1",status:"mesh_and_external_deck_only",nodeId,inputSha256:await engineeringSha({node,wp,material,options}),meshSha256:await engineeringSha(mesh),mesh,load:deck.receipt};
  return {receipt,deck:deck.text};
 }
+
+export async function inspectQuadraticCad(kernel:SolidKernelPort,doc:Generic3dDocument,nodeId:string,divisions:number){
+ if(!doc.nodes[nodeId]||!kernel.exportBRep)throw Error("Select a physical CAD body and lossless CAD exporter.");
+ const mesher=await loadMesherOnDemand();if(!mesher.meshQuadraticCad)throw Error("Quadratic CAD preflight unavailable.");
+ return mesher.meshQuadraticCad(await kernel.exportBRep(doc,nodeId,"brep"),divisions);
+}

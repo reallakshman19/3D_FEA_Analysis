@@ -25,3 +25,13 @@ export const quadraticFaces={
 
 export type SpoolMeshOptions=Pick<QuadraticSpoolRequest,"circumferential"|"axial"|"radial"|"mode">&{torqueNm:number};
 export interface QuadraticSpoolExport {deck:string;receipt:{schema:string;status:string;nodeId:string;inputSha256:string|null;meshSha256:string|null;mesh:QuadraticSpoolMesh;load:{torqueNm:number;forceN:Vec3;capAreaM2:number;fixedNodes:number;expectedTwistRad:number;expectedOuterDisplacementM:number;analyticPolarMomentM4:number;material:{youngsModulusPa:number;poissonsRatio:number}}}}
+
+/** Direct Gmsh preflight; topology is a necessary, not sufficient, sweep predicate. */
+export interface QuadraticCadFace {tag:number;edgeTags:number[];areaM2:number}
+export interface QuadraticCadBlock {tag:number;volumeM3:number;faceTags:number[];vertices:number;edges:number;kind:QuadraticKind|null;reason:string}
+export interface QuadraticCadReport {
+ schema:"g3d-quadratic-cad/1";brepSha256:string;divisions:number;
+ status:"mesh_only"|"partition_required"|"meshing_refused";
+ reason:string;blocks:QuadraticCadBlock[];cadFaces:QuadraticCadFace[];
+ mesh?:{coordinates:Vec3[];cells:QuadraticCell[];sourceElementTags:number[];boundaryByCadFace:Record<number,QuadraticFace[]>;topology:QuadraticSpoolMesh["topology"]};
+}

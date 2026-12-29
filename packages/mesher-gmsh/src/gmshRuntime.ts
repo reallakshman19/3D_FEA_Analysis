@@ -10,7 +10,7 @@ export interface GmshApi {
   finalize(): void;
   clear(): void;
   write(filename: string): void;
-  option: { setNumber(name: string, value: number): void };
+  option: { setNumber(name: string, value: number): void; getNumber(name:string):{value:number} };
   model: {
     add(name: string): void;
     remove(): void;
@@ -44,6 +44,7 @@ export interface GmshApi {
     mesh: {
       field:{add(type:string,tag?:number):number;setNumber(tag:number,option:string,value:number):void;setNumbers(tag:number,option:string,values:number[]):void;setAsBackgroundMesh(tag:number):void};
       generate(dim: number): void;
+      setTransfiniteCurve(tag:number,numNodes:number):void;setTransfiniteSurface(tag:number):void;setRecombine(dim:number,tag:number):void;setTransfiniteVolume(tag:number):void;
       getElementProperties(type:number):{dim:number;order:number;numNodes:number;numPrimaryNodes:number;localNodeCoord:number[]};
       getNodes(
         dim?: number,
