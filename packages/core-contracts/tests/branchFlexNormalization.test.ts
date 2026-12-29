@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+import {assert} from "vitest";
 import {branchBeamReference,branchRotationResidual,measureBranchFlex,type BranchFlexSettings,type BranchMode} from "../src/branchFlex";
 import {crossVec3,type Vec3} from "../src/math3d";
 
@@ -33,14 +33,14 @@ describe("Branch flex source/material normalization and applied-axis audit",()=>
  it("preserves EPRI 1.3 subtraction for all directions of a physically defined cap rotation",()=>{
   for(const mode of modes){
    const a=analytic(model33,mode),r=branchRotationResidual({...model33,mode},a.angle);
-   assert.equal(r.selected.convention,"epri");close(r.selected.totalRotationRad,a.sourceBeam);
+   assert.strictEqual(r.selected.convention,"epri");close(r.selected.totalRotationRad,a.sourceBeam);
    close(r.epriK,(a.angle-a.sourceBeam)/a.scale);close(r.junctionRotationRad/r.normalizationRad,r.epriK!);
   }
  });
  it("retains source and material outputs for the same cap angle without changing the input/oracle",()=>{
   for(const mode of modes){
    const a=analytic(model33,mode),r=branchRotationResidual({...model33,mode,beamConvention:"material"},a.angle);
-   assert.equal(r.selected.convention,"material");close(r.material.totalRotationRad,a.exactBeam);
+   assert.strictEqual(r.selected.convention,"material");close(r.material.totalRotationRad,a.exactBeam);
    close(r.epriK,(a.angle-a.sourceBeam)/a.scale);close(r.materialK,.5);
    close(r.junctionRotationRad/r.normalizationRad,.5);
   }
@@ -52,10 +52,10 @@ describe("Branch flex source/material normalization and applied-axis audit",()=>
    const one=branchBeamReference({...model33,mode,runEnds:"one"}),both=branchBeamReference({...model33,mode,runEnds:"both"});
    close(one.selected.runRotationRad/both.selected.runRotationRad,mode==="outOfPlane"?2:8);
    close(one.selected.branchRotationRad,both.selected.branchRotationRad);
-   assert.equal(one.runEnds,"one");assert.equal(both.runEnds,"both");
+   assert.strictEqual(one.runEnds,"one");assert.strictEqual(both.runEnds,"both");
   }
   const missing={...model33};delete missing.runEnds;
-  assert.equal(branchBeamReference(missing).runEnds,"one");
+  assert.strictEqual(branchBeamReference(missing).runEnds,"one");
  });
  it("makes both conventions exactly equal at ν=.30 and keeps bending independent of ν",()=>{
   for(const mode of ["inPlane","outOfPlane","torsion"] as const){
@@ -71,8 +71,8 @@ describe("Branch flex source/material normalization and applied-axis audit",()=>
   const thinI=(D:number,t:number)=>Math.PI*((D-t)/2)**3*t;
   const I=thinI(s.runOdM,s.runWallM),i=thinI(s.branchOdM,s.branchWallM),G=s.elasticModulusPa/(2*(1+s.poissonsRatio)),E=s.elasticModulusPa,M=s.momentNm;
   for(const mode of ["inPlane","outOfPlane","torsion"] as const){
-   const r=branchBeamReference({...s,mode});assert.equal(r.runEnds,"both");
-   assert.equal(r.selected.convention,"trunnionThinWall");assert.equal(r.epri,undefined);
+   const r=branchBeamReference({...s,mode});assert.strictEqual(r.runEnds,"both");
+   assert.strictEqual(r.selected.convention,"trunnionThinWall");assert.strictEqual(r.epri,undefined);
    close(r.selected.branchRotationRad,mode==="torsion"?M*s.projectionM/(2*G*i):M*s.projectionM/(E*i));
    close(r.selected.runRotationRad,mode==="outOfPlane"?M*s.runLengthM/(8*G*I):M*s.runLengthM/(16*E*I));
   }
@@ -99,6 +99,6 @@ describe("Branch flex source/material normalization and applied-axis audit",()=>
   const beam=branchBeamReference(model33),negative=beam.selected.totalRotationRad-beam.normalizationRad/2;
   const r=branchRotationResidual(model33,-negative);
   close(r.epriK,-.5);close(r.junctionRotationRad/beam.normalizationRad,-.5);
-  assert.equal(r.orthogonalRotationRad,undefined);
+  assert.strictEqual(r.orthogonalRotationRad,undefined);
  });
 });
