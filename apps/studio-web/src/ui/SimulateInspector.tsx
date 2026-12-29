@@ -1,4 +1,4 @@
-import {BondedCutPanel} from "./BondedCutPanel"; import {QuadraticTrunnionPanel} from "./QuadraticTrunnionPanel"; import {QuadraticShoePanel} from "./QuadraticShoePanel"; import {QuadraticCadPanel} from "./QuadraticCadPanel"; import {QuadraticSpoolPanel} from "./QuadraticSpoolPanel"; import {BucklingCylinderPanel} from "./BucklingCylinderPanel";
+import {CodeQualificationPanel} from "./CodeQualificationPanel"; import {BondedCutPanel} from "./BondedCutPanel"; import {QuadraticTrunnionPanel} from "./QuadraticTrunnionPanel"; import {QuadraticShoePanel} from "./QuadraticShoePanel"; import {QuadraticCadPanel} from "./QuadraticCadPanel"; import {QuadraticSpoolPanel} from "./QuadraticSpoolPanel"; import {BucklingCylinderPanel} from "./BucklingCylinderPanel";
 import {SpoolRestraintPanel,SpoolThermalEndPanel} from "./SpoolRestraintPanel";
 import {BearingStudyPanel} from "./BearingStudyPanel";
 import {ShoeStudyPanel} from "./ShoeStudyPanel";
@@ -24,7 +24,7 @@ import type {
 } from "@g3d/core-contracts";
 import type { ViewportPickHit } from "@g3d/viewport-gpu";
 import { lazy,Suspense,useState } from "react";
-import { MATERIAL_PRESETS, resolveAllowableStressPa,studyTargetMaterial } from "./materialLibrary";
+import { MATERIAL_PRESETS, studyTargetMaterial } from "./materialLibrary";
 import { computePipeEndCapThrustN, paToPressure, pressureToPa, type PressureUnit } from "./pvPipingLibrary";
 import { wrcLoadsToWorldWrench } from "./pvNozzleBuilder";
 import { ShellNozzleStudyPanel } from "./ShellNozzleStudyPanel";
@@ -195,7 +195,7 @@ export function SimulateInspector({
       <section className="space-y-1.5 rounded-md border border-slate-800 bg-slate-950/45 p-2.5">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">1. Code Material</span>
-          <span className="font-mono text-[9px] text-sky-300">S ≈ {(resolveAllowableStressPa(activeMat) / 1e6).toFixed(0)} MPa</span>
+          <span className="font-mono text-[9px] text-amber-300">Code allowable: UNVERIFIED</span>
         </div>
         <select
           value={matSelection}
@@ -215,7 +215,7 @@ export function SimulateInspector({
 
       {/* 2 & 3: Shell FE + WRC Inputs OR 3D Solid Face Restraints & Loads */}
       {doc?.nodes[study.targetNodeIds[0]]?.metadata?.pvKind==="pipe_shoe"&&<ShoeStudyPanel node={doc.nodes[study.targetNodeIds[0]]} study={study} result={activeResult} onChange={onStudyChange}/>}
-      {doc&&exportBonded&&solveQuadratic&&<BondedCutPanel doc={doc} build={exportBonded} solve={solveQuadratic} busy={simRunning}/>} {doc&&pressureNodeId&&doc.nodes[pressureNodeId]?.metadata?.pvAttachmentKind==="trunnion"&&exportQuadraticTrunnion&&<QuadraticTrunnionPanel key={pressureNodeId} doc={doc} nodeId={pressureNodeId} run={exportQuadraticTrunnion} busy={simRunning} solve={solveQuadratic}/>} {doc&&pressureNodeId&&doc.nodes[pressureNodeId]?.metadata?.pvKind==="pipe_shoe"&&exportQuadraticShoe&&<QuadraticShoePanel key={pressureNodeId} doc={doc} nodeId={pressureNodeId} run={exportQuadraticShoe} busy={simRunning} solve={solveQuadratic}/>} {doc&&pressureNodeId&&inspectQuadraticCad&&<QuadraticCadPanel key={pressureNodeId} doc={doc} nodeId={pressureNodeId} run={inspectQuadraticCad} busy={simRunning}/>} {doc&&pressureNodeId&&doc.nodes[pressureNodeId]?.metadata?.pvKind==="pipe_spool"&&exportQuadraticSpool&&<QuadraticSpoolPanel key={pressureNodeId} doc={doc} nodeId={pressureNodeId} run={exportQuadraticSpool} busy={simRunning} solve={solveQuadratic}/>} {doc?.nodes[study.targetNodeIds[0]]?.metadata?.pvKind==="pipe_spool"&&<BucklingCylinderPanel node={doc.nodes[study.targetNodeIds[0]]} study={study} onChange={onStudyChange}/>}
+      <CodeQualificationPanel/> {doc&&exportBonded&&solveQuadratic&&<BondedCutPanel doc={doc} build={exportBonded} solve={solveQuadratic} busy={simRunning}/>} {doc&&pressureNodeId&&doc.nodes[pressureNodeId]?.metadata?.pvAttachmentKind==="trunnion"&&exportQuadraticTrunnion&&<QuadraticTrunnionPanel key={pressureNodeId} doc={doc} nodeId={pressureNodeId} run={exportQuadraticTrunnion} busy={simRunning} solve={solveQuadratic}/>} {doc&&pressureNodeId&&doc.nodes[pressureNodeId]?.metadata?.pvKind==="pipe_shoe"&&exportQuadraticShoe&&<QuadraticShoePanel key={pressureNodeId} doc={doc} nodeId={pressureNodeId} run={exportQuadraticShoe} busy={simRunning} solve={solveQuadratic}/>} {doc&&pressureNodeId&&inspectQuadraticCad&&<QuadraticCadPanel key={pressureNodeId} doc={doc} nodeId={pressureNodeId} run={inspectQuadraticCad} busy={simRunning}/>} {doc&&pressureNodeId&&doc.nodes[pressureNodeId]?.metadata?.pvKind==="pipe_spool"&&exportQuadraticSpool&&<QuadraticSpoolPanel key={pressureNodeId} doc={doc} nodeId={pressureNodeId} run={exportQuadraticSpool} busy={simRunning} solve={solveQuadratic}/>} {doc?.nodes[study.targetNodeIds[0]]?.metadata?.pvKind==="pipe_spool"&&<BucklingCylinderPanel node={doc.nodes[study.targetNodeIds[0]]} study={study} onChange={onStudyChange}/>}
       {pressureNodeId&&doc?.nodes[pressureNodeId]&&kernel&&onChooseFace&&<Suspense fallback={null}><FacePickerPanel doc={doc} nodeId={pressureNodeId} kernel={kernel} onChoose={onChooseFace} selected={selectedHit}/></Suspense>}
       {pressureNodeId&&doc?.nodes[pressureNodeId]&&<details className="rounded border border-sky-800 p-2 text-xs"><summary className="font-semibold text-sky-300">External pressure code screening</summary><Suspense fallback={<p>Loading pressure checks...</p>}><ExternalPressurePanel node={doc.nodes[pressureNodeId]} study={study} onChange={onStudyChange}/></Suspense></details>}
       {doc?.nodes[study.targetNodeIds[0]]?.metadata?.pvKind==="pipe_spool"&&<SpoolRestraintPanel node={doc.nodes[study.targetNodeIds[0]]} study={study} onChange={onStudyChange}/>}

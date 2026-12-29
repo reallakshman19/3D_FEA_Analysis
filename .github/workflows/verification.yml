@@ -373,3 +373,28 @@ jobs:
             ${{ runner.temp }}/nx06/**/*.csv
             ${{ runner.temp }}/nx06/**/*.txt
           if-no-files-found: warn
+  nx07-code-qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run build
+      - run: npm run check:dist
+      - run: python -m pip install playwright==1.56.0 && python -m playwright install --with-deps chromium
+      - run: python scripts/verify_nx07_browser.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/nx07"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nx07-code-qualification-evidence
+          path: ${{ runner.temp }}/nx07/
+          if-no-files-found: warn

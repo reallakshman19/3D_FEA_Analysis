@@ -65,7 +65,7 @@ describe("Phase C Interactive CAE Post-Processing & Engineering Report", () => {
     expect(s1[1]).toBeCloseTo(160e6, -1);
   });
 
-  it("generates a complete HTML/Print engineering calculation report with equilibrium and ASME sections", () => {
+  it("generates a complete HTML/Print engineering calculation report with equilibrium and unclassified elastic SCL sections", () => {
     const demo = buildDemoPreset("cantilever_beam");
     const lin: StressLinearizationPayload = {
       pointA: [0.5, 0, 0], pointB: [0.5, 0.1, 0], thicknessM: 0.1, samples: [],
@@ -89,7 +89,7 @@ describe("Phase C Interactive CAE Post-Processing & Engineering Report", () => {
     expect(html).toContain("<!DOCTYPE html>");
     expect(html).toContain("Cantilever Beam Benchmark");
     expect(html).toContain("150.000 MPa");
-    expect(html).toContain("ASME Section VIII Div. 2 Stress Linearization");
+    expect(html).toContain("Elastic stress linearization (code classification unverified)");
     expect(html).toContain("40.00 MPa");
     expect(html).toContain("120.00 MPa");
   });
