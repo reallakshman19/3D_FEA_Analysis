@@ -204,7 +204,7 @@ pub(super) fn prepare(deck:&Deck,path:&Path,rigid_set:&str)->Result<ExpandedMode
             for &n in &d.nodes{for k in 0..3{rows[3*n+k].push((next,1.));next+=1;}}
         }
     }
-    Ok(ExpandedModel{model:QuadraticSolidModel{coordinates:g.coords,elements,constraint_rows:rows,reduced_dofs:next,youngs_modulus_pa:deck.material.youngs_modulus_pa,poissons_ratio:deck.material.poissons_ratio},source_ids:ids,reference_dof:0,reference_arm:arm,knots})
+    Ok(ExpandedModel{model:QuadraticSolidModel{coordinates:g.coords,elements,constraint_rows:rows,reduced_dofs:next,youngs_modulus_pa:deck.material.youngs_modulus_pa,poissons_ratio:deck.material.poissons_ratio,cell_materials:vec![]},source_ids:ids,reference_dof:0,reference_arm:arm,knots})
 }
 pub(super) fn load(deck:&Deck,m:&ExpandedModel,rigid_set:&str,step:usize)->Result<Vec<f64>,String>{
     let rigid=deck.rigid.iter().find(|x|x.set==rigid_set).ok_or("Missing source rigid body")?;

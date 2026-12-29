@@ -4,3 +4,4 @@ export {createCalculixDeck,type CalculixDeckArtifact,type ResolvedDeckInput} fro
 export {quadraticSpoolDeck} from "./quadraticSpoolDeck";
 export {quadraticShoeDeck,quadraticTrunnionDeck} from "./quadraticShoeDeck";
 export {quadraticTrunnionMomentDeck} from "./quadraticRigidCapDeck";
+export {bondedDeck} from "./bondedDeck";

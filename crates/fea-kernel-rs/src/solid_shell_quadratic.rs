@@ -19,6 +19,8 @@ pub struct QuadraticSolidModel {
     pub reduced_dofs:usize,
     pub youngs_modulus_pa:f64,
     pub poissons_ratio:f64,
+    /// Optional per-cell (E, nu); empty retains original homogeneous route.
+    pub cell_materials:Vec<(f64,f64)>,
 }
 #[derive(Debug)]
 pub struct QuadratureStress {
@@ -44,7 +46,9 @@ pub struct QuadraticSolidOutput {
 struct Elasticity{lambda:f64,g:f64}
 impl Elasticity{
     fn from_model(m:&QuadraticSolidModel)->Result<Self,String>{
-        let(e,v)=(m.youngs_modulus_pa,m.poissons_ratio);
+        Self::from_pair(m.youngs_modulus_pa,m.poissons_ratio)
+    }
+    fn from_pair(e:f64,v:f64)->Result<Self,String>{
         if !e.is_finite()||e<=0.||!v.is_finite()||v<=-1.||v>=0.5{return Err("Invalid stable isotropic 3D material".into())}
         Ok(Self{g:e/(2.*(1.+v)),lambda:e*v/((1.+v)*(1.-2.*v))})
     }
@@ -100,14 +104,15 @@ fn element_triplets(m:&QuadraticSolidModel,e:&QuadraticSolidElement,c:&Elasticit
     }}
     Ok(out)
 }
-fn recover(m:&QuadraticSolidModel,c:&Elasticity,f:&[f64],u:Vec<f64>,nnz:usize)->Result<QuadraticSolidOutput,String>{
+fn recover(m:&QuadraticSolidModel,materials:&[Elasticity],f:&[f64],u:Vec<f64>,nnz:usize)->Result<QuadraticSolidOutput,String>{
     let phys:Vec<f64>=m.constraint_rows.iter().map(|row|row.iter().map(|&(i,a)|a*u[i]).sum()).collect();
     let physical_displacements:Vec<[f64;3]>=phys.chunks_exact(3).map(|p|[p[0],p[1],p[2]]).collect();
     let mut forces=vec![0.;phys.len()];
     let mut gauss_samples=Vec::with_capacity(m.elements.len());
     let(mut min_det,mut max_det)=(f64::INFINITY,0.0_f64);
     let mut strain_energy_j=0.;let mut quadrature_volume_m3=0.;
-    for e in &m.elements{
+    for (i,e) in m.elements.iter().enumerate(){
+        let c=&materials[i];
         let ue:Vec<f64>=e.nodes().iter().flat_map(|&i|phys[3*i..3*i+3].iter().copied()).collect();
         let mut internal=vec![0.;ue.len()];let mut gp=Vec::new();
         for(natural,w)in e.quadrature(){
@@ -135,9 +140,11 @@ fn recover(m:&QuadraticSolidModel,c:&Elasticity,f:&[f64],u:Vec<f64>,nnz:usize)->
 }
 /// Factor once for all independent source load cases. No source output reuse.
 pub fn solve_quadratic_solid_cases(m:&QuadraticSolidModel,loads:&[Vec<f64>])->Result<Vec<QuadraticSolidOutput>,String>{
-    validate(m,loads)?;let c=Elasticity::from_model(m)?;
+    validate(m,loads)?;
+    if !m.cell_materials.is_empty()&&m.cell_materials.len()!=m.elements.len(){return Err("Cell material count mismatch".into())}
+    let materials:Vec<_>=(0..m.elements.len()).map(|i|if let Some(&(e,v))=m.cell_materials.get(i){Elasticity::from_pair(e,v)}else{Elasticity::from_model(m)}).collect::<Result<_,_>>()?;
     let mut triplets=Vec::new();
-    for e in &m.elements{triplets.extend(element_triplets(m,e,&c)?);}
+    for (i,e) in m.elements.iter().enumerate(){triplets.extend(element_triplets(m,e,&materials[i])?);}
     let k=SparseColMat::<usize,f64>::try_new_from_triplets(m.reduced_dofs,m.reduced_dofs,&triplets)
         .map_err(|e|format!("Expanded solid sparse matrix: {e:?}"))?;
     let nnz=k.compute_nnz();drop(triplets);
@@ -156,7 +163,7 @@ pub fn solve_quadratic_solid_cases(m:&QuadraticSolidModel,loads:&[Vec<f64>])->Re
         u.push(x);
     }
     drop(llt);drop(k);
-    loads.iter().zip(u).map(|(f,q)|recover(m,&c,f,q,nnz)).collect()
+    loads.iter().zip(u).map(|(f,q)|recover(m,&materials,f,q,nnz)).collect()
 }
 pub fn solve_quadratic_solid(m:&QuadraticSolidModel,reduced_load:&[f64])->Result<QuadraticSolidOutput,String>{
     solve_quadratic_solid_cases(m,&[reduced_load.to_vec()])?.pop().ok_or_else(||"Missing expanded solid result".into())
@@ -168,7 +175,7 @@ mod tests{
     fn affine_model(element:QuadraticSolidElement)->QuadraticSolidModel{
         let coordinates=element::reference_nodes(&element);
         let rows=coordinates.iter().flat_map(|p|[vec![(0,p[0])],vec![],vec![]]).collect();
-        QuadraticSolidModel{coordinates,elements:vec![element],constraint_rows:rows,reduced_dofs:1,youngs_modulus_pa:100e6,poissons_ratio:0.25}
+        QuadraticSolidModel{coordinates,elements:vec![element],constraint_rows:rows,reduced_dofs:1,youngs_modulus_pa:100e6,poissons_ratio:0.25,cell_materials:vec![]}
     }
     // Critical: exact TᵀKT transformation, signed output, simple analytical
     // homogeneous uniaxial strain energy for both element formulations.
@@ -194,6 +201,20 @@ mod tests{
         let v=solve_quadratic_solid_cases(&m,&[vec![1000.],vec![-2000.]]).unwrap();
         assert!((v[1].reduced_displacements[0]/v[0].reduced_displacements[0]+2.).abs()<1e-12);
         assert!((v[1].strain_energy_j/v[0].strain_energy_j-4.).abs()<1e-12);
+    }
+    #[test]fn heterogeneous_material_by_element(){
+        let mut m=affine_model(QuadraticSolidElement::Hex20Reduced(std::array::from_fn(|i|i)));
+        let p=m.coordinates.clone();m.coordinates.extend(p.iter().map(|v|[v[0]+4.,v[1],v[2]]));
+        let rows=m.constraint_rows.clone();m.constraint_rows.extend(rows);
+        m.elements.push(QuadraticSolidElement::Hex20Reduced(std::array::from_fn(|i|i+20)));
+        m.cell_materials=vec![(100e6,0.),(200e6,0.)];
+        let o=solve_quadratic_solid(&m,&[2400.]).unwrap();
+        let expected=2400./(8.*300e6);
+        assert!((o.reduced_displacements[0]/expected-1.).abs()<1e-12);
+        for (i,e) in o.gauss_samples.iter().enumerate(){for q in e{
+            assert!((q.tensor[0]/(m.cell_materials[i].0*expected)-1.).abs()<1e-12);
+        }}
+        m.cell_materials.pop();assert!(solve_quadratic_solid(&m,&[2400.]).is_err());
     }
     #[test]fn bad_constraints_or_material_refused(){
         let mut m=affine_model(QuadraticSolidElement::Wedge15(std::array::from_fn(|i|i)));

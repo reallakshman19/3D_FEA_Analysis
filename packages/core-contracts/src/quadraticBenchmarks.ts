@@ -1,3 +1,4 @@
+import {wrenchAt} from "./bondedQuadratic";
 import type {QuadraticExport,QuadraticRuntimeResult} from "./quadraticResults";
 import {physicalTrunnionFlexibilityK} from "./quadraticRigidCap";
 import type {Vec3} from "./math3d";
@@ -12,6 +13,29 @@ const src={FA:{outer:.10970981426358344,inner:-.04554609491172773,k:null},ML:{ou
  * Raw outputs remain available for other supported geometries, not a fake PASS. */
 export function quadraticBenchmarkQuantities(exported:QuadraticExport,result:QuadraticRuntimeResult){
  const {mesh,load}=exported.receipt,u=result.displacements,quantities:QuadraticBenchmarkQuantity[]=[];
+ if(mesh.schema==="g3d-quadratic-bonded/1"){
+  if(!("appliedForceN" in load))throw Error("Invalid bonded load contract");
+  const reactions=Float64Array.from(result.internalForces,(v,i)=>v-result.appliedForces[i]);
+  const fixed=[...new Set(mesh.faces.start.flatMap(f=>f.nodes))],w=wrenchAt(mesh.coordinates,reactions,load.center,fixed),a=wrenchAt(mesh.coordinates,result.appliedForces,load.center);
+  for(let k=0;k<3;k++){
+   quantities.push(row("Applied F"+"xyz"[k],a.force[k],"N",load.forceN[k]),row("Applied M"+"xyz"[k],a.moment[k],"N·m",load.momentNm[k]));
+   quantities.push(row("Clamp F"+"xyz"[k],w.force[k],"N",-load.forceN[k]),row("Clamp M"+"xyz"[k],w.moment[k],"N·m",-load.momentNm[k]));
+  }
+  const rightNodes=[...new Set(mesh.cells.slice(mesh.bodySplit).flatMap(c=>c.nodes))],x=mesh.request.right.center[0]-mesh.request.right.size[0]/2;
+  const interfaceNodes=rightNodes.filter(i=>Math.abs(mesh.coordinates[i][0]-x)<=1e-9);
+  const transfer=wrenchAt(mesh.coordinates,result.internalForces,load.center,interfaceNodes);
+  for(let k=0;k<3;k++){quantities.push(row("Interface F"+"xyz"[k],transfer.force[k],"N",-load.forceN[k]),row("Interface M"+"xyz"[k],transfer.moment[k],"N·m",-load.momentNm[k]));}
+  const jump=Math.max(...mesh.ties.flatMap(t=>[0,1,2].map(k=>Math.abs(u[3*t.slave+k]-t.masters.reduce((v,m)=>v+m.weight*u[3*m.node+k],0)))));
+  quantities.push(row("Bond maximum displacement jump",jump*1000,"mm",0));
+  const r=mesh.request;
+  if(r.left.material.poissonsRatio===0&&r.right.material.poissonsRatio===0&&load.forceN[0]!==0&&load.forceN.slice(1).every(v=>v===0)&&load.momentNm.every(v=>v===0)){
+   const end=[...new Set(mesh.faces.end.flatMap(f=>f.nodes))],tip=end.reduce((v,n)=>v+u[3*n],0)/end.length;
+   const expected=load.forceN[0]/(r.left.size[1]*r.left.size[2])*(r.left.size[0]/r.left.material.youngsModulusPa+r.right.size[0]/r.right.material.youngsModulusPa);
+   quantities.push(row("Axial bimaterial tip displacement",tip*1000,"mm",expected*1000));
+  }
+  return {basis:"Signed equilibrium about the cut center; perfect bond only, not a weld or coupled beam solve",quantities};
+ }
+ if("appliedForceN" in load)throw Error("Invalid bonded mesh contract");
  if(mesh.schema==="g3d-quadratic-spool/1"&&"torqueNm" in load){
   const {center,outerM:b,lengthM:L}=mesh.request,ids=mesh.coordinates.flatMap((p,i)=>near(p[1]-center[1],L/2)&&near(Math.hypot(p[0]-center[0],p[2]-center[2]),b)?[i]:[]);
   if(!ids.length)throw Error("Missing analytic torsion end witnesses.");
