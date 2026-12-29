@@ -22,6 +22,9 @@ jobs:
       - run: npm run check:dist
   native-rust:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     timeout-minutes: 30
     defaults:
       run:
@@ -31,6 +34,23 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: cargo test --release --locked
+      - name: Reuse original public CalculiX mesh decks
+        id: source_decks
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: calculix-pinned-reference
+          run-id: 52472523778
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/original-calculix
+      - name: Verify exact native source input decks
+        if: steps.source_decks.outcome == 'success'
+        continue-on-error: true
+        working-directory: .
+        run: |
+          cd "${RUNNER_TEMP}/original-calculix"
+          sha256sum -c "${GITHUB_WORKSPACE}/apps/studio-web/tests/fixtures/calculix-deck-sha256.txt"
+          printf 'G3D_REFERENCE_SOURCE_DIR=%s\n' "$PWD" >> "$GITHUB_ENV"
       - name: Reconcile actual native candidate measurements
         continue-on-error: true
         env:

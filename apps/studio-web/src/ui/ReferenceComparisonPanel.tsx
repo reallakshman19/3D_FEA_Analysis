@@ -27,13 +27,14 @@ export default function ReferenceComparisonPanel(){
   {error&&<p role="alert" className="text-amber-300">{error}</p>}
   {result&&<>
    <p className="break-all text-slate-400">Candidate {result.candidateSha} · {result.route}</p>
+   <p className="break-all text-slate-400">Reference SHA-256: {result.referenceSha256??"not supplied"}</p>
    <div className="grid grid-cols-2 gap-1">{Object.entries(result.counts).map(([k,v])=><span key={k}>{k}: {v}</span>)}</div>
    <p>Within tolerance among comparable: {result.withinComparablePct===null?"not evaluated":result.withinComparablePct.toFixed(1)+"%"}</p>
    {result.unexpectedCandidateRows.length>0&&<p className="text-amber-300">Unexpected rows: {result.unexpectedCandidateRows.join(", ")}</p>}
    <div className="max-h-64 overflow-auto">{result.rows.map(r=><details key={r.caseId+"/"+r.rowId} className="border-b border-slate-800 py-1">
     <summary className={r.status==="WITHIN"?"text-emerald-300":r.status==="DIFFERENCE"?"text-amber-300":"text-slate-400"}>{r.caseId} / {r.rowId}: {r.status}</summary>
     <p>Reference: {r.value??"—"} {r.unit} · Candidate: {r.candidateValue??"—"} {r.candidateUnit??""} · Error: {r.errorPct===null?"—":r.errorPct.toFixed(2)+"%"}</p>
-    <p>{r.reason}</p><p>{r.basis}</p><p>{r.qualityNote}</p>
+    <p>{r.reason}</p><p>{r.basis}</p><p>Last mesh change: {r.meshChangePct===null?"not measured":r.meshChangePct.toFixed(2)+"%"}</p><p>{r.qualityNote}</p>
    </details>)}</div>
    <button className="rounded border border-slate-600 px-2 py-1" onClick={download}>Download comparison JSON</button>
   </>}
