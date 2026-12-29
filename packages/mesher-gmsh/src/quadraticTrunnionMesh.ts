@@ -56,6 +56,7 @@ export function buildQuadraticTrunnion(r:QuadraticTrunnionRequest,cad:QuadraticT
   if(node===undefined||!faces.physicalExterior.some(f=>f.nodes.includes(node)))throw Error("Trunnion gauge not on physical radial surface.");
   gauges.push({node,pointM:q,angleRad,distanceM,surface,touchingCells:cells.flatMap((c,i)=>c.nodes.includes(node)?[i]:[])});
  }
- const padEdgeWitnessPoints=Array.from({length:2*m+1},(_,i)=>{const [s,x]=beyond(phi(i/2),width);return [L/2+x,Rs*Math.cos(s/Rs),Rs*Math.sin(s/Rs)] as Vec3;});
+ // Fixed CAD witness angles independent of mesh density.
+ const padEdgeWitnessPoints=Array.from({length:65},(_,i)=>{const [s,x]=beyond((Math.PI/2)*i/64,width);return [L/2+x,Rs*Math.cos(s/Rs),Rs*Math.sin(s/Rs)] as Vec3;});
  return {schema:"g3d-quadratic-trunnion-quarter/1",request:r,coordinates,cells,faces,gauges,padEdgeWitnessPoints,cad,topology};
 }
