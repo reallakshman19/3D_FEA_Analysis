@@ -1,4 +1,4 @@
-//! Exact source S8R in-plane Gauss-coordinate sampling of native DKT stresses.
+//! Exact source S8R in-plane Gauss-coordinate sampling of native shell stresses.
 //! The source .inp supplies coordinates only: no reference stress is read.
 use super::{source_deck::{Deck,SourceMesh,sub,cross},source_refinement::evaluate};
 use crate::shell_general::GeneralShellOutput;
@@ -21,7 +21,7 @@ fn local_triangle(n:usize,u:f64,v:f64)->Result<(usize,[f64;3]),String>{
     };
     Ok((2*(j*n+i)+k,bary))
 }
-// DKT curvature varies affinely in barycentric coordinates. Its 3 quadrature
+// The DKT curvature varies affinely in barycentric coordinates (MindlinEdge is constant). The 3 quadrature
 // coordinates are permutations of (2/3,1/6,1/6); affine inverse weights
 // recover the stress at any point on the triangle exactly, no smoothing.
 fn interp(values:&[f32],bary:[f64;3])->[f32;6]{

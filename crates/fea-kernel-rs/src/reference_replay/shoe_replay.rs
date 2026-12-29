@@ -11,12 +11,13 @@ use shoe_gauge::{ShoeGauges,READS};
 
 const LOADS:[(&str,usize,f64);3]=[("W:move",3,-1000.),("WL:move",1,1000.),("WC:move",2,1000.)];
 const METHOD:&str="native shell source-deck S8R-to-CST/DKT equivalent mesh, rigid base reference displacement";
-const STRESS_METHOD:&str="native shell source-deck signed axial/hoop hot-spot stresses at exact source READ points, physical radial faces and bilinear centroid recovery";
+const STRESS_METHOD:&str="native shell source-deck signed axial/hoop hot-spot stresses at exact source READ points, physical radial faces, native DKT affine recovery at exact source S8R in-plane Gauss locations";
 
 struct Run {
  displacement:f64,
  note:String,
  gauges:BTreeMap<usize,Result<f64,String>>,
+ centroid_gauges:BTreeMap<usize,Result<f64,String>>,
 }
 
 fn norm(v:[f64;3])->f64 {v.iter().map(|x|x*x).sum::<f64>().sqrt()}
@@ -61,28 +62,47 @@ fn solve(deck:&Deck,mesh:&SourceMesh,step:usize,gauges:&Result<ShoeGauges,String
  let displacement=reference_motion(u,rotation,center,ref_pos)[dof-1]*value.signum()*1e6;
  if !displacement.is_finite()||!rms.is_finite(){return Err("Nonfinite source shoe reference motion.".into())}
  let note=format!("{} nodes, {} triangles; force/moment binding error {:.3e} N/{:.3e} N m; equilibrium residual {:.3e}/{:.3e}; rigid translation fit RMS {:.3e} m",mesh.coords.len()/3,mesh.tris.len()/3,force_error,moment_error,out.audit.force_balance_rel_error,out.audit.moment_balance_rel_error,rms);
- let gauges=match gauges{
-  Ok(g)=>g.values(mesh,&out,step).into_iter().collect(),
-  Err(e)=>READS.iter().enumerate().filter(|(_,r)|r.1==step).map(|(i,_)|(i,Err(e.clone()))).collect(),
+ let (gauges,centroid_gauges)=match gauges{
+  Ok(g)=>(g.gauss_values(deck,mesh,&out,step).into_iter().collect(),g.values(mesh,&out,step).into_iter().collect()),
+  Err(e)=>{
+   let failed:BTreeMap<_,_>=READS.iter().enumerate().filter(|(_,r)|r.1==step).map(|(i,_)|(i,Err(e.clone()))).collect();
+   (failed.clone(),failed)
+  }
  };
- Ok(Run{displacement,note,gauges})
+ Ok(Run{displacement,note,gauges,centroid_gauges})
 }
 fn recovered(c:&Result<Run,String>,f:&Result<Run,String>,key:Option<usize>)->Result<(f64,Option<f64>,String),String>{
- let get=|r:&Result<Run,String>|->Result<(f64,String),String>{
+ let get=|r:&Result<Run,String>,coarse:bool|->Result<(f64,String),String>{
   let run=r.as_ref().map_err(Clone::clone)?;
   let v=match key{
    None=>run.displacement,
-   Some(i)=>run.gauges.get(&i).ok_or("Missing native source shoe gauge.")?.clone()?,
+   Some(i)=>match run.gauges.get(&i).ok_or("Missing native source shoe Gauss gauge.")?.clone(){
+    Ok(v)=>v,
+    Err(e) if coarse=>{
+     let v=run.centroid_gauges.get(&i).ok_or("Missing coarse centroid recovery.")?.clone()?;
+     return Ok((v,format!("{}; coarse exact Gauss recovery unavailable ({e}); centroid-only coarse estimate",run.note)))
+    },
+    Err(e)=>return Err(e),
+   },
   };
-  Ok((v,run.note.clone()))
+  let mut note=run.note.clone();
+  if let Some(i)=key{
+   match run.centroid_gauges.get(&i){
+    Some(Ok(centroid))=>note+=&format!("; alternative native centroid-method recovery {centroid:.8e} MPa (diagnostic only)"),
+    Some(Err(e))=>note+=&format!("; centroid-method recovery unavailable: {e}"),
+    None=>{},
+   }
+  }
+  Ok((v,note))
  };
  let detail=if key.is_some(){
-  "Signed wall-specific 0.4T and 1.0T gauges; coarse bilinear fit over same-wall sharing READ cells, fine independent source-cell bilinear fits then source average; S8R solid expansion and weld/contact effects are not reproduced."
+  "Signed wall-specific 0.4T and 1.0T gauges; native DKT affine face stress at all four source S8R in-plane Gauss points, average native shared triangle edge before source bilinear weights and exact READ cell average; S8R solid expansion and weld/contact effects are not reproduced."
  }else{
   "Signed movement along source force at separate rigid reference; source includes shell-thickened pad and ideal rigid base."
  };
- match (get(c),get(f)){
+ match (get(c,true),get(f,false)){
   (Ok((a,n0)),Ok((b,n1)))=>Ok((b,change(a,b),format!("Source-equivalent triangulations (not CAD); coarse {a:.8e} ({n0}); fine {b:.8e} ({n1}); two mesh levels, not three-level convergence. {detail}"))),
+  (Ok((a,n0)),Err(e)) if key.is_some()=>Err(format!("Fine native Gauss gauge unavailable: {e}; coarse estimate {a:.8e} MPa ({n0}) is not a fine measurement.")),
   (Ok((a,n0)),Err(e))=>Ok((a,None,format!("Only coarse source-equivalent result available ({n0}); fine result failed: {e}. {detail}"))),
   (Err(e),Ok((b,n1)))=>Ok((b,None,format!("Only fine source-equivalent result available ({n1}); coarse result failed: {e}. {detail}"))),
   (Err(a),Err(b))=>Err(format!("Source-equivalent coarse and fine results unavailable: {a}; {b}")),

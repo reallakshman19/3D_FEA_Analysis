@@ -2,7 +2,7 @@
 // The source quadratic shell formulations remain distinct from GeneralShell Tri3.
 use super::{row,change};
 use super::source_deck::Deck;
-use crate::shell_general::solve_general_shell;
+use crate::shell_general::{solve_general_shell,solve_general_shell_with_formulation,ShellFormulation};
 use std::{path::Path,f64::consts::PI};
 
 type Numeric=Result<(f64,Option<f64>,String),String>;
@@ -78,13 +78,13 @@ fn replay(d:&Deck,g:&Geometry,branch:bool,mode:usize)->Numeric{
  let(mut values,mut notes)=(Vec::new(),Vec::new());
  for level in if d.thicknesses.contains_key("PAD"){vec![1,2,4]}else{vec![1,2]}{
   let m=if level<=2{d.mesh(level==2)?}else{d.mesh_refined(level)?};let cfg=d.config(&m,mode)?;
-  let o=solve_general_shell(&m.coords,&m.tris,&cfg)?;
+  let o=if d.thicknesses.contains_key("PAD"){solve_general_shell_with_formulation(&m.coords,&m.tris,&cfg,ShellFormulation::MindlinEdge{shear_correction:5./6.})?}else{solve_general_shell(&m.coords,&m.tris,&cfg)?};
   let(_,w,res)=m.rigid_fit(d,"CAP",&o.nodal_disp_f32)?;
   let k=g.k(branch,mode,w[axis],moment,d.material.youngs_modulus_pa,d.material.poissons_ratio);
   values.push(k);
   notes.push(format!("{} nodes/{} Tri3, K={:.7e}, cap rotation={:.6e} rad, rigid fit RMS={:.3e} m, balance force/moment={:.3e}/{:.3e}",m.coords.len()/3,m.tris.len()/3,k,w[axis],res,o.audit.force_balance_rel_error,o.audit.moment_balance_rel_error));
  }
- let note=format!("S8R/S6 source corners → source midsides plus S8R serendipity center → EX isoparametric quarter edge subdivision, conformal linear Tri3 facets (different FE basis). Fitted physical host Rm={:.7} m, L={:.7} m H={:.7} m, EPRI source beam subtraction, {}. {}{}",g.run_mid,g.len,g.arm,if branch{"one clamp + free rigid ENDL"}else{"both run ends clamped"},notes.join("; "),if d.thicknesses.contains_key("PAD"){"; source PAD uses its centered shell thickness, not physical eccentric pad."}else{""});
+ let note=format!("S8R/S6 source corners → source midsides plus S8R serendipity center → EX isoparametric quarter edge subdivision, conformal linear Tri3 facets (different FE basis). Fitted physical host Rm={:.7} m, L={:.7} m H={:.7} m, EPRI source beam subtraction, {}. {}{}",g.run_mid,g.len,g.arm,if branch{"one clamp + free rigid ENDL"}else{"both run ends clamped"},notes.join("; "),if d.thicknesses.contains_key("PAD"){"; source PAD uses its centered shell thickness, not physical eccentric pad; explicit MindlinEdge transverse-shear formulation (rectangular-section 5/6), no native default change."}else{""});
  let n=values.len();
  Ok((values[n-1],change(values[n-2],values[n-1]),note))
 }
