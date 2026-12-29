@@ -31,6 +31,11 @@ function footprint(rects:Rect[]){
  return {area,ZL:IL/cL,ZC:IC/cC,edge};
 }
 const rectangle=(x0:number,x1:number,z0:number,z1:number):Segment[]=>[[x0,z0,x1,z0],[x0,z1,x1,z1],[x0,z0,x0,z1],[x1,z0,x1,z1]];
+export function kelloggLineStress(f:{fL:number;fC:number;fA:number},R:number,t:number,T:number,P:number,thermal:boolean){
+ if(![f.fL,f.fC,f.fA,R,t,T,P].every(Number.isFinite)||Math.min(f.fL,f.fC,f.fA,P)<0||!(R>0&&t>0&&T>0))throw Error("Invalid line-load inputs.");
+ const shape=Math.sqrt(R)/t**1.5,k=thermal?1:1.5;
+ return {SL:1.17*(f.fL+1.5*f.fA)*shape+P*R/(2*T),SC:(f.fL===0&&f.fC===0?1.75*f.fA:1.17*(Math.hypot(f.fL,k*f.fC)+1.5*f.fA))*shape+P*R/T};
+}
 export function calculateShoeHand(i:ShoeHandInput){
  if(!i.plates.length||i.plates.length>30||i.plates.some(p=>![p.x,p.z,p.length,p.thickness].every(Number.isFinite)||!(p.length>0&&p.thickness>0)))throw Error("Each plate needs explicit finite geometry.");
  if(![i.outerDiameter,i.wall,i.corrosion,i.millTolerancePct,i.height,i.leg,i.W,i.WL,i.WC,i.pressure,i.Sc,i.Sh,i.factorCold,i.factorHot,i.shoeAllowable].every(Number.isFinite)||!(i.outerDiameter>2*i.wall&&i.wall>0&&i.height>0&&i.leg>0&&i.Sc>0&&i.Sh>0&&i.shoeAllowable>0)||i.corrosion<0||i.millTolerancePct<0||i.millTolerancePct>=100||i.pressure<0||i.factorCold<0||i.factorHot<0)throw Error("Complete the explicit valid material, load and wall inputs.");
@@ -44,9 +49,7 @@ export function calculateShoeHand(i:ShoeHandInput){
  const LM=Math.abs(i.WL*i.height),CM=Math.abs(i.WC*i.height),W=Math.abs(i.W),R=i.outerDiameter/2;
  const cap=30000*.006894757,allowable=Math.min(i.factorCold*i.Sc+i.factorHot*i.Sh,i.totalLimit?cap:Infinity);if(!(allowable>0))throw Error("Calculated allowable must be positive.");
  const place=(o:ReturnType<typeof outline>,t:number,P=i.pressure,thermal=i.thermal)=>{
-  const fL=LM/o.ZL,fC=CM/o.ZC,fA=W/o.length,shape=Math.sqrt(R)/t**1.5,k=thermal?1:1.5;
-  const SL=1.17*(fL+1.5*fA)*shape+P*R/(2*wall);
-  const SC=(fL===0&&fC===0?1.75*fA:1.17*(Math.hypot(fL,k*fC)+1.5*fA))*shape+P*R/wall;
+  const fL=LM/o.ZL,fC=CM/o.ZC,fA=W/o.length,{SL,SC}=kelloggLineStress({fL,fC,fA},R,t,wall,P,thermal);
   return {fL,fC,fA,SL,SC,ratio:Math.max(SL,SC)/allowable};
  };
  const tShoe=wall+(i.pad?i.pad.thickness*(1-i.pad.millTolerancePct/100):0);

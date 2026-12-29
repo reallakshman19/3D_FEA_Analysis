@@ -1,8 +1,9 @@
+import {lazy,Suspense,useState} from "react";
+const TrunnionHandPanel=lazy(()=>import("./TrunnionHandPanel"));
 import {TrunnionHotspotPanel} from "./TrunnionHotspotPanel";
 import {BranchFlexPanel} from "./BranchFlexPanel";
 import {MultiAttachmentStudyPanel} from "./MultiAttachmentStudyPanel";
 import {CurvedShellStudyPanel} from "./CurvedShellStudyPanel";
-import {useState} from "react";
 import type { FeaResultPayload,FeaStudySpec, Generic3dDocument, ShellNozzleStudySettings, ShellWrcLoadSet,SphereWrcInput,SphereWrcEvaluation } from "@g3d/core-contracts";
 import { extractShellNozzleSettingsFromNode } from "./pvNozzleBuilder";
 import { readPvSpecFromNode } from "./pvPipingBuilder";
@@ -28,10 +29,11 @@ const DEFAULT_WRC_EX1_LOADS: ShellWrcLoadSet = {
 
 export function ShellNozzleStudyPanel(props:ShellNozzleStudyPanelProps){
  const node=props.doc?.nodes[props.study.targetNodeIds[0]],spec=node?readPvSpecFromNode(node):null;
+ const [handOpen,setHandOpen]=useState(false);
  if(node&&spec?.additionalAttachments?.length)return <MultiAttachmentStudyPanel node={node} spec={spec} study={props.study} onStudyChange={props.onStudyChange}/>;
  const shape=props.study.shellNozzleSettings?.hostShape;
  if(shape&&shape!=="CYLINDER")return <CurvedShellStudyPanel {...props}/>;
- return <>{node&&props.doc&&(spec?.attachmentKind==="nozzle"||spec?.attachmentKind==="trunnion"&&spec.trunnionConstruction==="HOLLOW")&&<BranchFlexPanel node={node} doc={props.doc} study={props.study} result={props.result} onChange={props.onStudyChange}/>}{node&&props.doc&&spec?.padUnrolledWidthM&&<TrunnionHotspotPanel node={node} doc={props.doc} study={props.study} result={props.result} onChange={props.onStudyChange}/>}{spec?.padUnrolledWidthM?<p className="text-[11px] text-amber-300">Wrapped pad is not equivalent to a circular WRC polar footprint. Physical Tet10 or the explicit centred equivalent shell study only.</p>:!props.study.branchFlex&&<CylindricalNozzleStudyPanel {...props}/>}</>;
+ return <>{node&&spec?.attachmentKind==="trunnion"&&<><button type="button" className="w-full rounded border border-amber-700 p-1 text-[11px]" onClick={()=>setHandOpen(!handOpen)}>{handOpen?"Close trunnion hand check":"Open trunnion hand check"}</button>{handOpen&&<Suspense fallback={<p>Loading hand calculation…</p>}><TrunnionHandPanel key={node.id} node={node}/></Suspense>}</>}{node&&props.doc&&(spec?.attachmentKind==="nozzle"||spec?.attachmentKind==="trunnion"&&spec.trunnionConstruction==="HOLLOW")&&<BranchFlexPanel node={node} doc={props.doc} study={props.study} result={props.result} onChange={props.onStudyChange}/>}{node&&props.doc&&spec?.attachmentKind==="trunnion"&&spec.trunnionConstruction==="HOLLOW"&&<TrunnionHotspotPanel node={node} doc={props.doc} study={props.study} result={props.result} onChange={props.onStudyChange}/>}{spec?.padUnrolledWidthM?<p className="text-[11px] text-amber-300">Wrapped pad is not equivalent to a circular WRC polar footprint. Physical Tet10 or the explicit centred equivalent shell study only.</p>:!props.study.branchFlex&&<CylindricalNozzleStudyPanel {...props}/>}</>;
 }
 function CylindricalNozzleStudyPanel({ doc, study, onStudyChange }: ShellNozzleStudyPanelProps) {
   const targetNode = doc && study.targetNodeIds[0] ? doc.nodes[study.targetNodeIds[0]] : undefined;

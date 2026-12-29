@@ -27,3 +27,5 @@ export * from "./vesselSkirtGeometry";
 export * from "./skirtJunction";
 
 export * from "./shoeEmpirical";
+
+export * from "./trunnionEmpirical";
