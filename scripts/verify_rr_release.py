@@ -23,7 +23,9 @@ class ScopedHandler(Handler):
 
 def verify_cache_scope(browser,url,out):
     ctx=browser.new_context(service_workers="allow")
-    page=ctx.new_page()
+    page=ctx.new_page(); logs=[]
+    page.on("console",lambda msg:logs.append({"type":msg.type,"text":msg.text}))
+    page.on("pageerror",lambda err:logs.append({"type":"pageerror","text":str(err)}))
     try:
         page.goto(url+"rr-seed.html")
         seeded=page.evaluate("""async (base)=>{
@@ -65,6 +67,11 @@ def verify_cache_scope(browser,url,out):
         assert retained==seeded["other"]
         result={"scope_a_after":keys,"scope_b_after":keys2,"offline_stale_manifest_refused":refused,"unrelated_cache_retained":retained==seeded["other"],"passed":True}
         (out/"actual-cache-scope.json").write_text(json.dumps(result,indent=2))
+    except Exception as exc:
+        try: registrations=page.evaluate("async()=> (await navigator.serviceWorker.getRegistrations()).map(r=>({scope:r.scope,active:r.active?.state,installing:r.installing?.state}))")
+        except Exception: registrations=[]
+        (out/"actual-cache-scope.json").write_text(json.dumps({"passed":False,"error":str(exc),"logs":logs,"registrations":registrations,"url":page.url},indent=2))
+        raise
     finally:
         ctx.close()
 
@@ -84,7 +91,8 @@ def main():
     rows=[]
     with sync_playwright() as p:
         b=p.chromium.launch(headless=True,args=["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"])
-        verify_cache_scope(b,url,out)
+        try: verify_cache_scope(b,url,out);cache_passed=True
+        except Exception as ex: print("Scope browser test held:",ex);cache_passed=False
         for case in ("box_pressure","closed_pipe","branch_wrench"):
             old=run_case(b,url,case,out/"legacy"/case,a.ccx,True)
             new=run_case(b,url+"?kernel=current-source",case,out/"candidate"/case,a.ccx,True)
@@ -107,5 +115,5 @@ def main():
         (out/"elastic-reference-summary.json").write_text(json.dumps({"status":elastic["status"],"strength_hold":elastic.get("elastic_strength_hold_verified",False),"page_errors":elastic["page_errors"]},indent=2))
         assert elastic["status"]=="WITHIN" and elastic.get("elastic_strength_hold_verified") and not elastic["page_errors"],elastic.get("error")
         b.close()
-    assert all(r.get("passed") for r in rows),rows
+    assert cache_passed and all(r.get("passed") for r in rows),rows
 if __name__=="__main__":main()
