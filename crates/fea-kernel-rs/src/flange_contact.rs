@@ -10,6 +10,7 @@ use thiserror::Error;
 use crate::flange_db::FlangeGeometrySpec;
 use crate::flange_mesh::{
     FlangeNamedRegion, FlangeTet10Mesh, Part5SclPath, ResolvedSectorMode, SclClassification,
+    WETTED_FACE_REGION,
 };
 
 /// 4-point Hammer Gauss quadrature on the reference tetrahedron (exact for quadratic Tet10 stiffness).
@@ -431,18 +432,18 @@ fn dense_spd_inverse(a: &[f64], m: usize) -> Option<Vec<f64>> {
 
 /// Exact orthogonal XY frame rotation for oblique symmetry planes (`u_n = 0` becomes a single
 /// eliminated local DOF `1` with zero penalty ill-conditioning, while `u_z` stays invariant).
-struct SymmetryFrame {
+pub(crate) struct SymmetryFrame {
     /// Per-node in-plane rotation `(cos_theta, sin_theta)` mapping global -> local `(t, n, z)`.
-    node_rot_cs: Vec<[f64; 2]>,
+    pub(crate) node_rot_cs: Vec<[f64; 2]>,
     /// True for each eliminated local DOF (`u_local[dof] == 0`).
-    fixed_local_dof: Vec<bool>,
+    pub(crate) fixed_local_dof: Vec<bool>,
     /// Planar projector used by PCG fallback and global equilibrium residual checks.
-    plane_normals: Vec<(usize, [f64; 2])>,
-    xy_fixed_nodes: Vec<usize>,
+    pub(crate) plane_normals: Vec<(usize, [f64; 2])>,
+    pub(crate) xy_fixed_nodes: Vec<usize>,
 }
 
 impl SymmetryFrame {
-    fn build(
+    pub(crate) fn build(
         mesh: &FlangeTet10Mesh,
         gasket_nodes: &[(usize, f64)],
     ) -> Result<Self, FlangeContactError> {
@@ -482,6 +483,16 @@ impl SymmetryFrame {
                 if !e_set.contains_key(&nu) {
                     fixed_local_dof[nu * 3 + 1] = true; // start plane is y = 0
                     plane_normals.push((nu, [0.0, -1.0]));
+                }
+            }
+            // Both planes of a 180 deg model are y = 0, so nothing else holds it along x.
+            if s.abs() < 1e-9 && !xy_fixed_nodes.iter().any(|&n| fixed_local_dof[n * 3]) {
+                if let Some(&(nid, _)) = gasket_nodes
+                    .iter()
+                    .find(|(n, _)| mesh.node_coords_f64[n * 3 + 1].abs() < 1e-9)
+                {
+                    fixed_local_dof[nid * 3] = true;
+                    plane_normals.push((nid, [1.0, 0.0]));
                 }
             }
         } else {
@@ -1165,7 +1176,7 @@ pub fn compute_curved_tri6_area(pts: &[[f64; 3]; 6]) -> f64 {
 
 /// Computes positive-definite nodal tributary areas on a curved Tri6 surface using exact
 /// 6-point Dunavant curved surface area (`1/12` per corner, `1/4` per mid-edge).
-fn compute_tri6_nodal_areas(
+pub(crate) fn compute_tri6_nodal_areas(
     coords: &[f64],
     region: &FlangeNamedRegion,
 ) -> (Vec<(usize, f64)>, f64) {
@@ -1248,7 +1259,50 @@ fn add_wetted_bore_pressure_load(
     }
 }
 
-fn add_pipe_cut_face_loads(
+/// Adds pressure along the inward face normal of one named region (nothing if it is absent).
+pub(crate) fn add_region_normal_pressure(
+    mesh: &FlangeTet10Mesh,
+    region_name: &str,
+    node_offset: usize,
+    pressure_pa: f64,
+    rhs: &mut [f64],
+) {
+    let Some(region) = mesh.named_regions.iter().find(|r| r.name == region_name) else {
+        return;
+    };
+    let coords = &mesh.node_coords_f64;
+    for tri in region.tri6_indices.chunks_exact(6) {
+        let pts: [[f64; 3]; 6] = std::array::from_fn(|k| {
+            let i = tri[k] as usize * 3;
+            [coords[i], coords[i + 1], coords[i + 2]]
+        });
+        for &[r, s, w] in &TRI_DUNAVANT6 {
+            let (sh, dnr, dns) = eval_tri6_shape_and_derivs(r, s);
+            let mut d_r = [0.0; 3];
+            let mut d_s = [0.0; 3];
+            for i in 0..6 {
+                for k in 0..3 {
+                    d_r[k] += dnr[i] * pts[i][k];
+                    d_s[k] += dns[i] * pts[i][k];
+                }
+            }
+            // Region triangles are wound with their normal pointing out of the metal.
+            let normal_da = [
+                d_r[1] * d_s[2] - d_r[2] * d_s[1],
+                d_r[2] * d_s[0] - d_r[0] * d_s[2],
+                d_r[0] * d_s[1] - d_r[1] * d_s[0],
+            ];
+            for i in 0..6 {
+                let g = (tri[i] as usize + node_offset) * 3;
+                for k in 0..3 {
+                    rhs[g + k] -= pressure_pa * w * sh[i] * normal_da[k];
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn add_pipe_cut_face_loads(
     coords: &[f64],
     mesh: &FlangeTet10Mesh,
     config: &FlangeContactStudyConfig,
@@ -1543,7 +1597,7 @@ fn linearize_scl_path_cylindrical(
     nodal_sig: &[[f64; 6]],
     d_mat: &[[f64; 6]; 6],
     scl: &Part5SclPath,
-) -> Part5SclLinearizedResult {
+) -> Result<Part5SclLinearizedResult, FlangeContactError> {
     let n_samples = 21usize;
     let p_a = scl.start_xyz_m;
     let p_b = scl.end_xyz_m;
@@ -1629,24 +1683,13 @@ fn linearize_scl_path_cylindrical(
         }
     }
 
+    // A line that is not in the mesh must not be reported as zero stress.
     if valid_pts.len() < 2 {
-        return Part5SclLinearizedResult {
-            scl_id: scl.id.clone(),
-            classification: scl.classification,
-            thickness_m: thickness,
-            samples_inside_solid: valid_pts.len(),
-            membrane_von_mises_pa: 0.0,
-            bending_von_mises_pa: 0.0,
-            membrane_plus_bending_start_pa: 0.0,
-            membrane_plus_bending_end_pa: 0.0,
-            peak_start_pa: 0.0,
-            peak_end_pa: 0.0,
-            cyl_membrane_rr_tt_zz_pa: [0.0; 3],
-            cyl_bending_rr_tt_zz_pa: [0.0; 3],
-            cyl_mb_start_rr_tt_zz_pa: [0.0; 3],
-            cyl_mb_end_rr_tt_zz_pa: [0.0; 3],
-            local_zz_error_ratio: 0.0,
-        };
+        return Err(FlangeContactError::InvalidInput(format!(
+            "Stress line {} has {} of {n_samples} sample points inside the mesh.",
+            scl.id,
+            valid_pts.len()
+        )));
     }
 
     let t_eff = (valid_pts.last().unwrap().0 - valid_pts.first().unwrap().0).max(1e-9);
@@ -1698,7 +1741,7 @@ fn linearize_scl_path_cylindrical(
         0.0
     };
 
-    Part5SclLinearizedResult {
+    Ok(Part5SclLinearizedResult {
         scl_id: scl.id.clone(),
         classification: scl.classification,
         thickness_m: thickness,
@@ -1714,7 +1757,7 @@ fn linearize_scl_path_cylindrical(
         cyl_mb_start_rr_tt_zz_pa: [mb_start[0], mb_start[1], mb_start[2]],
         cyl_mb_end_rr_tt_zz_pa: [mb_end[0], mb_end[1], mb_end[2]],
         local_zz_error_ratio: local_zz,
-    }
+    })
 }
 
 fn barycentric_in_tet(
@@ -1743,45 +1786,38 @@ fn barycentric_in_tet(
     Some([1.0 - l1 - l2 - l3, l1, l2, l3])
 }
 
+/// Ring rotation: the chord of the ring back face from the hub OD to the flange OD, using the
+/// circumferential mean of `u_z` at each radius. A chord does not depend on where nodes cluster.
 fn compute_flange_ring_rotation_rad(
     mesh: &FlangeTet10Mesh,
     spec: &FlangeGeometrySpec,
     u: &[f64],
-) -> f64 {
+) -> Result<f64, FlangeContactError> {
     let z_ring_back = spec.raised_face_height_m.max(0.0) + spec.ring_thickness_t_m;
     let r_hub = 0.5 * spec.bore_diameter_b_m + spec.hub_large_g1_m;
-    let n_nodes = mesh.node_coords_f64.len() / 3;
-
-    let mut sum_r = 0.0;
-    let mut sum_z = 0.0;
-    let mut pts: Vec<(f64, f64)> = Vec::new();
-    for i in 0..n_nodes {
-        let z = mesh.node_coords_f64[i * 3 + 2];
-        if (z - z_ring_back).abs() < 5e-4 {
-            let r = mesh.node_coords_f64[i * 3].hypot(mesh.node_coords_f64[i * 3 + 1]);
-            if r >= r_hub - 1e-4 {
-                let uz = u[i * 3 + 2];
-                pts.push((r, uz));
-                sum_r += r;
-                sum_z += uz;
-            }
-        }
-    }
-    if pts.len() < 2 {
-        return 0.0;
-    }
-    let mr = sum_r / (pts.len() as f64);
-    let mz = sum_z / (pts.len() as f64);
-    let mut num = 0.0;
-    let mut den = 0.0;
-    for (r, uz) in pts {
-        num += (r - mr) * (uz - mz);
-        den += (r - mr) * (r - mr);
-    }
-    if den > 1e-18 {
-        (num / den).atan().abs()
-    } else {
-        0.0
+    let r_od = 0.5 * spec.outside_diameter_a_m;
+    let back: Vec<(f64, f64)> = mesh
+        .node_coords_f64
+        .chunks_exact(3)
+        .zip(u.chunks_exact(3))
+        .filter(|(x, _)| (x[2] - z_ring_back).abs() < 2e-4)
+        .map(|(x, d)| (x[0].hypot(x[1]), d[2]))
+        .collect();
+    // Snap the hub radius to the innermost ring-back mesh line at or outside it.
+    let r_in = back
+        .iter()
+        .map(|p| p.0)
+        .filter(|&r| r >= r_hub - 2.5e-4)
+        .fold(f64::INFINITY, f64::min);
+    let mean_uz = |radius: f64| {
+        let at: Vec<f64> = back.iter().filter(|p| (p.0 - radius).abs() < 2.5e-4).map(|p| p.1).collect();
+        (!at.is_empty()).then(|| at.iter().sum::<f64>() / at.len() as f64)
+    };
+    match (mean_uz(r_in), mean_uz(r_od)) {
+        (Some(a), Some(b)) if r_od - r_in > 1e-3 => Ok(((b - a) / (r_od - r_in)).atan().abs()),
+        _ => Err(FlangeContactError::InvalidInput(
+            "Ring back face has no mesh nodes at the hub OD and flange OD; rotation cannot be measured.".into(),
+        )),
     }
 }
 
@@ -1980,12 +2016,12 @@ pub fn solve_flange_2step_contact(
         config.flange_youngs_modulus_pa,
         config.flange_poissons_ratio,
     );
-    let rot1 = compute_flange_ring_rotation_rad(mesh, &config.geometry, &u1);
+    let rot1 = compute_flange_ring_rotation_rad(mesh, &config.geometry, &u1)?;
     let s1_scls: Vec<Part5SclLinearizedResult> = mesh
         .part5_scls
         .iter()
         .map(|scl| linearize_scl_path_cylindrical(mesh, &u1, &sig1, &d_mat, scl))
-        .collect();
+        .collect::<Result<_, _>>()?;
 
     let step1_res = FlangeContactStepResult {
         step_name: "Step 1: Bolt-Up Seating".into(),
@@ -2020,6 +2056,8 @@ pub fn solve_flange_2step_contact(
         config.internal_pressure_pa,
         &mut rhs2_ext,
     );
+    // Without the face load the hydrostatic force between bore and gasket ID would be missing.
+    add_region_normal_pressure(mesh, WETTED_FACE_REGION, 0, config.internal_pressure_pa, &mut rhs2_ext);
     add_pipe_cut_face_loads(&mesh.node_coords_f64, mesh, config, &mut rhs2_ext)?;
 
     let mut bolt_diag_z = vec![0.0; n_dofs];
@@ -2199,12 +2237,12 @@ pub fn solve_flange_2step_contact(
         config.flange_youngs_modulus_pa,
         config.flange_poissons_ratio,
     );
-    let rot2 = compute_flange_ring_rotation_rad(mesh, &config.geometry, &u2);
+    let rot2 = compute_flange_ring_rotation_rad(mesh, &config.geometry, &u2)?;
     let s2_scls: Vec<Part5SclLinearizedResult> = mesh
         .part5_scls
         .iter()
         .map(|scl| linearize_scl_path_cylindrical(mesh, &u2, &sig2, &d_mat, scl))
-        .collect();
+        .collect::<Result<_, _>>()?;
 
     let step2_res = FlangeContactStepResult {
         step_name: "Step 2: Operating (Locked Bolts + Unilateral Gasket)".into(),
@@ -2686,5 +2724,93 @@ mod tests {
         )
         .unwrap();
         assert!(bundle.inp_content.contains("*ELEMENT, TYPE=C3D10"));
+    }
+
+    /// Bolt load minus gasket reaction must equal the pressure end force on the gasket ID circle.
+    /// This fails if any wetted face between the bore and the gasket is left unloaded.
+    #[test]
+    fn operating_step_balances_hydrostatic_force_inside_gasket_id() {
+        for (flange_type, nps, class, gasket_id_m, gasket_od_m) in [
+            (FlangeType::WeldNeck, "4", 300, 0.1207, 0.1492),
+            (FlangeType::SocketWeld, "2", 600, 0.0699, 0.0857),
+        ] {
+            let spec = resolve_catalog_flange(
+                FlangeStandard::AsmeB165Ed2020, flange_type, nps, class, PipeSchedule::Sch40Std, None,
+            )
+            .unwrap();
+            let mesh = generate_flange_tet10_mesh(&FlangeMeshConfig {
+                geometry: spec.clone(),
+                gasket: Some(GasketSpec416 {
+                    description: "balance check".into(),
+                    gasket_od_m,
+                    gasket_id_m,
+                    facing_column: GasketFacingColumn::ColumnIIFlatOrRf,
+                    custom_b0_m: None,
+                    gasket_factor_m: 3.0,
+                    seating_stress_y_pa: 68.95e6,
+                    self_energizing: false,
+                }),
+                sector_mode: FlangeSectorMode::SingleBoltHalfSector,
+                load_hint: FlangeLoadSymmetryHint::default(),
+                density: FlangeMeshDensity::Coarse,
+                pipe_stub_length_m: None,
+                wasm_memory_budget_bytes: None,
+            })
+            .unwrap();
+            let pressure = 4.0e6;
+            let report = solve_flange_2step_contact(&mesh, &FlangeContactStudyConfig {
+                geometry: spec,
+                flange_youngs_modulus_pa: 200.0e9,
+                flange_poissons_ratio: 0.30,
+                bolt_youngs_modulus_pa: 200.0e9,
+                total_bolt_preload_n: 2.0e5,
+                internal_pressure_pa: pressure,
+                external_axial_force_n: 0.0,
+                external_bending_my_nm: 0.0,
+                external_bending_mz_nm: 0.0,
+                external_torsion_tx_nm: 0.0,
+                gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
+                max_contact_iterations: Some(30),
+                pcg_tolerance: None,
+                max_pcg_iterations: None,
+            })
+            .unwrap();
+            let gasket = find_region(&mesh, "gasket_contact_band").unwrap();
+            let r_gasket_id = gasket
+                .node_indices
+                .iter()
+                .map(|&n| mesh.node_coords_f64[n as usize * 3].hypot(mesh.node_coords_f64[n as usize * 3 + 1]))
+                .fold(f64::INFINITY, f64::min);
+            let step = &report.step2_operating;
+            let end_force = step.full_360_bolt_load_n - step.gasket.total_gasket_reaction_n / report.sector_fraction;
+            let expected = pressure * PI * r_gasket_id * r_gasket_id;
+            assert!((end_force / expected - 1.0).abs() < 1e-3, "{nps} in: {end_force:.1} vs {expected:.1} N");
+        }
+    }
+
+    #[test]
+    fn stress_line_outside_the_mesh_is_an_error() {
+        let spec = resolve_catalog_flange(
+            FlangeStandard::AsmeB165Ed2020, FlangeType::WeldNeck, "4", 300, PipeSchedule::Sch40Std, None,
+        )
+        .unwrap();
+        let mesh = generate_flange_tet10_mesh(&FlangeMeshConfig {
+            geometry: spec,
+            gasket: None,
+            sector_mode: FlangeSectorMode::SingleBoltHalfSector,
+            load_hint: FlangeLoadSymmetryHint::default(),
+            density: FlangeMeshDensity::Coarse,
+            pipe_stub_length_m: None,
+            wasm_memory_budget_bytes: None,
+        })
+        .unwrap();
+        let n = mesh.node_coords_f64.len() / 3;
+        let mut scl = mesh.part5_scls[0].clone();
+        scl.start_xyz_m[0] += 1.0;
+        scl.end_xyz_m[0] += 1.0;
+        let result = linearize_scl_path_cylindrical(
+            &mesh, &vec![0.0; n * 3], &vec![[0.0; 6]; n], &isotropic_d_matrix(2.0e11, 0.3), &scl,
+        );
+        assert!(result.is_err());
     }
 }

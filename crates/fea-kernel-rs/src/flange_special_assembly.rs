@@ -9,14 +9,15 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::flange_ccx_export::{
-    build_asme_annex_3d_plastic_curve, Annex3dPlasticitySpec, AsmePart5CollapseMethod,
-    GMSH_TO_CCX_C3D10_PERM,
+    build_asme_annex_3d_plastic_curve, write_mesh_c3d10, write_mesh_nodes, write_nodal_loads,
+    write_pressure_faces, write_step_header, write_step_outputs, write_symmetry_constraints,
+    Annex3dPlasticitySpec, AsmePart5CollapseMethod, CcxSpringWriter,
 };
 use crate::flange_contact::{
-    compute_curved_tri6_area, extrapolate_hammer_gp_stresses_to_tet10,
-    GasketContactLaw, GasketContactSummary, ZzMeshErrorAudit,
+    add_region_normal_pressure, compute_curved_tri6_area, extrapolate_hammer_gp_stresses_to_tet10,
+    GasketContactLaw, GasketContactSummary, SymmetryFrame, ZzMeshErrorAudit,
 };
-use crate::flange_mesh::{FlangeNamedRegion, FlangeTet10Mesh, ResolvedSectorMode};
+use crate::flange_mesh::{FlangeNamedRegion, FlangeTet10Mesh, WETTED_FACE_REGION};
 
 const TET_GAUSS_A: f64 = 0.5854101966249685;
 const TET_GAUSS_B: f64 = 0.1381966011250105;
@@ -417,58 +418,43 @@ fn pair_interface_nodes(
     pairs
 }
 
+/// Applies pressure along the inward normal of every wetted region of a body.
 fn add_wetted_pressure_for_body(
     mesh: &FlangeTet10Mesh,
     node_offset: usize,
     pressure_pa: f64,
     rhs: &mut [f64],
 ) {
-    if pressure_pa.abs() < 1e-12 {
-        return;
+    for region in ["wetted_bore", WETTED_FACE_REGION] {
+        add_region_normal_pressure(mesh, region, node_offset, pressure_pa, rhs);
     }
-    let Some(reg) = mesh.named_regions.iter().find(|r| r.name == "wetted_bore") else {
+}
+
+/// Closed-end pressure thrust plus external axial force on a body's `pipe_cut_face`.
+fn add_end_thrust_for_body(
+    mesh: &FlangeTet10Mesh,
+    node_offset: usize,
+    axis_sign: f64,
+    config: &SpecialFlangeAssemblyConfig,
+    sector_fraction: f64,
+    rhs: &mut [f64],
+) {
+    let Some(reg) = mesh.named_regions.iter().find(|r| r.name == "pipe_cut_face") else {
         return;
     };
-    let coords = &mesh.node_coords_f64;
-    for fi in 0..(reg.tri6_indices.len() / 6) {
-        let b = fi * 6;
-        let mut n = [0usize; 6];
-        let mut pts = [[0.0; 3]; 6];
-        for k in 0..6 {
-            let id = reg.tri6_indices[b + k] as usize;
-            n[k] = id;
-            pts[k] = [coords[id * 3], coords[id * 3 + 1], coords[id * 3 + 2]];
-        }
-        let u = [pts[1][0] - pts[0][0], pts[1][1] - pts[0][1], pts[1][2] - pts[0][2]];
-        let v = [pts[2][0] - pts[0][0], pts[2][1] - pts[0][1], pts[2][2] - pts[0][2]];
-        let cr = [
-            u[1] * v[2] - u[2] * v[1],
-            u[2] * v[0] - u[0] * v[2],
-            u[0] * v[1] - u[1] * v[0],
-        ];
-        let mag = (cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]).sqrt();
-        if mag < 1e-22 {
-            continue;
-        }
-        // Pressure pushes strictly INWARD along `-outward_normal` (works for cylindrical bores AND blind covers!)
-        let area = compute_curved_tri6_area(&pts);
-        let f_tot = [
-            -pressure_pa * area * (cr[0] / mag),
-            -pressure_pa * area * (cr[1] / mag),
-            -pressure_pa * area * (cr[2] / mag),
-        ];
-        for &cid in &n[0..3] {
-            let g = (cid + node_offset) * 3;
-            rhs[g] += f_tot[0] / 12.0;
-            rhs[g + 1] += f_tot[1] / 12.0;
-            rhs[g + 2] += f_tot[2] / 12.0;
-        }
-        for &mid in &n[3..6] {
-            let g = (mid + node_offset) * 3;
-            rhs[g] += f_tot[0] / 4.0;
-            rhs[g + 1] += f_tot[1] / 4.0;
-            rhs[g + 2] += f_tot[2] / 4.0;
-        }
+    let (nodes, area) = tri6_areas(&mesh.node_coords_f64, reg);
+    if area <= 1e-12 {
+        return;
+    }
+    // The contained area ends at the inside radius of the attached pipe or shell. For a reverse
+    // flange that is the shell radius, not the (smaller) flange bore.
+    let r_inside = nodes
+        .iter()
+        .map(|&(n, _)| mesh.node_coords_f64[n * 3].hypot(mesh.node_coords_f64[n * 3 + 1]))
+        .fold(f64::INFINITY, f64::min);
+    let thrust = PI * r_inside * r_inside * config.internal_pressure_pa + config.external_axial_force_n;
+    for (n, ai) in nodes {
+        rhs[(n + node_offset) * 3 + 2] += axis_sign * thrust * sector_fraction * ai / area;
     }
 }
 
@@ -716,41 +702,13 @@ pub fn solve_special_flange_assembly(
     // Build exact orthogonal symmetry frames for Body A (and Body B if present)
     let mut node_rot_cs = vec![[1.0, 0.0]; total_nodes];
     let mut fixed_local_dof = vec![false; total_dofs];
-    let mut apply_sym_frame = |mesh: &FlangeTet10Mesh, offset: usize| -> Result<(), SpecialAssemblyError> {
-        if mesh.resolved_sector != ResolvedSectorMode::FullModel360 {
-            let sym_s = find_reg(mesh, "symmetry_plane_start", "flange")?;
-            let sym_e = find_reg(mesh, "symmetry_plane_end", "flange")?;
-            let mut s_set = HashMap::<usize, bool>::new();
-            for &n in &sym_s.node_indices {
-                s_set.insert(n as usize, true);
-            }
-            let c = mesh.sector_angle_rad.cos();
-            let s = mesh.sector_angle_rad.sin();
-            let mut e_set = HashMap::<usize, bool>::new();
-            for &n in &sym_e.node_indices {
-                let nu = n as usize;
-                e_set.insert(nu, true);
-                let g = nu + offset;
-                if s_set.contains_key(&nu) {
-                    fixed_local_dof[g * 3] = true;
-                    fixed_local_dof[g * 3 + 1] = true;
-                } else {
-                    node_rot_cs[g] = [c, s];
-                    fixed_local_dof[g * 3 + 1] = true;
-                }
-            }
-            for &n in &sym_s.node_indices {
-                let nu = n as usize;
-                if !e_set.contains_key(&nu) {
-                    fixed_local_dof[(nu + offset) * 3 + 1] = true;
-                }
-            }
-        }
-        Ok(())
-    };
-    apply_sym_frame(body_a, 0)?;
-    if let Some(b) = body_b_mating {
-        apply_sym_frame(b, n_nodes_a)?;
+    for (mesh, offset) in std::iter::once((body_a, 0)).chain(body_b_mating.map(|b| (b, n_nodes_a))) {
+        let gasket = tri6_areas(&mesh.node_coords_f64, find_reg(mesh, "gasket_contact_band", "flange")?).0;
+        let frame = SymmetryFrame::build(mesh, &gasket)
+            .map_err(|e| SpecialAssemblyError::InvalidInput(e.to_string()))?;
+        let n = frame.node_rot_cs.len();
+        node_rot_cs[offset..offset + n].copy_from_slice(&frame.node_rot_cs);
+        fixed_local_dof[offset * 3..(offset + n) * 3].copy_from_slice(&frame.fixed_local_dof);
     }
 
     // Extract contact & bolt regions
@@ -1057,41 +1015,10 @@ pub fn solve_special_flange_assembly(
         add_wetted_pressure_for_body(b, n_nodes_a, config.internal_pressure_pa, &mut rhs2_base);
     }
 
-    // Hydrostatic end thrust + external F_A on Body A `pipe_cut_face` (if present/non-blind)
-    if let Some(pipe_a) = body_a.named_regions.iter().find(|r| r.name == "pipe_cut_face") {
-        if !pipe_a.tri6_indices.is_empty() {
-            let (p_nodes, p_area) = tri6_areas(&body_a.node_coords_f64, pipe_a);
-            if p_area > 1e-12 {
-                // Estimate pressurized inner area from inner gasket/bore radius
-                let r_p = body_a.node_coords_f64
-                    .chunks_exact(3)
-                    .map(|c| c[0].hypot(c[1]))
-                    .fold(f64::INFINITY, f64::min);
-                let f_hyd = PI * r_p * r_p * config.internal_pressure_pa;
-                let f_tot_sec = (f_hyd + config.external_axial_force_n) * sec_frac;
-                for (nid, ai) in p_nodes {
-                    rhs2_base[nid * 3 + 2] += f_tot_sec * (ai / p_area);
-                }
-            }
-        }
-    }
+    // Hydrostatic end thrust + external F_A on each `pipe_cut_face` (none on a blind cover)
+    add_end_thrust_for_body(body_a, 0, 1.0, config, sec_frac, &mut rhs2_base);
     if let Some(b) = body_b_mating {
-        if let Some(pipe_b) = b.named_regions.iter().find(|r| r.name == "pipe_cut_face") {
-            if !pipe_b.tri6_indices.is_empty() {
-                let (p_nodes, p_area) = tri6_areas(&b.node_coords_f64, pipe_b);
-                if p_area > 1e-12 {
-                    let r_p = b.node_coords_f64
-                        .chunks_exact(3)
-                        .map(|c| c[0].hypot(c[1]))
-                        .fold(f64::INFINITY, f64::min);
-                    let f_hyd = PI * r_p * r_p * config.internal_pressure_pa;
-                    let f_tot_sec = (f_hyd + config.external_axial_force_n) * sec_frac;
-                    for (nid, ai) in p_nodes {
-                        rhs2_base[(nid + n_nodes_a) * 3 + 2] -= f_tot_sec * (ai / p_area);
-                    }
-                }
-            }
-        }
+        add_end_thrust_for_body(b, n_nodes_a, -1.0, config, sec_frac, &mut rhs2_base);
     }
 
     // Locked-bolt constitutive law with bolt free thermal growth `dL_bolt_th = L_b * eps_th_bolt`:
@@ -1265,6 +1192,12 @@ pub fn solve_special_flange_assembly(
     };
 
     let mut advisories = Vec::new();
+    if config.outer_mmc.enabled && mmc_pairs.is_empty() {
+        advisories.push(
+            "Outer metal-to-metal contact was requested, but Body A has no outer contact face; it was not modelled."
+                .into(),
+        );
+    }
     if step2_res.outer_mmc.active_mmc_node_count > 0 && config.outer_mmc.initial_gap_m > 1e-5 {
         advisories.push(format!(
             "Raised-face outer-ring heel contact (MMC) engaged across {:.1}% of outer face (F_mmc = {:.1} kN); bolt prying leverage active.",
@@ -1364,9 +1297,9 @@ fn summarize_mmc_pairs(
     }
 }
 
-/// Emits a native WSL2 CalculiX `.inp` deck for a Special / Two-Body Flange Assembly with
-/// `*EXPANSION` + `*TEMPERATURE` differential heating, outer-ring MMC `*CONTACT PAIR`,
-/// tabular gasket `*CONTACT PAIR`, `*PRE-TENSION SECTION`, and ASME VIII-2 Annex 3-D `*PLASTIC`.
+/// Emits a CalculiX deck of the same model [`solve_special_flange_assembly`] solves, plus material
+/// plasticity. Pressure and external force are multiplied by the collapse load factor of `method`.
+/// Elastic constants come from `config`, strength from `mat_a` (for both bodies).
 pub fn export_special_assembly_calculix_deck(
     job_name: &str,
     body_a: &FlangeTet10Mesh,
@@ -1375,128 +1308,158 @@ pub fn export_special_assembly_calculix_deck(
     method: AsmePart5CollapseMethod,
     config: &SpecialFlangeAssemblyConfig,
 ) -> Result<String, SpecialAssemblyError> {
-    let plastic_pts = build_asme_annex_3d_plastic_curve(mat_a, method)
-        .map_err(|e| SpecialAssemblyError::InvalidInput(e.to_string()))?;
-
+    let invalid = |e: String| SpecialAssemblyError::InvalidInput(e);
+    if config.total_bolt_preload_n <= 0.0
+        || config.bolt_youngs_modulus_pa <= 0.0
+        || config.effective_bolt_length_m <= 0.0
+    {
+        return Err(invalid("Positive bolt preload, modulus and length are required.".into()));
+    }
+    let lambda = method.default_load_factor();
+    let bodies: Vec<(&FlangeTet10Mesh, usize, usize, &str, f64)> = {
+        let n_a = body_a.node_coords_f64.len() / 3;
+        let t_a = body_a.tet10_conn.len() / 10;
+        std::iter::once((body_a, 0, 0, "A", 1.0))
+            .chain(body_b_mating.map(|b| (b, n_a, t_a, "B", -1.0)))
+            .collect()
+    };
     let n_a = body_a.node_coords_f64.len() / 3;
-    let t_a = body_a.tet10_conn.len() / 10;
-    let n_b = body_b_mating.map_or(0, |b| b.node_coords_f64.len() / 3);
-    let t_b = body_b_mating.map_or(0, |b| b.tet10_conn.len() / 10);
+    let total_nodes: usize = bodies.iter().map(|b| b.0.node_coords_f64.len() / 3).sum();
+    let total_tets: usize = bodies.iter().map(|b| b.0.tet10_conn.len() / 10).sum();
     let sec_frac = body_a.beam_to_solid_coupling.sector_fraction;
 
-    let mut out = String::with_capacity((n_a + n_b) * 48 + (t_a + t_b) * 64 + 4096);
-    let _ = writeln!(out, "** CalculiX Nonlinear Special/Two-Body Flange Deck — Module 4");
-    let _ = writeln!(out, "** Job: {job_name} | Two-Body: {} | MMC: {}", body_b_mating.is_some(), config.outer_mmc.enabled);
-    let _ = writeln!(out, "*NODE, NSET=N_BODY_A");
-    for i in 0..n_a {
-        let _ = writeln!(
-            out,
-            "{}, {:.10E}, {:.10E}, {:.10E}",
-            i + 1,
-            body_a.node_coords_f64[i * 3],
-            body_a.node_coords_f64[i * 3 + 1],
-            body_a.node_coords_f64[i * 3 + 2]
-        );
-    }
-    if let Some(b) = body_b_mating {
-        let _ = writeln!(out, "*NODE, NSET=N_BODY_B");
-        for i in 0..n_b {
-            let _ = writeln!(
-                out,
-                "{}, {:.10E}, {:.10E}, {:.10E}",
-                n_a + i + 1,
-                b.node_coords_f64[i * 3],
-                b.node_coords_f64[i * 3 + 1],
-                b.node_coords_f64[i * 3 + 2]
-            );
-        }
-    }
-
-    let _ = writeln!(out, "*ELEMENT, TYPE=C3D10, ELSET=E_BODY_A");
-    for te in 0..t_a {
-        let base = te * 10;
-        let ccx: [u32; 10] = std::array::from_fn(|k| body_a.tet10_conn[base + GMSH_TO_CCX_C3D10_PERM[k]] + 1);
-        let _ = writeln!(
-            out,
-            "{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}",
-            te + 1, ccx[0], ccx[1], ccx[2], ccx[3], ccx[4], ccx[5], ccx[6], ccx[7], ccx[8], ccx[9]
-        );
-    }
-    if let Some(b) = body_b_mating {
-        let _ = writeln!(out, "*ELEMENT, TYPE=C3D10, ELSET=E_BODY_B");
-        for te in 0..t_b {
-            let base = te * 10;
-            let ccx: [u32; 10] = std::array::from_fn(|k| {
-                b.tet10_conn[base + GMSH_TO_CCX_C3D10_PERM[k]] + (n_a as u32) + 1
-            });
-            let _ = writeln!(
-                out,
-                "{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}",
-                t_a + te + 1, ccx[0], ccx[1], ccx[2], ccx[3], ccx[4], ccx[5], ccx[6], ccx[7], ccx[8], ccx[9]
-            );
-        }
-    }
-
-    // Material with *EXPANSION + Annex 3-D *PLASTIC
-    let _ = writeln!(out, "*MATERIAL, NAME=FLANGE_A_MAT");
-    let _ = writeln!(out, "*ELASTIC");
-    let _ = writeln!(out, "{:.6E}, {:.4}", mat_a.youngs_modulus_pa, mat_a.poissons_ratio);
-    if let Some(th) = &config.thermal {
-        let _ = writeln!(out, "*EXPANSION, ZERO={:.2}", th.ambient_temp_c);
-        let _ = writeln!(out, "{:.6E}", th.body_a_alpha_per_c);
-    }
-    let _ = writeln!(out, "*PLASTIC");
-    for &[sig, ep] in &plastic_pts {
-        let _ = writeln!(out, "{:.6E}, {:.8E}", sig, ep);
-    }
-
-    let _ = writeln!(out, "*SOLID SECTION, ELSET=E_BODY_A, MATERIAL=FLANGE_A_MAT");
+    let mut out = String::with_capacity(total_nodes * 48 + total_tets * 64 + 65536);
+    let _ = writeln!(out, "** CalculiX special flange assembly: {job_name}");
+    let _ = writeln!(out, "** Two-body: {} | Outer metal contact: {}", body_b_mating.is_some(), config.outer_mmc.enabled);
+    let _ = writeln!(out, "** Method: {method:?}, load factor on pressure and external force = {lambda:.3}");
+    let _ = writeln!(out, "** Material: {} | Citation: {}", mat_a.material_name, mat_a.source_citation);
     if body_b_mating.is_some() {
-        let _ = writeln!(out, "*SOLID SECTION, ELSET=E_BODY_B, MATERIAL=FLANGE_A_MAT");
+        let _ = writeln!(out, "** Body B uses the strength of body A; edit FLANGE_B_MAT if the grades differ.");
+    }
+    let _ = writeln!(out, "** Units: SI (m, N, Pa). Gasket unloading hysteresis is not represented.");
+    for &(mesh, n_off, _, tag, _) in &bodies {
+        write_mesh_nodes(&mut out, &format!("N_BODY_{tag}"), mesh, n_off);
+    }
+    for &(mesh, n_off, t_off, tag, _) in &bodies {
+        write_mesh_c3d10(&mut out, &format!("E_BODY_{tag}"), mesh, n_off, t_off);
     }
 
-    // Contact interactions: Gasket (tabular) + Outer-Ring MMC (hard exponential/linear)
-    let _ = writeln!(out, "*SURFACE INTERACTION, NAME=GASKET_INT");
-    let _ = writeln!(out, "*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=TABULAR");
-    let k_load = config.gasket_law.loading_modulus_pa / config.gasket_law.thickness_m;
-    let _ = writeln!(out, "0.0, 0.0");
-    let _ = writeln!(out, "{:.6E}, {:.8E}", k_load * 0.001, 0.001);
-    if config.outer_mmc.enabled {
-        let _ = writeln!(out, "*SURFACE INTERACTION, NAME=OUTER_MMC_INT");
-        let _ = writeln!(out, "*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=LINEAR");
-        let _ = writeln!(out, "{:.6E}", config.outer_mmc.contact_stiffness_pa_per_m);
-    }
+    // Contact and bolt node pairs, paired exactly as in the kernel
+    let region_nodes = |mesh: &FlangeTet10Mesh, name: &str| -> Result<Vec<(usize, f64)>, SpecialAssemblyError> {
+        Ok(tri6_areas(&mesh.node_coords_f64, find_reg(mesh, name, "flange")?).0)
+    };
+    let pairs_for = |name: &str| -> Result<Vec<(usize, Option<usize>, f64)>, SpecialAssemblyError> {
+        let a = region_nodes(body_a, name)?;
+        let b = body_b_mating.map(|m| region_nodes(m, name)).transpose()?;
+        Ok(pair_interface_nodes(body_a, &a, body_b_mating, b.as_deref(), n_a))
+    };
+    let gasket_pairs = pairs_for("gasket_contact_band")?;
+    let bolt_pairs = pairs_for("bolt_bearing_spots")?;
+    let has_mmc = config.outer_mmc.enabled
+        && body_a.named_regions.iter().any(|r| r.name == "outer_mmc_contact_face");
+    let mmc_pairs = if has_mmc { pairs_for("outer_mmc_contact_face")? } else { Vec::new() };
 
+    let mut springs = CcxSpringWriter::new(total_nodes, total_tets);
+    let k_gasket = config.gasket_law.loading_modulus_pa / config.gasket_law.thickness_m;
+    for &(a, b, area) in &gasket_pairs {
+        springs.add_compression_only("E_GASKET", a, b, k_gasket * area, 0.0);
+    }
+    for &(a, b, area) in &mmc_pairs {
+        springs.add_compression_only(
+            "E_OUTER_MMC", a, b,
+            config.outer_mmc.contact_stiffness_pa_per_m * area,
+            config.outer_mmc.initial_gap_m.max(0.0),
+        );
+    }
+    let bolt_area: f64 = bolt_pairs.iter().map(|p| p.2).sum();
+    let k_bolt = config.bolt_youngs_modulus_pa * config.bolt_count as f64 * config.single_bolt_root_area_m2
+        * sec_frac / config.effective_bolt_length_m;
+    let f_pre = config.total_bolt_preload_n * sec_frac;
+    for &(a, b, area) in &bolt_pairs {
+        let frac = area / bolt_area;
+        springs.add_bolt(a, b, k_bolt * frac, f_pre * frac, None);
+    }
+    if body_b_mating.is_some() {
+        let gasket_area: f64 = gasket_pairs.iter().map(|p| p.2).sum();
+        for &(_, b, area) in &gasket_pairs {
+            if let Some(b) = b {
+                springs.add_grounded_linear("E_AXIAL_STABILIZER", b, 1e-6 * k_bolt * area / gasket_area);
+            }
+        }
+    }
+    springs.write_model(&mut out);
+    for &(mesh, n_off, ..) in &bodies {
+        let gasket = region_nodes(mesh, "gasket_contact_band")?;
+        write_symmetry_constraints(&mut out, mesh, n_off, &gasket).map_err(|e| invalid(e.to_string()))?;
+    }
+    springs.write_model_boundary(&mut out);
+
+    for &(_, _, _, tag, _) in &bodies {
+        let is_b = tag == "B";
+        let mut mat = mat_a.clone();
+        mat.youngs_modulus_pa = config.body_a_youngs_modulus_pa;
+        mat.poissons_ratio = config.body_a_poissons_ratio;
+        if is_b {
+            mat.youngs_modulus_pa = config.body_b_youngs_modulus_pa.unwrap_or(mat.youngs_modulus_pa);
+            mat.poissons_ratio = config.body_b_poissons_ratio.unwrap_or(mat.poissons_ratio);
+        }
+        let curve = build_asme_annex_3d_plastic_curve(&mat, method).map_err(|e| invalid(e.to_string()))?;
+        let _ = writeln!(out, "*MATERIAL, NAME=FLANGE_{tag}_MAT\n*ELASTIC");
+        let _ = writeln!(out, "{:.6E}, {:.4}", mat.youngs_modulus_pa, mat.poissons_ratio);
+        if let Some(th) = &config.thermal {
+            let alpha = if is_b { th.body_b_alpha_per_c.unwrap_or(th.body_a_alpha_per_c) } else { th.body_a_alpha_per_c };
+            let _ = writeln!(out, "*EXPANSION, ZERO={:.2}\n{alpha:.6E}", th.ambient_temp_c);
+        }
+        let _ = writeln!(out, "*PLASTIC");
+        for [sig, ep] in curve {
+            let _ = writeln!(out, "{sig:.6E}, {ep:.8E}");
+        }
+        let _ = writeln!(out, "*SOLID SECTION, ELSET=E_BODY_{tag}, MATERIAL=FLANGE_{tag}_MAT");
+    }
     if let Some(th) = &config.thermal {
         let _ = writeln!(out, "*INITIAL CONDITIONS, TYPE=TEMPERATURE");
-        let _ = writeln!(out, "N_BODY_A, {:.2}", th.ambient_temp_c);
-        if body_b_mating.is_some() {
-            let _ = writeln!(out, "N_BODY_B, {:.2}", th.ambient_temp_c);
+        for &(_, _, _, tag, _) in &bodies {
+            let _ = writeln!(out, "N_BODY_{tag}, {:.2}", th.ambient_temp_c);
         }
+        let _ = writeln!(out, "N_GROUND, {0:.2}\nN_BOLT_AUX, {0:.2}", th.ambient_temp_c);
     }
 
-    let _ = writeln!(out, "*STEP, NLGEOM, INC=100");
-    let _ = writeln!(out, "*STATIC");
-    let _ = writeln!(out, "0.25, 1.0, 1.0E-5, 0.5");
-    let _ = writeln!(out, "** Step 1 Bolt Preload = {:.4E} N (sector)", config.total_bolt_preload_n * sec_frac);
-    let _ = writeln!(out, "*END STEP");
+    write_step_header(&mut out, method, true);
+    if let Some(th) = &config.thermal {
+        // CalculiX requires a temperature in every step of a thermo-elastic model.
+        let _ = writeln!(out, "*TEMPERATURE");
+        for &(_, _, _, tag, _) in &bodies {
+            let _ = writeln!(out, "N_BODY_{tag}, {:.2}", th.ambient_temp_c);
+        }
+        let _ = writeln!(out, "N_GROUND, {0:.2}\nN_BOLT_AUX, {0:.2}", th.ambient_temp_c);
+    }
+    springs.write_preload_step(&mut out);
+    write_step_outputs(&mut out, "N_BODY_A");
 
-    let _ = writeln!(out, "*STEP, NLGEOM, INC=250");
-    let _ = writeln!(out, "*STATIC");
-    let _ = writeln!(out, "0.05, 1.0, 1.0E-6, 0.1");
+    write_step_header(&mut out, method, false);
+    let bolt_growth = config.thermal.as_ref().map_or(0.0, |th| {
+        config.effective_bolt_length_m * th.bolt_alpha_per_c * (th.bolt_operating_temp_c - th.ambient_temp_c)
+    });
+    springs.write_locked_bolts(&mut out, bolt_growth);
     if let Some(th) = &config.thermal {
         let _ = writeln!(out, "*TEMPERATURE");
-        let _ = writeln!(out, "N_BODY_A, {:.2}", th.body_a_operating_temp_c);
-        if body_b_mating.is_some() {
-            let _ = writeln!(
-                out,
-                "N_BODY_B, {:.2}",
-                th.body_b_operating_temp_c.unwrap_or(th.body_a_operating_temp_c)
-            );
+        for &(_, _, _, tag, _) in &bodies {
+            let t = if tag == "B" { th.body_b_operating_temp_c.unwrap_or(th.body_a_operating_temp_c) } else { th.body_a_operating_temp_c };
+            let _ = writeln!(out, "N_BODY_{tag}, {t:.2}");
         }
     }
-    let _ = writeln!(out, "*END STEP");
-
+    let mut thrust = vec![0.0; total_nodes * 3];
+    for &(mesh, n_off, _, _, axis) in &bodies {
+        add_end_thrust_for_body(mesh, n_off, axis, config, sec_frac, &mut thrust);
+    }
+    write_nodal_loads(&mut out, &thrust, lambda);
+    if config.internal_pressure_pa != 0.0 {
+        let _ = writeln!(out, "*DLOAD");
+        for &(mesh, _, t_off, ..) in &bodies {
+            write_pressure_faces(&mut out, mesh, t_off, config.internal_pressure_pa * lambda);
+        }
+    }
+    write_step_outputs(&mut out, "N_BODY_A");
     Ok(out)
 }
 
@@ -1509,7 +1472,7 @@ mod tests {
         FlangeSectorMode,
     };
     use crate::flange_special_profile::{
-        build_blind_flange_spec, build_flat_face_mmc_spec, generate_special_flange_tet10_mesh,
+        build_blind_flange_spec, build_flat_face_mmc_spec, build_reverse_flange_spec, generate_special_flange_tet10_mesh,
         mirror_flange_mesh_to_mating_side,
     };
 
@@ -1586,6 +1549,26 @@ mod tests {
             "Flat-face MMC outer face should engage in Step 1"
         );
         assert!(rep_cold.step1_bolt_seating.outer_mmc.total_mmc_reaction_n > 0.0);
+
+        let deck = export_special_assembly_calculix_deck(
+            "ff_mmc",
+            &mesh,
+            None,
+            &Annex3dPlasticitySpec {
+                material_name: "SA-105".into(),
+                youngs_modulus_pa: 190.0e9,
+                poissons_ratio: 0.30,
+                basic_allowable_sm_pa: 138.0e6,
+                yield_strength_sy_pa: 214.0e6,
+                ultimate_tensile_su_pa: 485.0e6,
+                source_citation: "ASME II-D (2023)".into(),
+            },
+            AsmePart5CollapseMethod::LimitLoadPara523,
+            &cfg_hot,
+        )
+        .unwrap();
+        assert!(deck.contains("ELSET=E_OUTER_MMC_"));
+        assert_eq!(deck.matches("*TEMPERATURE\n").count(), 2, "both steps need temperatures");
 
         // Differential thermal expansion (316L expanding faster than B7 bolt) MUST increase Step 2 bolt load!
         assert!(
@@ -1696,6 +1679,52 @@ mod tests {
         .unwrap();
         assert!(inp.contains("*ELEMENT, TYPE=C3D10, ELSET=E_BODY_A"));
         assert!(inp.contains("*ELEMENT, TYPE=C3D10, ELSET=E_BODY_B"));
-        assert!(inp.contains("*SURFACE INTERACTION, NAME=OUTER_MMC_INT"));
+        // The deck must carry the whole load path, not just the mesh.
+        for card in [
+            "ELSET=E_GASKET_", "ELSET=E_BOLT_", "*EQUATION", "*CLOAD", "*DLOAD",
+            "*BOUNDARY, FIXED", "MATERIAL=FLANGE_B_MAT",
+        ] {
+            assert!(inp.contains(card), "special-assembly deck lacks {card}");
+        }
+        assert!(report.advisories.iter().any(|a| a.contains("no outer contact face")));
+    }
+
+    #[test]
+    fn reverse_flange_balances_pressure_on_shell_and_ring_back() {
+        let spec = build_reverse_flange_spec(
+            "Reverse", 0.300, 0.420, 0.560, 0.010, 0.022, 0.055, 0.050, 16, 0.02222, 270.0e-6,
+        )
+        .unwrap();
+        let mesh = generate_special_flange_tet10_mesh(
+            &spec,
+            FlangeSectorMode::SingleBoltHalfSector,
+            &FlangeLoadSymmetryHint::default(),
+            FlangeMeshDensity::Coarse,
+        )
+        .unwrap();
+        let pressure = 1.0e6;
+        let report = solve_special_flange_assembly(&mesh, None, &SpecialFlangeAssemblyConfig {
+            body_a_youngs_modulus_pa: 190.0e9,
+            body_a_poissons_ratio: 0.30,
+            body_b_youngs_modulus_pa: None,
+            body_b_poissons_ratio: None,
+            bolt_youngs_modulus_pa: 195.0e9,
+            bolt_count: 16,
+            single_bolt_root_area_m2: 270.0e-6,
+            effective_bolt_length_m: 0.055,
+            total_bolt_preload_n: 600_000.0,
+            internal_pressure_pa: pressure,
+            external_axial_force_n: 0.0,
+            gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
+            outer_mmc: OuterRingMmcSpec { enabled: false, ..Default::default() },
+            thermal: None,
+            max_contact_iterations: Some(25),
+        })
+        .unwrap();
+        let step = &report.step2_operating;
+        let sector = mesh.beam_to_solid_coupling.sector_fraction;
+        let end_force = step.full_360_bolt_load_n - step.gasket.total_gasket_reaction_n / sector;
+        let expected = pressure * PI * spec.gasket_band_radius_m[0].powi(2);
+        assert!((end_force / expected - 1.0).abs() < 1e-3, "{end_force:.1} vs {expected:.1} N");
     }
 }

@@ -10,7 +10,7 @@ use crate::flange_mesh::{
     FlangeMeshDensity, FlangeMeshMemoryEstimate, FlangeMeshQualityAudit, FlangeNamedRegion,
     FlangeSectorMode, FlangeTet10Mesh, MemoryBudgetRecommendation, Part5SclPath,
     ResolvedSectorMode, SclClassification, DEFAULT_WASM_MEMORY_BUDGET_BYTES,
-    MIN_THROUGH_WALL_LAYERS,
+    MIN_THROUGH_WALL_LAYERS, WETTED_FACE_REGION,
 };
 
 /// Kuhn 6-tetrahedra decomposition of a unit hexahedron [0..8] ensuring identical face diagonals.
@@ -858,6 +858,7 @@ pub fn generate_special_flange_tet10_mesh(
     let end_ny = sector_angle_rad.cos();
 
     let mut wetted_bore = Vec::new();
+    let mut wetted_face = Vec::new();
     let mut gasket_band = Vec::new();
     let mut outer_mmc = Vec::new();
     let mut bolt_spots = Vec::new();
@@ -875,16 +876,32 @@ pub fn generate_special_flange_tet10_mesh(
                 wetted_bore.push(f);
             }
         } else if spec.kind == SpecialFlangeKind::ReverseFlange {
-            let r_sh = spec.hub_shell_inner_radius_m.unwrap_or(r_a - 0.01);
             let on_bore = f.r.iter().all(|&r| (r - r_i).abs() < tol) && f.normal[2].abs() < 0.25;
-            let on_shell_in = f.r.iter().all(|&r| (r - r_sh).abs() < tol * 2.0)
-                && f.cz >= z_ring_back
-                && f.normal[2].abs() < 0.35;
+            // Includes the tapered hub, whose inner surface widens towards the shell.
+            let radial_normal = f.normal[0] * f.cth.cos() + f.normal[1] * f.cth.sin();
+            let on_shell_in = f.cz > z_ring_back && radial_normal < -0.5;
             if on_bore || on_shell_in {
                 wetted_bore.push(f);
             }
         } else if f.r.iter().all(|&r| (r - r_i).abs() < tol) && f.normal[2].abs() < 0.25 {
             wetted_bore.push(f);
+        }
+
+        // 1b. Pressurized plane faces: the front face from the bore to the gasket ID and, for a
+        //     reverse flange, the ring back inside the shell.
+        if !is_solid_blind
+            && f.xyz.iter().all(|p| p[2].abs() < tol)
+            && f.normal[2] < -0.9
+            && f.cr < r_gi - tol
+        {
+            wetted_face.push(f);
+        }
+        if spec.kind == SpecialFlangeKind::ReverseFlange
+            && f.xyz.iter().all(|p| (p[2] - z_ring_back).abs() < tol)
+            && f.normal[2] > 0.9
+            && f.cr < spec.hub_shell_inner_radius_m.unwrap_or(r_a - 0.01)
+        {
+            wetted_face.push(f);
         }
 
         // 2. Gasket contact band (`z == 0`, `r in [r_gi, r_go]`)
@@ -971,6 +988,9 @@ pub fn generate_special_flange_tet10_mesh(
         make_reg("bolt_bearing_spots", &bolt_spots, Some([0.0, 0.0, 1.0])),
         make_reg("pipe_cut_face", &pipe_cut, Some([0.0, 0.0, 1.0])),
     ];
+    if !wetted_face.is_empty() {
+        named_regions.push(make_reg(WETTED_FACE_REGION, &wetted_face, None));
+    }
     if !outer_mmc.is_empty() {
         named_regions.push(make_reg(
             "outer_mmc_contact_face",

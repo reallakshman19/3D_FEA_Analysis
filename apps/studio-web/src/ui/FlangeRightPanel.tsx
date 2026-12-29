@@ -52,6 +52,8 @@ export function FlangeRightPanel({ loadFlangeActions }: FlangeRightPanelProps) {
         ? s.specialReport.step1BoltSeating
         : s.specialReport.step2Operating
       : null;
+  // The solver reports contact reactions for the meshed sector; bolt loads are for the full flange.
+  const mmcSectorFraction = s.specialMeshA?.beamToSolidCoupling.sectorFraction ?? 1;
 
   return (
     <div className="flex h-full flex-col space-y-3 overflow-y-auto p-3 text-xs text-slate-200">
@@ -217,7 +219,7 @@ export function FlangeRightPanel({ loadFlangeActions }: FlangeRightPanelProps) {
             <div>Body B VM: {formatMpa(activeSpecialStep.bodyBMaxVonMisesPa)}</div>
             <div>Body A Rot: {activeSpecialStep.bodyARotationDeg.toFixed(4)} deg</div>
             <div>MMC Active: {(activeSpecialStep.outerMmc.contactAreaFraction * 100).toFixed(1)}%</div>
-            <div>MMC Load: {(activeSpecialStep.outerMmc.totalMmcReactionN / 1e3).toFixed(1)} kN</div>
+            <div>MMC Load: {(activeSpecialStep.outerMmc.totalMmcReactionN / mmcSectorFraction / 1e3).toFixed(1)} kN</div>
             <div>Thermal dBolt: {(s.specialReport.boltLoadDeltaN / 1e3).toFixed(1)} kN</div>
           </div>
         </section>
@@ -233,9 +235,11 @@ export function FlangeRightPanel({ loadFlangeActions }: FlangeRightPanelProps) {
               <thead className="border-b border-slate-800 text-slate-400">
                 <tr>
                   <th className="py-1 pr-1">Metric</th>
-                  <th className="py-1 pr-1">App</th>
-                  <th className="py-1 pr-1">CCX</th>
-                  <th className="py-1 pr-1">WASM 3D</th>
+                  <th className="py-1 pr-1">3D</th>
+                  <th className="py-1 pr-1" title="Reference without hub fillet and bolt holes, like the 3D mesh">Matched</th>
+                  <th className="py-1 pr-1" title="3D against Matched">Diff</th>
+                  <th className="py-1 pr-1" title="Published CalculiX value">CCX</th>
+                  <th className="py-1 pr-1" title="Published LAFEA value">App</th>
                   <th className="py-1">4.16</th>
                 </tr>
               </thead>
@@ -246,9 +250,11 @@ export function FlangeRightPanel({ loadFlangeActions }: FlangeRightPanelProps) {
                       <span className="text-slate-400">{row.loadStep === "BOLT_UP" ? "B" : "Op"}: </span>
                       {row.metricLabel.split(" (")[0]}
                     </td>
-                    <td className="py-0.5 pr-1">{row.lafeaAppValue.toFixed(3)}</td>
-                    <td className="py-0.5 pr-1">{row.lafeaCalculixValue.toFixed(3)}</td>
                     <td className="py-0.5 pr-1 text-emerald-300">{row.rustWasm3dValue.toFixed(3)}</td>
+                    <td className="py-0.5 pr-1">{row.matchedReferenceValue.toFixed(3)}</td>
+                    <td className="py-0.5 pr-1">{row.pctDiffVsMatched.toFixed(1)}%</td>
+                    <td className="py-0.5 pr-1">{row.lafeaCalculixValue.toFixed(3)}</td>
+                    <td className="py-0.5 pr-1">{row.lafeaAppValue.toFixed(3)}</td>
                     <td className="py-0.5 text-sky-300">
                       {row.asmeViii2416Value !== null ? row.asmeViii2416Value.toFixed(2) : "—"}
                     </td>
@@ -257,6 +263,9 @@ export function FlangeRightPanel({ loadFlangeActions }: FlangeRightPanelProps) {
               </tbody>
             </table>
           </div>
+          {s.lafeaBenchmark.modelingNotes.map((note) => (
+            <p key={note} className="text-[10px] text-slate-400">{note}</p>
+          ))}
         </section>
       )}
 

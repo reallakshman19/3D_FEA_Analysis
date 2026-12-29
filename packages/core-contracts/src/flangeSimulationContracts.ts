@@ -336,8 +336,11 @@ export interface LafeaFlangeComparisonRow {
   lafeaAppValue: number;
   lafeaCalculixValue: number;
   rustWasm3dValue: number;
+  /** Reference model re-run without the hub fillet and bolt holes, which the 3D mesh also omits. */
+  matchedReferenceValue: number;
   asmeViii2416Value: number | null;
   pctDiffVsCalculix: number;
+  pctDiffVsMatched: number;
 }
 
 export interface LafeaFlangeBenchmarkResult {
@@ -348,7 +351,10 @@ export interface LafeaFlangeBenchmarkResult {
   spec: FlangeGeometrySpec;
   viii2Report: FlangeViii2416Report;
   mesh: FlangeTet10Mesh;
+  /** Solve with the physical spiral-wound gasket and elastic bolts. */
   contactReport: FlangeContactStudyReport;
+  /** Solve with the reference's loading (uniform gasket pressure, constant bolt load). Feeds `rows`. */
+  referenceLoadReport: FlangeContactStudyReport;
   rows: LafeaFlangeComparisonRow[];
   modelingNotes: string[];
 }

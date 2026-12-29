@@ -9,7 +9,6 @@ import type {
 import {
   FlangeAnalysisClient,
   FlangeKernelDirectApi,
-  LAFEA_FLANGE_REFERENCE,
   flangeMeshToViewportArtifacts,
   specialAssemblyToViewportArtifacts,
 } from "@g3d/flange-analysis";
@@ -317,26 +316,25 @@ describe("@g3d/flange-analysis Rust/WASM Integration & LAFEA Benchmark", () => {
     expect(bench.contactReport.step1BoltSeating.equilibriumResidual).toBeLessThan(1e-9);
     expect(bench.contactReport.step2Operating.equilibriumResidual).toBeLessThan(1e-9);
 
-    const boltRot = bench.rows.find(
-      (r) => r.loadStep === "BOLT_UP" && r.unit === "deg",
-    )!;
-    const opRot = bench.rows.find(
-      (r) => r.loadStep === "OPERATING" && r.unit === "deg",
-    )!;
-    expect(boltRot.lafeaCalculixValue).toBe(LAFEA_FLANGE_REFERENCE.boltUp.ringRotationDeg.calculix);
-    expect(opRot.lafeaCalculixValue).toBe(LAFEA_FLANGE_REFERENCE.operating.ringRotationDeg.calculix);
-    expect(boltRot.rustWasm3dValue).toBeGreaterThan(0.005);
-    expect(opRot.rustWasm3dValue).toBeGreaterThanOrEqual(boltRot.rustWasm3dValue);
+    // Reference-equivalent loading: uniform gasket pressure and constant bolt load.
+    const refGasket = bench.referenceLoadReport.step1BoltSeating.gasket;
+    expect(refGasket.maxContactPressurePa / refGasket.minContactPressurePa).toBeLessThan(1.01);
+    expect(bench.referenceLoadReport.step2Operating.boltPryingRatio).toBeCloseTo(1, 4);
 
-    const opSh = bench.rows.find(
-      (r) => r.loadStep === "OPERATING" && r.metricLabel.startsWith("SH "),
-    )!;
-    expect(opSh.rustWasm3dValue).toBeGreaterThan(0);
+    expect(bench.rows).toHaveLength(8);
+    for (const row of bench.rows) {
+      const label = `${row.loadStep} ${row.metricLabel}`;
+      // Same geometry idealisation as the 3D mesh: solver agreement.
+      expect(Math.abs(row.pctDiffVsMatched), `${label} vs matched`).toBeLessThan(5);
+      // Published case, which also has the hub fillet and bolt holes the 3D mesh omits.
+      const publishedLimit = row.metricLabel.startsWith("SR ") ? 20 : 8;
+      expect(Math.abs(row.pctDiffVsCalculix), `${label} vs published`).toBeLessThan(publishedLimit);
+    }
 
     console.info("[LAFEA-Empirical-WRC vs Rust/WASM Flange Benchmark]");
     for (const row of bench.rows) {
       console.info(
-        `  ${row.loadStep} | ${row.metricLabel}: LAFEA App=${row.lafeaAppValue.toFixed(4)}, CCX=${row.lafeaCalculixValue.toFixed(4)}, Rust/WASM 3D=${row.rustWasm3dValue.toFixed(4)} ${row.unit} (4.16=${row.asmeViii2416Value?.toFixed(2) ?? "N/A"})`,
+        `  ${row.loadStep} | ${row.metricLabel}: LAFEA App=${row.lafeaAppValue.toFixed(4)}, CCX=${row.lafeaCalculixValue.toFixed(4)}, matched=${row.matchedReferenceValue.toFixed(4)}, Rust/WASM 3D=${row.rustWasm3dValue.toFixed(4)} ${row.unit} (4.16=${row.asmeViii2416Value?.toFixed(2) ?? "N/A"})`,
       );
     }
   });

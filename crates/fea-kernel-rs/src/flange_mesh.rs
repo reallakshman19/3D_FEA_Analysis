@@ -46,6 +46,11 @@ const TET_LOCAL_FACES: [[usize; 3]; 4] = [
     [2, 0, 3],
 ];
 
+/// Region of faces the contained pressure acts on in addition to `wetted_bore`: the front face from
+/// the bore to the gasket ID, the socket-weld crevice, and the ring back inside the shell of a
+/// reverse flange.
+pub const WETTED_FACE_REGION: &str = "wetted_face";
+
 /// Gmsh Tet10 local mid-edge slot lookup between corner pair `(a, b)`:
 /// 4=(0,1), 5=(1,2), 6=(2,0), 7=(0,3), 8=(2,3), 9=(1,3).
 #[inline]
@@ -593,6 +598,18 @@ fn build_sorted_stations(anchors: &[(f64, bool)], min_sep: f64) -> Vec<f64> {
     out.into_iter().map(|(v, _)| v).collect()
 }
 
+/// Radial gap below which a gasket edge shares an existing mesh line instead of getting its own.
+/// A thinner annulus would only add sliver elements.
+const GASKET_EDGE_SNAP_M: f64 = 0.002;
+
+/// Makes a gasket edge a mesh line, because snapping it changes the contact area and lever arm.
+fn push_gasket_anchor(anchors: &mut Vec<(f64, bool)>, r: f64) {
+    let shares_line = anchors.iter().any(|&(v, keep)| keep && (v - r).abs() < GASKET_EDGE_SNAP_M);
+    if !shares_line {
+        anchors.push((r, true));
+    }
+}
+
 fn find_station_idx(stations: &[f64], target: f64) -> usize {
     stations
         .iter()
@@ -646,10 +663,10 @@ fn build_weld_neck_mesh(
         let rg_in = 0.5 * g.gasket_id_m;
         let rg_out = 0.5 * g.gasket_od_m;
         if rg_in > r_i + 1e-3 && rg_in < r_a - 1e-3 {
-            r_anchors.push((rg_in, false));
+            push_gasket_anchor(&mut r_anchors, rg_in);
         }
         if rg_out > r_i + 1e-3 && rg_out < r_a - 1e-3 {
-            r_anchors.push((rg_out, false));
+            push_gasket_anchor(&mut r_anchors, rg_out);
         }
     }
     let bolt_half = (0.65 * spec.bolt_nominal_dia_m).max(0.5 * spec.bolt_hole_dia_m);
@@ -874,10 +891,10 @@ fn build_socket_weld_mesh(
         let rg_in = 0.5 * g.gasket_id_m;
         let rg_out = 0.5 * g.gasket_od_m;
         if rg_in > r_i + 1e-3 && rg_in < r_a - 1e-3 {
-            r_anchors.push((rg_in, false));
+            push_gasket_anchor(&mut r_anchors, rg_in);
         }
         if rg_out > r_i + 1e-3 && rg_out < r_a - 1e-3 {
-            r_anchors.push((rg_out, false));
+            push_gasket_anchor(&mut r_anchors, rg_out);
         }
     }
     let bolt_half = (0.65 * spec.bolt_nominal_dia_m).max(0.5 * spec.bolt_hole_dia_m);
@@ -1461,6 +1478,7 @@ pub fn generate_flange_tet10_mesh(
     let bolt_pitch_rad = 2.0 * PI / (spec.bolt_count.max(4) as f64);
 
     let mut wetted_bore = Vec::new();
+    let mut wetted_face = Vec::new();
     let mut gasket_band = Vec::new();
     let mut bolt_spots = Vec::new();
     let mut pipe_cut = Vec::new();
@@ -1475,6 +1493,18 @@ pub fn generate_flange_tet10_mesh(
     let end_nx = -sector_angle_rad.sin();
     let end_ny = sector_angle_rad.cos();
 
+    // Use the mesh lines that carry the gasket edges, so that both triangles of a quad strip fall on
+    // the same side of an edge.
+    let front_line = |target: f64| {
+        ext_faces
+            .iter()
+            .filter(|f| f.corner_xyz.iter().all(|p| p[2].abs() < tol_z) && f.normal[2] < -0.9)
+            .flat_map(|f| f.corner_r)
+            .min_by(|a, b| (a - target).abs().total_cmp(&(b - target).abs()))
+            .unwrap_or(target)
+    };
+    let (gasket_r_min, gasket_r_max) = (front_line(gasket_r_min), front_line(gasket_r_max));
+
     for f in &ext_faces {
         // 1. Wetted bore: all 3 corner vertices lie on exact inner bore radius r_i (immune to curved chord sag)
         if f.corner_r.iter().all(|&r| (r - r_i).abs() < tol_r) && f.normal[2].abs() < 0.25 {
@@ -1487,6 +1517,13 @@ pub fn generate_flange_tet10_mesh(
             && f.centroid_r <= gasket_r_max + tol_r
         {
             gasket_band.push(f);
+        }
+        // 2b. Pressurized front face between the bore and the gasket ID (hydrostatic force H_T)
+        if f.corner_xyz.iter().all(|p| p[2].abs() < tol_z)
+            && f.normal[2] < -0.9
+            && f.centroid_r < gasket_r_min - tol_r
+        {
+            wetted_face.push(f);
         }
         // 3. Bolt bearing spots: back of flange ring z == z_ring_back around each bolt center
         if f.corner_xyz.iter().all(|p| (p[2] - z_ring_back).abs() < tol_z) && f.normal[2] > 0.9 {
@@ -1540,11 +1577,27 @@ pub fn generate_flange_tet10_mesh(
             {
                 sw_fillet_surf.push(f);
             }
+            // The socket crevice is open to the bore, so pressure also acts on the pipe end, the
+            // counterbore bottom and the walls of the radial clearance up to the weld root.
+            let in_plane_theta = [-f.centroid_theta.sin(), f.centroid_theta.cos()];
+            let faces_theta = f.normal[0] * in_plane_theta[0] + f.normal[1] * in_plane_theta[1];
+            if f.corner_xyz
+                .iter()
+                .all(|p| p[2] > sw.z_cb_bottom - tol_z && p[2] < sw.z_hub_end + tol_z)
+                && f.corner_r.iter().all(|&r| r > r_i - tol_r && r < sw.r_sw + tol_r)
+                && f.corner_r.iter().any(|&r| r > r_i + tol_r)
+                && faces_theta.abs() < 0.3
+            {
+                wetted_face.push(f);
+            }
         }
     }
 
     let mut named_regions = Vec::new();
     push_region(&mut named_regions, "wetted_bore", &wetted_bore, None);
+    if !wetted_face.is_empty() {
+        push_region(&mut named_regions, WETTED_FACE_REGION, &wetted_face, None);
+    }
     push_region(
         &mut named_regions,
         "gasket_contact_band",
@@ -1679,14 +1732,20 @@ pub fn generate_flange_tet10_mesh(
             classification: SclClassification::LocalNotchPeakOnly,
         });
     } else {
-        let z_hub_junc = z_ring_back + spec.hub_fillet_radius_m.min(0.25 * spec.hub_length_h_m);
+        // Top of the hub fillet: where an arc of radius rho is tangent to the straight taper.
+        let taper_run = spec.hub_small_g0_m - spec.hub_large_g1_m;
+        let dx = taper_run / taper_run.hypot(spec.hub_length_h_m);
+        let dz_junc = (spec.hub_fillet_radius_m * (1.0 + dx)).min(0.25 * spec.hub_length_h_m);
+        let z_hub_junc = z_ring_back + dz_junc;
+        // The section ends on the tapered surface, not at the hub base radius outside the metal.
+        let g_junc = spec.hub_large_g1_m + taper_run * dz_junc / spec.hub_length_h_m;
         let z_small_end = z_ring_back + spec.hub_length_h_m;
         part5_scls.push(Part5SclPath {
             id: "SCL_WN_HUB_RING_JUNCTION".into(),
             description: "Weld Neck large-end hub-to-ring junction through-wall SCL (ASME VIII-2 Part 5.2.2 vs. S_H).".into(),
             start_xyz_m: [r_i, 0.0, z_hub_junc],
-            end_xyz_m: [r_i + spec.hub_large_g1_m, 0.0, z_hub_junc],
-            thickness_m: spec.hub_large_g1_m,
+            end_xyz_m: [r_i + g_junc, 0.0, z_hub_junc],
+            thickness_m: g_junc,
             classification: SclClassification::PrimaryMembraneBending,
         });
         part5_scls.push(Part5SclPath {
@@ -1698,6 +1757,25 @@ pub fn generate_flange_tet10_mesh(
             classification: SclClassification::PrimaryMembraneBending,
         });
         part5_scls.push(ring_scl);
+        // Appendix 2 / Para. 4.16 locations of S_R (ring at the hub OD) and S_T (ring at the bore).
+        let r_hub = r_i + spec.hub_large_g1_m;
+        let z_hub_start = if r_hub < 0.5 * spec.raised_face_od_m { 0.0 } else { h_rf };
+        part5_scls.push(Part5SclPath {
+            id: "SCL_RING_AT_HUB_OD".into(),
+            description: "Ring through-thickness SCL at the hub outside radius (location of S_R).".into(),
+            start_xyz_m: [r_hub, 0.0, z_hub_start],
+            end_xyz_m: [r_hub, 0.0, z_ring_back],
+            thickness_m: z_ring_back - z_hub_start,
+            classification: SclClassification::PrimaryMembraneBending,
+        });
+        part5_scls.push(Part5SclPath {
+            id: "SCL_RING_AT_BORE".into(),
+            description: "Ring through-thickness SCL on the bore surface (location of S_T).".into(),
+            start_xyz_m: [r_i, 0.0, 0.0],
+            end_xyz_m: [r_i, 0.0, z_ring_back],
+            thickness_m: z_ring_back,
+            classification: SclClassification::PrimaryMembraneBending,
+        });
     }
 
     // --- Beam-to-Solid Pipe-Run Coupling Metadata (`beam_to_solid.rs`) ---

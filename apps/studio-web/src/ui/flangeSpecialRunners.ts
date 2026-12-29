@@ -63,6 +63,45 @@ function buildSpecialPresetPayload(sf: SpecialFormState) {
   };
 }
 
+/** One config for the solve and the CalculiX export, so the deck is the model that was solved. */
+function specialAssemblyConfig(
+  sf: ReturnType<typeof useFlangeStore.getState>["specialForm"],
+  specA: SpecialFlangeSpec,
+  twoBody: boolean,
+): SpecialFlangeAssemblyConfig {
+  return {
+    bodyAYoungsModulusPa: 183.0e9,
+    bodyAPoissonsRatio: 0.3,
+    bodyBYoungsModulusPa: twoBody ? 191.0e9 : null,
+    bodyBPoissonsRatio: twoBody ? 0.3 : null,
+    boltYoungsModulusPa: 200.0e9,
+    boltCount: specA.boltCount,
+    singleBoltRootAreaM2: specA.singleBoltRootAreaM2,
+    effectiveBoltLengthM: specA.ringThicknessTM * (twoBody ? 2.2 : 1.1),
+    totalBoltPreloadN: sf.boltPreloadKn * 1e3,
+    internalPressurePa: sf.pressureMpa * 1e6,
+    externalAxialForceN: 0,
+    gasketLaw: GASKET_PRESET_OPTIONS[0].law,
+    outerMmc: {
+      enabled: specA.outerMmcBandRadiusM !== null,
+      initialGapM: specA.mmcInitialGapM,
+      contactStiffnessPaPerM: 5.0e13,
+    },
+    thermal: sf.thermalEnabled
+      ? {
+          ambientTempC: 20,
+          bodyAOperatingTempC: sf.bodyATempC,
+          bodyAAlphaPerC: 16.5e-6,
+          bodyBOperatingTempC: twoBody ? sf.bodyBTempC : null,
+          bodyBAlphaPerC: twoBody ? 12.1e-6 : null,
+          boltOperatingTempC: sf.boltTempC,
+          boltAlphaPerC: 12.0e-6,
+        }
+      : null,
+    maxContactIterations: 25,
+  };
+}
+
 export async function runSpecialAssemblySolve(actions: FlangeUiActions): Promise<void> {
   const store = useFlangeStore.getState();
   const sf = store.specialForm;
@@ -111,37 +150,7 @@ export async function runSpecialAssemblySolve(actions: FlangeUiActions): Promise
       });
     }
 
-    const cfg: SpecialFlangeAssemblyConfig = {
-      bodyAYoungsModulusPa: 183.0e9,
-      bodyAPoissonsRatio: 0.3,
-      bodyBYoungsModulusPa: sf.twoBodyMating ? 191.0e9 : null,
-      bodyBPoissonsRatio: sf.twoBodyMating ? 0.3 : null,
-      boltYoungsModulusPa: 200.0e9,
-      boltCount: specA.boltCount,
-      singleBoltRootAreaM2: specA.singleBoltRootAreaM2,
-      effectiveBoltLengthM: specA.ringThicknessTM * (sf.twoBodyMating ? 2.2 : 1.1),
-      totalBoltPreloadN: sf.boltPreloadKn * 1e3,
-      internalPressurePa: sf.pressureMpa * 1e6,
-      externalAxialForceN: 0,
-      gasketLaw: GASKET_PRESET_OPTIONS[0].law,
-      outerMmc: {
-        enabled: specA.outerMmcBandRadiusM !== null,
-        initialGapM: specA.mmcInitialGapM,
-        contactStiffnessPaPerM: 5.0e13,
-      },
-      thermal: sf.thermalEnabled
-        ? {
-            ambientTempC: 20,
-            bodyAOperatingTempC: sf.bodyATempC,
-            bodyAAlphaPerC: 16.5e-6,
-            bodyBOperatingTempC: sf.twoBodyMating ? sf.bodyBTempC : null,
-            bodyBAlphaPerC: sf.twoBodyMating ? 12.1e-6 : null,
-            boltOperatingTempC: sf.boltTempC,
-            boltAlphaPerC: 12.0e-6,
-          }
-        : null,
-      maxContactIterations: 25,
-    };
+    const cfg = specialAssemblyConfig(sf, specA, meshB !== null);
 
     const report = await actions.solveSpecialAssembly({
       bodyA: meshA,
@@ -214,27 +223,7 @@ export async function exportSpecialArtifacts(
         bodyBMating: store.specialMeshB,
         materialA: mat,
         method: "limitLoadPara523",
-        config: {
-          bodyAYoungsModulusPa: 183.0e9,
-          bodyAPoissonsRatio: 0.3,
-          bodyBYoungsModulusPa: store.specialMeshB ? 191.0e9 : null,
-          bodyBPoissonsRatio: store.specialMeshB ? 0.3 : null,
-          boltYoungsModulusPa: 200.0e9,
-          boltCount: store.specialSpecA.boltCount,
-          singleBoltRootAreaM2: store.specialSpecA.singleBoltRootAreaM2,
-          effectiveBoltLengthM: store.specialSpecA.ringThicknessTM * (store.specialMeshB ? 2.2 : 1.1),
-          totalBoltPreloadN: sf.boltPreloadKn * 1e3,
-          internalPressurePa: sf.pressureMpa * 1e6,
-          externalAxialForceN: 0,
-          gasketLaw: GASKET_PRESET_OPTIONS[0].law,
-          outerMmc: {
-            enabled: store.specialSpecA.outerMmcBandRadiusM !== null,
-            initialGapM: store.specialSpecA.mmcInitialGapM,
-            contactStiffnessPaPerM: 5.0e13,
-          },
-          thermal: null,
-          maxContactIterations: 25,
-        },
+        config: specialAssemblyConfig(sf, store.specialSpecA, store.specialMeshB !== null),
       });
       downloadTextFile(`special_${sf.kind}.inp`, inp);
     }

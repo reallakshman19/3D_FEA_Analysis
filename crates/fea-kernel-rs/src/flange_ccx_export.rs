@@ -1,13 +1,15 @@
-use std::collections::BTreeSet;
-use std::f64::consts::PI;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::flange_contact::GasketContactLaw;
+use crate::flange_contact::{
+    add_pipe_cut_face_loads, compute_tri6_nodal_areas, FlangeContactError, FlangeContactStudyConfig,
+    GasketContactLaw, SymmetryFrame,
+};
 use crate::flange_db::FlangeGeometrySpec;
-use crate::flange_mesh::{FlangeTet10Mesh, ResolvedSectorMode};
+use crate::flange_mesh::{FlangeTet10Mesh, WETTED_FACE_REGION};
 
 /// Exact node permutation from Gmsh Tet10 (`8=(2,3), 9=(1,3)`) to CalculiX/Abaqus C3D10 (`8=(1,3), 9=(2,3)`).
 pub const GMSH_TO_CCX_C3D10_PERM: [usize; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 9, 8];
@@ -31,6 +33,15 @@ pub enum AsmePart5CollapseMethod {
     /// Para. 5.2.4 Elastic-Plastic Stress Analysis: Annex 3-D true stress-strain curve, NLGEOM=ON,
     /// Table 5.5 factored load (default lambda = 2.4).
     ElasticPlasticPara524,
+}
+
+impl AsmePart5CollapseMethod {
+    pub fn default_load_factor(self) -> f64 {
+        match self {
+            Self::LimitLoadPara523 => 1.5,
+            Self::ElasticPlasticPara524 => 2.4,
+        }
+    }
 }
 
 /// ASME VIII-2 Annex 3-D material curve parameters (from ASME II-D at design temperature).
@@ -155,9 +166,12 @@ pub fn build_asme_annex_3d_plastic_curve(
     }
 }
 
-/// Emits a complete, runnable CalculiX (`ccx`) `.inp` deck for ASME VIII-2 Part 5.2.3/5.2.4
-/// plastic collapse verification with `*PRE-TENSION SECTION`, tabular gasket `*CONTACT PAIR`,
-/// oblique symmetry `*TRANSFORM`, and Annex 3-D `*PLASTIC` material curves.
+/// Emits a CalculiX (`ccx`) deck of the same model [`crate::flange_contact`] solves, plus the
+/// plasticity curve for the ASME VIII-2 Part 5 collapse check.
+///
+/// Bolts and gasket are springs with the kernel's stiffnesses: CalculiX rejects a pre-tension section
+/// on truss elements, and a contact pair would not reproduce the kernel's gasket law. Bolt-up loads a free "stretch" DOF; the operating step freezes it.
+/// Not represented: gasket unloading hysteresis (the loading curve is used in both directions).
 pub fn export_flange_calculix_deck(
     mesh: &FlangeTet10Mesh,
     config: &FlangeCcxExportConfig,
@@ -167,17 +181,14 @@ pub fn export_flange_calculix_deck(
             "Positive bolt preload and bolt Young's modulus are required.".into(),
         ));
     }
-
-    let req_factor = config.collapse_load_factor.unwrap_or(match config.method {
-        AsmePart5CollapseMethod::LimitLoadPara523 => 1.5,
-        AsmePart5CollapseMethod::ElasticPlasticPara524 => 2.4,
-    });
+    let req_factor = config
+        .collapse_load_factor
+        .unwrap_or(config.method.default_load_factor());
     if !req_factor.is_finite() || req_factor <= 0.0 {
         return Err(FlangeCcxError::InvalidConfig(
             "collapse_load_factor must be finite and positive.".into(),
         ));
     }
-
     let plastic_pts = build_asme_annex_3d_plastic_curve(&config.flange_material, config.method)?;
 
     let get_reg = |name: &str| {
@@ -186,186 +197,45 @@ pub fn export_flange_calculix_deck(
             .find(|r| r.name == name)
             .ok_or_else(|| FlangeCcxError::MissingRegion(name.to_string()))
     };
-
-    let gasket_reg = get_reg("gasket_contact_band")?;
-    let bolt_reg = get_reg("bolt_bearing_spots")?;
-    let bore_reg = get_reg("wetted_bore")?;
-    let pipe_reg = get_reg("pipe_cut_face")?;
+    let (gasket_nodes, _) = compute_tri6_nodal_areas(&mesh.node_coords_f64, get_reg("gasket_contact_band")?);
+    let (bolt_nodes, bolt_area) = compute_tri6_nodal_areas(&mesh.node_coords_f64, get_reg("bolt_bearing_spots")?);
+    get_reg("wetted_bore")?;
 
     let n_nodes = mesh.node_coords_f64.len() / 3;
     let n_tets = mesh.tet10_conn.len() / 10;
     let sec_frac = mesh.beam_to_solid_coupling.sector_fraction;
 
-    let mut out = String::with_capacity(n_nodes * 48 + n_tets * 64 + 8192);
-
-    // 1. Header & Provenance Audit Stamp
-    let _ = writeln!(out, "** =======================================================================");
-    let _ = writeln!(out, "** CalculiX (ccx) Nonlinear Bolted Flange Deck — fea-kernel-rs Module 3");
-    let _ = writeln!(out, "** Job: {}", config.job_name);
-    let _ = writeln!(out, "** ASME VIII-2 Method: {:?} (Factored Load Lambda = {:.3})", config.method, req_factor);
+    let mut out = String::with_capacity(n_nodes * 48 + n_tets * 64 + 65536);
+    let _ = writeln!(out, "** CalculiX bolted flange deck: {}", config.job_name);
+    let _ = writeln!(out, "** ASME VIII-2 method: {:?} (load factor lambda = {:.3})", config.method, req_factor);
     let _ = writeln!(out, "** Material: {} | Citation: {}", config.flange_material.material_name, config.flange_material.source_citation);
     let _ = writeln!(out, "** Sector: {:?} ({:.4} rad, {:.4} of 360 deg)", mesh.resolved_sector, mesh.sector_angle_rad, sec_frac);
-    let _ = writeln!(out, "** Units: SI (m, N, Pa, kg)");
-    let _ = writeln!(out, "** =======================================================================");
+    let _ = writeln!(out, "** Units: SI (m, N, Pa). Gasket unloading hysteresis is not represented.");
+    write_mesh_nodes(&mut out, "N_FLANGE_ALL", mesh, 0);
+    write_mesh_c3d10(&mut out, "E_FLANGE", mesh, 0, 0);
 
-    // 2. Structural Nodes (1-based IDs) + Synthetic Rigid Backing Plate + Bolt & Pre-Tension Nodes
-    let _ = writeln!(out, "*NODE, NSET=N_FLANGE_ALL");
-    for i in 0..n_nodes {
-        let _ = writeln!(
-            out,
-            "{}, {:.10E}, {:.10E}, {:.10E}",
-            i + 1,
-            mesh.node_coords_f64[i * 3],
-            mesh.node_coords_f64[i * 3 + 1],
-            mesh.node_coords_f64[i * 3 + 2]
-        );
+    let mut springs = CcxSpringWriter::new(n_nodes, n_tets);
+    let t_g = config.gasket_law.thickness_m;
+    let k_gasket = config.gasket_law.loading_modulus_pa / t_g;
+    for &(node, area) in &gasket_nodes {
+        springs.add_compression_only("E_GASKET", node, None, k_gasket * area, 0.0);
     }
-
-    // Rigid gasket symmetry backing plate (4-node quad shell at z = 0)
-    let r_a = 0.5 * config.geometry.outside_diameter_a_m * 1.15;
-    let n_rigid_base = n_nodes + 1;
-    let _ = writeln!(out, "*NODE, NSET=N_RIGID_GASKET_BASE");
-    let _ = writeln!(out, "{}, {:.8E}, {:.8E}, 0.0", n_rigid_base, -r_a, -r_a);
-    let _ = writeln!(out, "{}, {:.8E}, {:.8E}, 0.0", n_rigid_base + 1, r_a, -r_a);
-    let _ = writeln!(out, "{}, {:.8E}, {:.8E}, 0.0", n_rigid_base + 2, r_a, r_a);
-    let _ = writeln!(out, "{}, {:.8E}, {:.8E}, 0.0", n_rigid_base + 3, -r_a, r_a);
-
-    // Equivalent Bolt Truss Element (T3D2) + Pre-Tension Reference Node + Pipe Cut Reference Node
-    let r_c = 0.5 * config.geometry.bolt_circle_c_m;
-    let z_bolt_top = config.geometry.raised_face_height_m.max(0.0) + config.geometry.ring_thickness_t_m;
-    let n_bolt_bot = n_rigid_base + 4;
-    let n_bolt_top = n_rigid_base + 5;
-    let n_pretension_ref = n_rigid_base + 6;
-    let n_pipe_ref = n_rigid_base + 7;
-    let z_pipe_cut = mesh.beam_to_solid_coupling.reference_point_xyz_m[2];
-
-    let _ = writeln!(out, "*NODE, NSET=N_BOLT_ENDS");
-    let _ = writeln!(out, "{}, {:.8E}, 0.0, 0.0", n_bolt_bot, r_c);
-    let _ = writeln!(out, "{}, {:.8E}, 0.0, {:.8E}", n_bolt_top, r_c, z_bolt_top);
-    let _ = writeln!(out, "*NODE, NSET=N_PRETENSION_REF");
-    let _ = writeln!(out, "{}, 0.0, 0.0, 0.0", n_pretension_ref);
-    let _ = writeln!(out, "*NODE, NSET=N_PIPE_REF");
-    let _ = writeln!(out, "{}, 0.0, 0.0, {:.8E}", n_pipe_ref, z_pipe_cut);
-
-    // 3. Elements: C3D10 Flange Solid (with EXACT Gmsh -> CalculiX 8/9 permutation!)
-    let _ = writeln!(out, "*ELEMENT, TYPE=C3D10, ELSET=E_FLANGE");
-    for te in 0..n_tets {
-        let base = te * 10;
-        let ccx: [u32; 10] = std::array::from_fn(|k| {
-            mesh.tet10_conn[base + GMSH_TO_CCX_C3D10_PERM[k]] + 1
-        });
-        let _ = writeln!(
-            out,
-            "{}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}",
-            te + 1,
-            ccx[0], ccx[1], ccx[2], ccx[3], ccx[4], ccx[5], ccx[6], ccx[7], ccx[8], ccx[9]
-        );
+    let bolt_half_length =
+        config.geometry.ring_thickness_t_m + config.geometry.raised_face_height_m.max(0.0) + 0.5 * t_g;
+    let bolt_root_area = config.geometry.bolt_count as f64 * config.geometry.single_bolt_root_area_m2 * sec_frac;
+    let k_bolt = config.bolt_youngs_modulus_pa * bolt_root_area / bolt_half_length.max(1e-4);
+    let f_pre = config.total_bolt_preload_n * sec_frac;
+    for &(node, area) in &bolt_nodes {
+        let frac = area / bolt_area;
+        let yield_n = config.bolt_yield_strength_pa * bolt_root_area * frac;
+        springs.add_bolt(node, None, k_bolt * frac, f_pre * frac, Some(yield_n));
     }
+    springs.write_model(&mut out);
+    write_symmetry_constraints(&mut out, mesh, 0, &gasket_nodes)
+        .map_err(|e| FlangeCcxError::InvalidConfig(e.to_string()))?;
+    springs.write_model_boundary(&mut out);
 
-    let el_rigid_id = n_tets + 1;
-    let _ = writeln!(out, "*ELEMENT, TYPE=S4, ELSET=E_RIGID_GASKET");
-    let _ = writeln!(
-        out,
-        "{}, {}, {}, {}, {}",
-        el_rigid_id,
-        n_rigid_base,
-        n_rigid_base + 1,
-        n_rigid_base + 2,
-        n_rigid_base + 3
-    );
-
-    let el_bolt_id = n_tets + 2;
-    let _ = writeln!(out, "*ELEMENT, TYPE=T3D2, ELSET=E_BOLT_SHANK");
-    let _ = writeln!(out, "{}, {}, {}", el_bolt_id, n_bolt_bot, n_bolt_top);
-
-    // 4. Node Sets & Surfaces
-    write_nset(&mut out, "N_GASKET_BAND", &gasket_reg.node_indices);
-    write_nset(&mut out, "N_BOLT_BEARING", &bolt_reg.node_indices);
-    write_nset(&mut out, "N_WETTED_BORE", &bore_reg.node_indices);
-    write_nset(&mut out, "N_PIPE_CUT_FACE", &pipe_reg.node_indices);
-
-    if mesh.resolved_sector != ResolvedSectorMode::FullModel360 {
-        let sym_s = get_reg("symmetry_plane_start")?;
-        let sym_e = get_reg("symmetry_plane_end")?;
-        write_nset(&mut out, "N_SYM_START", &sym_s.node_indices);
-        write_nset(&mut out, "N_SYM_END", &sym_e.node_indices);
-
-        // Local rectangular CSYS for oblique symmetry plane end: local X' = radial along theta_s,
-        // local Y' = outward plane normal (-sin(theta_s), cos(theta_s), 0)
-        let _ = writeln!(out, "*TRANSFORM, NSET=N_SYM_END, TYPE=R");
-        let _ = writeln!(
-            out,
-            "{:.10E}, {:.10E}, 0.0, {:.10E}, {:.10E}, 0.0",
-            mesh.sector_angle_rad.cos(),
-            mesh.sector_angle_rad.sin(),
-            -mesh.sector_angle_rad.sin(),
-            mesh.sector_angle_rad.cos()
-        );
-    }
-
-    // 5. Section Definitions, Bolt Coupling & Pre-Tension Section
-    let _ = writeln!(out, "*SOLID SECTION, ELSET=E_FLANGE, MATERIAL=FLANGE_MAT");
-    let _ = writeln!(out, "*SHELL SECTION, ELSET=E_RIGID_GASKET, MATERIAL=RIGID_MAT");
-    let _ = writeln!(out, "0.010");
-    let bolt_area_sector = (config.geometry.bolt_count as f64)
-        * config.geometry.single_bolt_root_area_m2
-        * sec_frac;
-    let _ = writeln!(out, "*SOLID SECTION, ELSET=E_BOLT_SHANK, MATERIAL=BOLT_MAT");
-    let _ = writeln!(out, "{:.10E}", bolt_area_sector);
-
-    // Couple bolt top node to `N_BOLT_BEARING` via distributing coupling (avoids artificial local pinching)
-    let _ = writeln!(out, "*SURFACE, TYPE=NODE, NAME=S_BOLT_BEARING");
-    let _ = writeln!(out, "N_BOLT_BEARING");
-    let _ = writeln!(
-        out,
-        "*COUPLING, CONSTRAINT NAME=C_BOLT_HEAD, REF NODE={}, SURFACE=S_BOLT_BEARING",
-        n_bolt_top
-    );
-    let _ = writeln!(out, "*DISTRIBUTING");
-    let _ = writeln!(out, "1, 3");
-
-    // Pipe cut face distributing coupling (leaves radial expansion unconstrained on pipe end!)
-    let _ = writeln!(out, "*SURFACE, TYPE=NODE, NAME=S_PIPE_CUT_FACE");
-    let _ = writeln!(out, "N_PIPE_CUT_FACE");
-    let _ = writeln!(
-        out,
-        "*COUPLING, CONSTRAINT NAME=C_PIPE_RUN, REF NODE={}, SURFACE=S_PIPE_CUT_FACE",
-        n_pipe_ref
-    );
-    let _ = writeln!(out, "*DISTRIBUTING");
-    let _ = writeln!(out, "1, 6");
-
-    // CalculiX Bolt Pre-Tension Section on the T3D2 bolt shank element
-    let _ = writeln!(
-        out,
-        "*PRE-TENSION SECTION, ELEMENT={}, NODE={}",
-        el_bolt_id, n_pretension_ref
-    );
-    let _ = writeln!(out, "0.0, 0.0, 1.0");
-
-    // 6. Unilateral Gasket Contact Pair (*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=TABULAR)
-    let _ = writeln!(out, "*SURFACE, TYPE=NODE, NAME=S_GASKET_SLAVE");
-    let _ = writeln!(out, "N_GASKET_BAND");
-    let _ = writeln!(out, "*SURFACE, TYPE=ELEMENT, NAME=S_GASKET_MASTER");
-    let _ = writeln!(out, "{}, SPOS", el_rigid_id);
-    let _ = writeln!(out, "*SURFACE INTERACTION, NAME=GASKET_INT");
-    let _ = writeln!(out, "*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=TABULAR");
-    // Tabular compression-only curve: (Pressure Pa, Overclosure m)
-    let k_load = config.gasket_law.loading_modulus_pa / config.gasket_law.thickness_m;
-    let d1 = 0.05 * config.gasket_law.thickness_m;
-    let d2 = 0.25 * config.gasket_law.thickness_m;
-    let _ = writeln!(out, "0.0, 0.0");
-    let _ = writeln!(out, "{:.6E}, {:.8E}", k_load * d1, d1);
-    let _ = writeln!(out, "{:.6E}, {:.8E}", k_load * d2, d2);
-    let _ = writeln!(
-        out,
-        "*CONTACT PAIR, INTERACTION=GASKET_INT, TYPE=SURFACE TO SURFACE"
-    );
-    let _ = writeln!(out, "S_GASKET_SLAVE, S_GASKET_MASTER");
-
-    // 7. Materials (ASME VIII-2 Annex 3-D *PLASTIC)
-    let _ = writeln!(out, "*MATERIAL, NAME=FLANGE_MAT");
-    let _ = writeln!(out, "*ELASTIC");
+    let _ = writeln!(out, "*MATERIAL, NAME=FLANGE_MAT\n*ELASTIC");
     let _ = writeln!(
         out,
         "{:.6E}, {:.4}",
@@ -373,104 +243,48 @@ pub fn export_flange_calculix_deck(
     );
     let _ = writeln!(out, "*PLASTIC");
     for &[sig, ep] in &plastic_pts {
-        let _ = writeln!(out, "{:.6E}, {:.8E}", sig, ep);
+        let _ = writeln!(out, "{sig:.6E}, {ep:.8E}");
     }
+    let _ = writeln!(out, "*SOLID SECTION, ELSET=E_FLANGE, MATERIAL=FLANGE_MAT");
 
-    let _ = writeln!(out, "*MATERIAL, NAME=BOLT_MAT");
-    let _ = writeln!(out, "*ELASTIC");
-    let _ = writeln!(
-        out,
-        "{:.6E}, {:.4}",
-        config.bolt_youngs_modulus_pa, config.bolt_poissons_ratio
-    );
-    let _ = writeln!(out, "*PLASTIC");
-    let _ = writeln!(out, "{:.6E}, 0.0", config.bolt_yield_strength_pa);
-    let _ = writeln!(out, "{:.6E}, 0.15", config.bolt_yield_strength_pa * 1.05);
+    // Step 1: bolt-up
+    write_step_header(&mut out, config.method, true);
+    springs.write_preload_step(&mut out);
+    write_step_outputs(&mut out, "N_FLANGE_ALL");
 
-    let _ = writeln!(out, "*MATERIAL, NAME=RIGID_MAT");
-    let _ = writeln!(out, "*ELASTIC");
-    let _ = writeln!(out, "2.0E13, 0.30");
-
-    // 8. Persistent Kinematic Boundary Conditions
-    let _ = writeln!(out, "*BOUNDARY");
-    let _ = writeln!(out, "N_RIGID_GASKET_BASE, 1, 6, 0.0");
-    let _ = writeln!(out, "{}, 1, 3, 0.0", n_bolt_bot);
-    if mesh.resolved_sector != ResolvedSectorMode::FullModel360 {
-        let _ = writeln!(out, "N_SYM_START, 2, 2, 0.0");
-        let _ = writeln!(out, "N_SYM_END, 2, 2, 0.0");
-    }
-
-    // 9. STEP 1 — Bolt-Up Preload
-    let nlgeom_flag = match config.method {
-        AsmePart5CollapseMethod::LimitLoadPara523 => "",
-        AsmePart5CollapseMethod::ElasticPlasticPara524 => ", NLGEOM",
+    // Step 2: locked bolts + factored pressure and piping loads
+    write_step_header(&mut out, config.method, false);
+    springs.write_locked_bolts(&mut out, 0.0);
+    let mut pipe_loads = vec![0.0; n_nodes * 3];
+    let kernel_config = FlangeContactStudyConfig {
+        geometry: config.geometry.clone(),
+        flange_youngs_modulus_pa: config.flange_material.youngs_modulus_pa,
+        flange_poissons_ratio: config.flange_material.poissons_ratio,
+        bolt_youngs_modulus_pa: config.bolt_youngs_modulus_pa,
+        total_bolt_preload_n: config.total_bolt_preload_n,
+        internal_pressure_pa: config.design_pressure_pa,
+        external_axial_force_n: config.external_axial_force_n,
+        external_bending_my_nm: config.external_bending_my_nm,
+        external_bending_mz_nm: config.external_bending_mz_nm,
+        external_torsion_tx_nm: config.external_torsion_tx_nm,
+        gasket_law: config.gasket_law.clone(),
+        max_contact_iterations: None,
+        pcg_tolerance: None,
+        max_pcg_iterations: None,
     };
-    let f_pre_sector = config.total_bolt_preload_n * sec_frac;
-    let _ = writeln!(out, "*STEP{}, INC=100", nlgeom_flag);
-    let _ = writeln!(out, "*STATIC");
-    let _ = writeln!(out, "0.25, 1.0, 1.0E-5, 0.5");
-    let _ = writeln!(out, "*CLOAD");
-    let _ = writeln!(out, "{}, 1, {:.8E}", n_pretension_ref, f_pre_sector);
-    let _ = writeln!(out, "*NODE FILE");
-    let _ = writeln!(out, "U");
-    let _ = writeln!(out, "*EL FILE");
-    let _ = writeln!(out, "S, PEEQ");
-    let _ = writeln!(out, "*CONTACT FILE");
-    let _ = writeln!(out, "CDIS, CSTR");
-    let _ = writeln!(out, "*NODE PRINT, NSET=N_PRETENSION_REF");
-    let _ = writeln!(out, "U, RF");
-    let _ = writeln!(out, "*END STEP");
-
-    // 10. STEP 2 — Lock Bolt Elongation & Ramp Factored Pressure + Piping Loads to Lambda
-    let b = config.geometry.bore_diameter_b_m;
-    let p_factored = config.design_pressure_pa * req_factor;
-    let f_hydro_factored = 0.25 * PI * b * b * p_factored * sec_frac;
-    let f_axial_factored = config.external_axial_force_n * req_factor * sec_frac;
-    let my_factored = config.external_bending_my_nm * req_factor * sec_frac;
-    let mz_factored = config.external_bending_mz_nm * req_factor * sec_frac;
-    let tx_factored = config.external_torsion_tx_nm * req_factor * sec_frac;
-
-    let _ = writeln!(out, "*STEP{}, INC=250", nlgeom_flag);
-    let _ = writeln!(out, "*STATIC");
-    let _ = writeln!(out, "0.05, 1.0, 1.0E-6, 0.1");
-    let _ = writeln!(out, "*BOUNDARY, FIXED");
-    let _ = writeln!(out, "{}, 1, 1", n_pretension_ref);
-    let _ = writeln!(out, "*CLOAD");
-    let _ = writeln!(out, "{}, 3, {:.8E}", n_pipe_ref, f_hydro_factored + f_axial_factored);
-    if my_factored.abs() > 1e-9 {
-        let _ = writeln!(out, "{}, 5, {:.8E}", n_pipe_ref, my_factored);
-    }
-    if mz_factored.abs() > 1e-9 {
-        let _ = writeln!(out, "{}, 4, {:.8E}", n_pipe_ref, mz_factored);
-    }
-    if tx_factored.abs() > 1e-9 {
-        let _ = writeln!(out, "{}, 6, {:.8E}", n_pipe_ref, tx_factored);
-    }
-
-    // Emit element-face DLOAD pressure on wetted bore elements
-    let bore_dloads = map_wetted_bore_element_faces(mesh, &bore_reg.node_indices);
-    if !bore_dloads.is_empty() && p_factored.abs() > 1e-6 {
+    add_pipe_cut_face_loads(&mesh.node_coords_f64, mesh, &kernel_config, &mut pipe_loads)
+        .map_err(|e| FlangeCcxError::InvalidConfig(e.to_string()))?;
+    write_nodal_loads(&mut out, &pipe_loads, req_factor);
+    if config.design_pressure_pa != 0.0 {
         let _ = writeln!(out, "*DLOAD");
-        for (el_id, face_label) in bore_dloads {
-            let _ = writeln!(out, "{}, {}, {:.8E}", el_id, face_label, p_factored);
-        }
+        write_pressure_faces(&mut out, mesh, 0, config.design_pressure_pa * req_factor);
     }
-
-    let _ = writeln!(out, "*NODE FILE");
-    let _ = writeln!(out, "U");
-    let _ = writeln!(out, "*EL FILE");
-    let _ = writeln!(out, "S, PEEQ");
-    let _ = writeln!(out, "*CONTACT FILE");
-    let _ = writeln!(out, "CDIS, CSTR");
-    let _ = writeln!(out, "*NODE PRINT, NSET=N_PRETENSION_REF");
-    let _ = writeln!(out, "U, RF");
-    let _ = writeln!(out, "*END STEP");
+    write_step_outputs(&mut out, "N_FLANGE_ALL");
 
     let run_script_sh = format!(
-        "#!/usr/bin/env bash\nset -euo pipefail\nexport OMP_NUM_THREADS=$(nproc)\nccx -i \"{}\"\necho \"CalculiX completed. Inspect {}.sta and {}.dat for collapse factor.\"\n",
-        config.job_name, config.job_name, config.job_name
+        "#!/usr/bin/env bash\nset -euo pipefail\nexport OMP_NUM_THREADS=$(nproc)\nccx -i \"{0}\"\necho \"CalculiX completed. Inspect {0}.sta for the collapse factor.\"\n",
+        config.job_name
     );
-
     Ok(FlangeCcxExportBundle {
         job_name: config.job_name.clone(),
         inp_content: out,
@@ -481,43 +295,245 @@ pub fn export_flange_calculix_deck(
     })
 }
 
-fn write_nset(out: &mut String, name: &str, nodes_zero_based: &[u32]) {
-    let _ = writeln!(out, "*NSET, NSET={name}");
-    for (idx, &n) in nodes_zero_based.iter().enumerate() {
-        if idx > 0 && idx % 10 == 0 {
-            let _ = writeln!(out);
-        } else if idx > 0 {
-            let _ = write!(out, ", ");
-        }
-        let _ = write!(out, "{}", n + 1);
+// ---------- Deck fragments shared with the special-assembly exporter ----------
+// Node and element arguments are 0-based; CalculiX IDs are 1-based.
+
+pub(crate) fn write_mesh_nodes(out: &mut String, set: &str, mesh: &FlangeTet10Mesh, offset: usize) {
+    let _ = writeln!(out, "*NODE, NSET={set}");
+    for (i, p) in mesh.node_coords_f64.chunks_exact(3).enumerate() {
+        let _ = writeln!(out, "{}, {:.10E}, {:.10E}, {:.10E}", offset + i + 1, p[0], p[1], p[2]);
     }
-    let _ = writeln!(out);
 }
 
-/// Maps C3D10 element faces whose 3 corner nodes lie in `wetted_bore` to exact CalculiX face IDs
-/// (`P1`: 1-2-3, `P2`: 1-4-2, `P3`: 2-4-3, `P4`: 3-4-1).
-fn map_wetted_bore_element_faces(mesh: &FlangeTet10Mesh, bore_nodes: &[u32]) -> Vec<(usize, &'static str)> {
-    let bore_set: BTreeSet<u32> = bore_nodes.iter().copied().collect();
-    let n_tets = mesh.tet10_conn.len() / 10;
-    const CCX_FACES: [([usize; 3], &str); 4] = [
-        ([0, 1, 2], "P1"),
-        ([0, 3, 1], "P2"),
-        ([1, 3, 2], "P3"),
-        ([2, 3, 0], "P4"),
-    ];
-    let mut out = Vec::new();
-    for te in 0..n_tets {
-        let base = te * 10;
-        for &(corners, label) in &CCX_FACES {
-            let a = mesh.tet10_conn[base + corners[0]];
-            let b = mesh.tet10_conn[base + corners[1]];
-            let c = mesh.tet10_conn[base + corners[2]];
-            if bore_set.contains(&a) && bore_set.contains(&b) && bore_set.contains(&c) {
-                out.push((te + 1, label));
+pub(crate) fn write_mesh_c3d10(
+    out: &mut String,
+    set: &str,
+    mesh: &FlangeTet10Mesh,
+    node_offset: usize,
+    elem_offset: usize,
+) {
+    let _ = writeln!(out, "*ELEMENT, TYPE=C3D10, ELSET={set}");
+    for (te, conn) in mesh.tet10_conn.chunks_exact(10).enumerate() {
+        let _ = write!(out, "{}", elem_offset + te + 1);
+        for k in GMSH_TO_CCX_C3D10_PERM {
+            let _ = write!(out, ", {}", conn[k] as usize + node_offset + 1);
+        }
+        let _ = writeln!(out);
+    }
+}
+
+/// Writes the kernel's symmetry-plane and rigid-body constraints.
+pub(crate) fn write_symmetry_constraints(
+    out: &mut String,
+    mesh: &FlangeTet10Mesh,
+    node_offset: usize,
+    gasket_nodes: &[(usize, f64)],
+) -> Result<(), FlangeContactError> {
+    let frame = SymmetryFrame::build(mesh, gasket_nodes)?;
+    let mut fixed = String::new();
+    for &n in &frame.xy_fixed_nodes {
+        let _ = writeln!(fixed, "{}, 1, 2, 0.0", n + node_offset + 1);
+    }
+    for &(n, [nx, ny]) in &frame.plane_normals {
+        let id = n + node_offset + 1;
+        if nx.abs() < 1e-12 {
+            let _ = writeln!(fixed, "{id}, 2, 2, 0.0");
+        } else if ny.abs() < 1e-12 {
+            let _ = writeln!(fixed, "{id}, 1, 1, 0.0");
+        } else {
+            // The first term is the dependent DOF, so give it the larger coefficient.
+            let (d1, c1, d2, c2) = if ny.abs() >= nx.abs() { (2, ny, 1, nx) } else { (1, nx, 2, ny) };
+            let _ = writeln!(out, "*EQUATION\n2\n{id}, {d1}, {c1:.12E}, {id}, {d2}, {c2:.12E}");
+        }
+    }
+    if !fixed.is_empty() {
+        let _ = write!(out, "*BOUNDARY\n{fixed}");
+    }
+    Ok(())
+}
+
+pub(crate) fn write_step_header(out: &mut String, method: AsmePart5CollapseMethod, bolt_up: bool) {
+    let nlgeom = match method {
+        AsmePart5CollapseMethod::LimitLoadPara523 => "",
+        AsmePart5CollapseMethod::ElasticPlasticPara524 => ", NLGEOM",
+    };
+    let (inc, timing) = if bolt_up {
+        (100, "0.25, 1.0, 1.0E-5, 0.5")
+    } else {
+        (250, "0.05, 1.0, 1.0E-6, 0.1")
+    };
+    let _ = writeln!(out, "*STEP{nlgeom}, INC={inc}\n*STATIC\n{timing}");
+}
+
+pub(crate) fn write_step_outputs(out: &mut String, node_set: &str) {
+    let _ = writeln!(out, "*NODE FILE\nU\n*EL FILE\nS, PEEQ");
+    let _ = writeln!(out, "** Bolt nodes: U1 = bolt take-up, U3 = bolt stretch");
+    let _ = writeln!(out, "*NODE PRINT, NSET=N_BOLT_AUX, FREQUENCY=1000\nU");
+    let _ = writeln!(out, "*NODE PRINT, NSET={node_set}, FREQUENCY=1000\nU\n*END STEP");
+}
+
+pub(crate) fn write_nodal_loads(out: &mut String, loads: &[f64], factor: f64) {
+    let _ = writeln!(out, "*CLOAD");
+    for (dof, &f) in loads.iter().enumerate() {
+        if f.abs() > 1e-12 {
+            let _ = writeln!(out, "{}, {}, {:.8E}", dof / 3 + 1, dof % 3 + 1, f * factor);
+        }
+    }
+}
+
+/// Writes `*DLOAD` lines for every face of the pressurized regions.
+/// C3D10 faces: `P1` = 1-2-3, `P2` = 1-4-2, `P3` = 2-4-3, `P4` = 3-4-1.
+pub(crate) fn write_pressure_faces(
+    out: &mut String,
+    mesh: &FlangeTet10Mesh,
+    elem_offset: usize,
+    pressure_pa: f64,
+) {
+    const CCX_FACES: [([usize; 3], &str); 4] =
+        [([0, 1, 2], "P1"), ([0, 3, 1], "P2"), ([1, 3, 2], "P3"), ([2, 3, 0], "P4")];
+    let key = |mut t: [u32; 3]| {
+        t.sort_unstable();
+        t
+    };
+    let mut wanted: HashMap<[u32; 3], ()> = HashMap::new();
+    for region in &mesh.named_regions {
+        if region.name == "wetted_bore" || region.name == WETTED_FACE_REGION {
+            for tri in region.tri6_indices.chunks_exact(6) {
+                wanted.insert(key([tri[0], tri[1], tri[2]]), ());
             }
         }
     }
-    out
+    for (te, conn) in mesh.tet10_conn.chunks_exact(10).enumerate() {
+        for (corners, label) in CCX_FACES {
+            if wanted.contains_key(&key(corners.map(|c| conn[c]))) {
+                let _ = writeln!(out, "{}, {}, {:.8E}", elem_offset + te + 1, label, pressure_pa);
+            }
+        }
+    }
+}
+
+struct CcxBolt {
+    aux_node: usize,
+    preload_n: f64,
+}
+
+/// Collects axial springs between node pairs, or between a node and the fixed gasket mid-plane.
+/// Bolts are `SPRING2` elements: CalculiX 2.21 rejects `*SPRING, NONLINEAR` on `SPRING1`.
+pub(crate) struct CcxSpringWriter {
+    next_node: usize,
+    next_elem: usize,
+    ground_node: usize,
+    /// `(element set, type, property card)` -> `(element, node, node)`. Equal elements share a card.
+    groups: BTreeMap<(&'static str, &'static str, String), Vec<[usize; 3]>>,
+    equations: String,
+    bolts: Vec<CcxBolt>,
+}
+
+impl CcxSpringWriter {
+    pub(crate) fn new(node_count: usize, elem_count: usize) -> Self {
+        Self {
+            next_node: node_count + 2,
+            next_elem: elem_count + 1,
+            ground_node: node_count + 1,
+            groups: BTreeMap::new(),
+            equations: String::new(),
+            bolts: Vec::new(),
+        }
+    }
+
+    fn add_element(&mut self, set: &'static str, kind: &'static str, node_a: usize, node_b: usize, card: String) {
+        let el = self.next_elem;
+        self.next_elem += 1;
+        self.groups.entry((set, kind, card)).or_default().push([el, node_a, node_b]);
+    }
+
+    /// Unilateral contact spring: resists closing beyond `gap_m` and never pulls.
+    pub(crate) fn add_compression_only(
+        &mut self,
+        set: &'static str,
+        a: usize,
+        b: Option<usize>,
+        stiffness: f64,
+        gap_m: f64,
+    ) {
+        // GAPUNI rather than a kinked *SPRING table, whose iterations stall for metal contact.
+        let card = format!("*GAP, ELSET=@\n{gap_m:.8E}, 0.0, 0.0, 1.0, , {stiffness:.8E}, 1.0E-3\n");
+        let other = b.map_or(self.ground_node, |b| b + 1);
+        self.add_element(set, "GAPUNI", other, a + 1, card);
+    }
+
+    pub(crate) fn add_grounded_linear(&mut self, set: &'static str, node: usize, stiffness: f64) {
+        self.add_element(set, "SPRING2", node + 1, self.ground_node, format!("*SPRING, ELSET=@\n3, 3\n{stiffness:.8E}\n"));
+    }
+
+    /// Bolt spring with stretch `w = u_z(a) - u_z(b) + take_up - thermal_growth`, where the last two
+    /// are DOFs 1 and 2 of the auxiliary node. With `yield_n` it hardens 5% over 15% strain-like
+    /// stretch after yield.
+    pub(crate) fn add_bolt(
+        &mut self,
+        a: usize,
+        b: Option<usize>,
+        stiffness: f64,
+        preload_n: f64,
+        yield_n: Option<f64>,
+    ) {
+        let aux = self.next_node;
+        self.next_node += 1;
+        let _ = writeln!(self.equations, "*EQUATION\n{}", if b.is_some() { 5 } else { 4 });
+        let _ = write!(self.equations, "{aux}, 3, 1.0, {}, 3, -1.0, {aux}, 1, -1.0, {aux}, 2, 1.0", a + 1);
+        if let Some(b) = b {
+            let _ = write!(self.equations, ",\n{}, 3, 1.0", b + 1);
+        }
+        let _ = writeln!(self.equations);
+        let card = match yield_n {
+            Some(fy) => {
+                let wy = fy / stiffness;
+                format!(
+                    "*SPRING, NONLINEAR, ELSET=@\n3, 3\n{:.8E}, {:.8E}\n{fy:.8E}, {wy:.8E}\n{:.8E}, {:.8E}\n",
+                    -fy, -wy, 1.05 * fy, 50.0 * wy
+                )
+            }
+            None => format!("*SPRING, ELSET=@\n3, 3\n{stiffness:.8E}\n"),
+        };
+        self.add_element("E_BOLT", "SPRING2", aux, self.ground_node, card);
+        self.bolts.push(CcxBolt { aux_node: aux, preload_n });
+    }
+
+    pub(crate) fn write_model(&self, out: &mut String) {
+        let _ = writeln!(out, "*NODE, NSET=N_GROUND\n{}, 0.0, 0.0, 0.0", self.ground_node);
+        let _ = writeln!(out, "*NODE, NSET=N_BOLT_AUX");
+        for b in &self.bolts {
+            let _ = writeln!(out, "{}, 0.0, 0.0, 0.0", b.aux_node);
+        }
+        for (k, ((set, kind, card), members)) in self.groups.iter().enumerate() {
+            let group = format!("{set}_{}", k + 1);
+            let _ = writeln!(out, "** {set}\n*ELEMENT, TYPE={kind}, ELSET={group}");
+            for [el, a, b] in members {
+                let _ = writeln!(out, "{el}, {a}, {b}");
+            }
+            out.push_str(&card.replace('@', &group));
+        }
+        out.push_str(&self.equations);
+    }
+
+    pub(crate) fn write_model_boundary(&self, out: &mut String) {
+        let _ = writeln!(out, "*BOUNDARY\nN_GROUND, 1, 3, 0.0\nN_BOLT_AUX, 2, 2, 0.0");
+    }
+
+    pub(crate) fn write_preload_step(&self, out: &mut String) {
+        let _ = writeln!(out, "*CLOAD");
+        for b in &self.bolts {
+            let _ = writeln!(out, "{}, 1, {:.10E}", b.aux_node, b.preload_n);
+        }
+    }
+
+    /// Freezes the bolt take-up at its bolt-up value and applies the free thermal bolt growth.
+    pub(crate) fn write_locked_bolts(&self, out: &mut String, thermal_growth_m: f64) {
+        let _ = writeln!(out, "*BOUNDARY, FIXED\nN_BOLT_AUX, 1, 1");
+        if thermal_growth_m != 0.0 {
+            let _ = writeln!(out, "*BOUNDARY\nN_BOLT_AUX, 2, 2, {thermal_growth_m:.10E}");
+        }
+    }
 }
 
 /// Parses a CalculiX `.sta` status file from a 2-step flange collapse run to verify whether Step 2
@@ -538,12 +554,12 @@ pub fn parse_calculix_flange_collapse_sta(
         let Ok(step) = cols[0].parse::<u32>() else {
             continue;
         };
-        // CalculiX .sta columns: STEP INC ATT SEVERE_DISC EQUIL TOTAL_TIME STEP_TIME INC_TIME
+        // CalculiX .sta columns: STEP INC ATT ITRS TOT_TIME STEP_TIME INC_TIME
         // Note: failed attempts have 'U' suffix on ATT (e.g. "1U") — skip unconverged rows!
         if cols[2].ends_with('U') || cols[2].ends_with('u') {
             continue;
         }
-        if let Ok(step_time) = cols[6].parse::<f64>() {
+        if let Ok(step_time) = cols[5].parse::<f64>() {
             total_inc += 1;
             if step == 1 && step_time > step1_max_t {
                 step1_max_t = step_time;
@@ -671,10 +687,20 @@ mod tests {
 
         let inp = &bundle.inp_content;
         assert!(inp.contains("*ELEMENT, TYPE=C3D10, ELSET=E_FLANGE"));
-        assert!(inp.contains("*PRE-TENSION SECTION, ELEMENT="));
-        assert!(inp.contains("*CONTACT PAIR, INTERACTION=GASKET_INT, TYPE=SURFACE TO SURFACE"));
-        assert!(inp.contains("*SURFACE BEHAVIOR, PRESSURE-OVERCLOSURE=TABULAR"));
-        assert!(inp.contains("*TRANSFORM, NSET=N_SYM_END, TYPE=R"));
+        for card in ["ELSET=E_GASKET_", "ELSET=E_BOLT_", "*GAP", "*SPRING, NONLINEAR", "*EQUATION", "*CLOAD"] {
+            assert!(inp.contains(card), "deck lacks {card}");
+        }
+        // Step 1 applies exactly the sector share of the preload on the bolt stretch DOFs.
+        let step1 = inp.split("*STEP").nth(1).unwrap();
+        let preload: f64 = step1
+            .lines()
+            .skip_while(|l| !l.starts_with("*CLOAD"))
+            .skip(1)
+            .take_while(|l| !l.starts_with('*'))
+            .map(|l| l.split(',').nth(2).unwrap().trim().parse::<f64>().unwrap())
+            .sum();
+        let expected = 800_000.0 * mesh.beam_to_solid_coupling.sector_fraction;
+        assert!((preload / expected - 1.0).abs() < 1e-6, "{preload} vs {expected}");
         assert!(inp.contains("*PLASTIC"));
         assert!(inp.contains("*BOUNDARY, FIXED"));
         assert!(inp.contains("*DLOAD"));
@@ -682,23 +708,24 @@ mod tests {
 
     #[test]
     fn calculix_sta_parser_distinguishes_full_convergence_from_early_plastic_collapse() {
+        // Row format of CalculiX 2.21.
         let sta_pass = "\
 SUMMARY OF JOB INFORMATION
- STEP  INC ATT SEVERE EQUIL TOTAL_TIME  STEP_TIME  INC_TIME
-    1    1   1    0     2    0.500000    0.500000   0.500000
-    1    2   1    0     2    1.000000    1.000000   0.500000
-    2    1   1    0     3    1.500000    0.500000   0.500000
-    2    2   1    0     4    2.000000    1.000000   0.500000
+  STEP      INC     ATT  ITRS     TOT TIME     STEP TIME      INC TIME
+     1          1     1     2  0.500000E+00  0.500000E+00  0.500000E+00
+     1          2     1     2  0.100000E+01  0.100000E+01  0.500000E+00
+     2          1     1     2  0.197500E+01  0.975000E+00  0.100000E+00
+     2          2     1     2  0.200000E+01  0.100000E+01  0.250000E-01
 ";
         let pass_rec = parse_calculix_flange_collapse_sta(sta_pass, 2.4);
         assert_eq!(pass_rec.status, CalculixCollapseStatus::Pass);
         assert!((pass_rec.achieved_load_factor - 2.4).abs() < 1e-6);
 
         let sta_collapse = "\
- STEP  INC ATT SEVERE EQUIL TOTAL_TIME  STEP_TIME  INC_TIME
-    1    1   1    0     2    1.000000    1.000000   1.000000
-    2    1   1    0     4    1.625000    0.625000   0.625000
-    2    2  1U    2     6    1.625000    0.750000   0.125000
+  STEP      INC     ATT  ITRS     TOT TIME     STEP TIME      INC TIME
+     1          1     1     2  0.100000E+01  0.100000E+01  0.100000E+01
+     2          1     1     4  0.162500E+01  0.625000E+00  0.625000E+00
+     2          2     1U    8  0.162500E+01  0.625000E+00  0.125000E+00
 ";
         let fail_rec = parse_calculix_flange_collapse_sta(sta_collapse, 2.4);
         assert_eq!(fail_rec.status, CalculixCollapseStatus::CollapseBelowRequiredFactor);

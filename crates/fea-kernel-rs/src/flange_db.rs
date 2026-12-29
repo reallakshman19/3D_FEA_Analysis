@@ -225,7 +225,9 @@ struct CatalogRowMm {
     nps: &'static str,
     class: u16,
     a_mm: f64,
-    t_struct_mm: f64,
+    /// Tabulated minimum flange thickness `tf`. For Class 150/300 the standards include the
+    /// raised face in `tf` and in the length through hub; for Class 400+ they exclude it from both.
+    tf_mm: f64,
     rf_od_mm: f64,
     rf_h_mm: f64,
     c_mm: f64,
@@ -338,49 +340,49 @@ pub fn lookup_pipe_wall_m(nps: &str, schedule: PipeSchedule) -> Result<f64, Flan
 /// Curated ASME B16.5-2020 (WN Cl 150–2500 & SW Cl 150–1500) and B16.47-2020 Series A (Cl 150–900).
 const CATALOG_PRESETS: &[CatalogRowMm] = &[
     // --- ASME B16.5-2020 WELD NECK (Class 150) ---
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "2", class: 150, a_mm: 152.4, t_struct_mm: 17.5, rf_od_mm: 91.9, rf_h_mm: 1.6, c_mm: 120.7, hub_base_x_mm: 77.7, len_thru_hub_y_mm: 63.5, pipe_od_mm: 60.3, bolt_count: 4, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "4", class: 150, a_mm: 228.6, t_struct_mm: 22.3, rf_od_mm: 157.2, rf_h_mm: 1.6, c_mm: 190.5, hub_base_x_mm: 134.9, len_thru_hub_y_mm: 76.2, pipe_od_mm: 114.3, bolt_count: 8, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "6", class: 150, a_mm: 279.4, t_struct_mm: 23.8, rf_od_mm: 215.9, rf_h_mm: 1.6, c_mm: 241.3, hub_base_x_mm: 192.0, len_thru_hub_y_mm: 88.9, pipe_od_mm: 168.3, bolt_count: 8, bolt_size_in: "3/4", bolt_hole_mm: 22.4, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "8", class: 150, a_mm: 342.9, t_struct_mm: 26.8, rf_od_mm: 269.7, rf_h_mm: 1.6, c_mm: 298.5, hub_base_x_mm: 246.1, len_thru_hub_y_mm: 101.6, pipe_od_mm: 219.1, bolt_count: 8, bolt_size_in: "3/4", bolt_hole_mm: 22.4, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "12", class: 150, a_mm: 482.6, t_struct_mm: 30.2, rf_od_mm: 381.0, rf_h_mm: 1.6, c_mm: 431.8, hub_base_x_mm: 365.3, len_thru_hub_y_mm: 114.3, pipe_od_mm: 323.9, bolt_count: 12, bolt_size_in: "7/8", bolt_hole_mm: 25.4, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "16", class: 150, a_mm: 596.9, t_struct_mm: 35.0, rf_od_mm: 469.9, rf_h_mm: 1.6, c_mm: 539.8, hub_base_x_mm: 457.2, len_thru_hub_y_mm: 127.0, pipe_od_mm: 406.4, bolt_count: 16, bolt_size_in: "1", bolt_hole_mm: 28.4, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "18", class: 150, a_mm: 635.0, t_struct_mm: 38.1, rf_od_mm: 533.4, rf_h_mm: 1.6, c_mm: 577.9, hub_base_x_mm: 505.0, len_thru_hub_y_mm: 139.7, pipe_od_mm: 457.2, bolt_count: 16, bolt_size_in: "1-1/8", bolt_hole_mm: 31.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "24", class: 150, a_mm: 812.8, t_struct_mm: 46.0, rf_od_mm: 692.2, rf_h_mm: 1.6, c_mm: 749.3, hub_base_x_mm: 663.4, len_thru_hub_y_mm: 152.4, pipe_od_mm: 609.6, bolt_count: 20, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "2", class: 150, a_mm: 152.4, tf_mm: 17.5, rf_od_mm: 91.9, rf_h_mm: 1.6, c_mm: 120.7, hub_base_x_mm: 77.7, len_thru_hub_y_mm: 63.5, pipe_od_mm: 60.3, bolt_count: 4, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "4", class: 150, a_mm: 228.6, tf_mm: 22.3, rf_od_mm: 157.2, rf_h_mm: 1.6, c_mm: 190.5, hub_base_x_mm: 134.9, len_thru_hub_y_mm: 76.2, pipe_od_mm: 114.3, bolt_count: 8, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "6", class: 150, a_mm: 279.4, tf_mm: 23.8, rf_od_mm: 215.9, rf_h_mm: 1.6, c_mm: 241.3, hub_base_x_mm: 192.0, len_thru_hub_y_mm: 88.9, pipe_od_mm: 168.3, bolt_count: 8, bolt_size_in: "3/4", bolt_hole_mm: 22.4, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "8", class: 150, a_mm: 342.9, tf_mm: 26.8, rf_od_mm: 269.7, rf_h_mm: 1.6, c_mm: 298.5, hub_base_x_mm: 246.1, len_thru_hub_y_mm: 101.6, pipe_od_mm: 219.1, bolt_count: 8, bolt_size_in: "3/4", bolt_hole_mm: 22.4, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "12", class: 150, a_mm: 482.6, tf_mm: 30.2, rf_od_mm: 381.0, rf_h_mm: 1.6, c_mm: 431.8, hub_base_x_mm: 365.3, len_thru_hub_y_mm: 114.3, pipe_od_mm: 323.9, bolt_count: 12, bolt_size_in: "7/8", bolt_hole_mm: 25.4, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "16", class: 150, a_mm: 596.9, tf_mm: 35.0, rf_od_mm: 469.9, rf_h_mm: 1.6, c_mm: 539.8, hub_base_x_mm: 457.2, len_thru_hub_y_mm: 127.0, pipe_od_mm: 406.4, bolt_count: 16, bolt_size_in: "1", bolt_hole_mm: 28.4, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "18", class: 150, a_mm: 635.0, tf_mm: 38.1, rf_od_mm: 533.4, rf_h_mm: 1.6, c_mm: 577.9, hub_base_x_mm: 505.0, len_thru_hub_y_mm: 139.7, pipe_od_mm: 457.2, bolt_count: 16, bolt_size_in: "1-1/8", bolt_hole_mm: 31.8, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "24", class: 150, a_mm: 812.8, tf_mm: 46.0, rf_od_mm: 692.2, rf_h_mm: 1.6, c_mm: 749.3, hub_base_x_mm: 663.4, len_thru_hub_y_mm: 152.4, pipe_od_mm: 609.6, bolt_count: 20, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
 
     // --- ASME B16.5-2020 WELD NECK (Class 300) ---
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "4", class: 300, a_mm: 254.0, t_struct_mm: 30.2, rf_od_mm: 157.2, rf_h_mm: 1.6, c_mm: 200.2, hub_base_x_mm: 146.1, len_thru_hub_y_mm: 85.9, pipe_od_mm: 114.3, bolt_count: 8, bolt_size_in: "3/4", bolt_hole_mm: 22.4, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "6", class: 300, a_mm: 317.5, t_struct_mm: 35.0, rf_od_mm: 215.9, rf_h_mm: 1.6, c_mm: 269.7, hub_base_x_mm: 206.2, len_thru_hub_y_mm: 98.6, pipe_od_mm: 168.3, bolt_count: 12, bolt_size_in: "3/4", bolt_hole_mm: 22.4, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "8", class: 300, a_mm: 381.0, t_struct_mm: 39.7, rf_od_mm: 269.7, rf_h_mm: 1.6, c_mm: 330.2, hub_base_x_mm: 260.4, len_thru_hub_y_mm: 111.3, pipe_od_mm: 219.1, bolt_count: 12, bolt_size_in: "7/8", bolt_hole_mm: 25.4, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "12", class: 300, a_mm: 520.7, t_struct_mm: 49.2, rf_od_mm: 381.0, rf_h_mm: 1.6, c_mm: 450.85, hub_base_x_mm: 374.65, len_thru_hub_y_mm: 130.2, pipe_od_mm: 323.85, bolt_count: 16, bolt_size_in: "1-1/8", bolt_hole_mm: 31.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "18", class: 300, a_mm: 711.2, t_struct_mm: 58.9, rf_od_mm: 533.4, rf_h_mm: 1.6, c_mm: 628.65, hub_base_x_mm: 533.4, len_thru_hub_y_mm: 158.8, pipe_od_mm: 457.2, bolt_count: 24, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "24", class: 300, a_mm: 914.4, t_struct_mm: 68.3, rf_od_mm: 692.2, rf_h_mm: 1.6, c_mm: 812.8, hub_base_x_mm: 701.5, len_thru_hub_y_mm: 168.1, pipe_od_mm: 609.6, bolt_count: 24, bolt_size_in: "1-1/2", bolt_hole_mm: 41.1, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "4", class: 300, a_mm: 254.0, tf_mm: 30.2, rf_od_mm: 157.2, rf_h_mm: 1.6, c_mm: 200.2, hub_base_x_mm: 146.1, len_thru_hub_y_mm: 85.9, pipe_od_mm: 114.3, bolt_count: 8, bolt_size_in: "3/4", bolt_hole_mm: 22.4, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "6", class: 300, a_mm: 317.5, tf_mm: 35.0, rf_od_mm: 215.9, rf_h_mm: 1.6, c_mm: 269.7, hub_base_x_mm: 206.2, len_thru_hub_y_mm: 98.6, pipe_od_mm: 168.3, bolt_count: 12, bolt_size_in: "3/4", bolt_hole_mm: 22.4, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "8", class: 300, a_mm: 381.0, tf_mm: 39.7, rf_od_mm: 269.7, rf_h_mm: 1.6, c_mm: 330.2, hub_base_x_mm: 260.4, len_thru_hub_y_mm: 111.3, pipe_od_mm: 219.1, bolt_count: 12, bolt_size_in: "7/8", bolt_hole_mm: 25.4, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "12", class: 300, a_mm: 520.7, tf_mm: 49.2, rf_od_mm: 381.0, rf_h_mm: 1.6, c_mm: 450.85, hub_base_x_mm: 374.65, len_thru_hub_y_mm: 130.2, pipe_od_mm: 323.85, bolt_count: 16, bolt_size_in: "1-1/8", bolt_hole_mm: 31.8, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "18", class: 300, a_mm: 711.2, tf_mm: 58.9, rf_od_mm: 533.4, rf_h_mm: 1.6, c_mm: 628.65, hub_base_x_mm: 533.4, len_thru_hub_y_mm: 158.8, pipe_od_mm: 457.2, bolt_count: 24, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "24", class: 300, a_mm: 914.4, tf_mm: 68.3, rf_od_mm: 692.2, rf_h_mm: 1.6, c_mm: 812.8, hub_base_x_mm: 701.5, len_thru_hub_y_mm: 168.1, pipe_od_mm: 609.6, bolt_count: 24, bolt_size_in: "1-1/2", bolt_hole_mm: 41.1, sw_socket: None },
 
     // --- ASME B16.5-2020 WELD NECK (Class 600 / 900 / 1500 / 2500) ---
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "4", class: 600, a_mm: 273.1, t_struct_mm: 38.1, rf_od_mm: 157.2, rf_h_mm: 6.4, c_mm: 215.9, hub_base_x_mm: 152.4, len_thru_hub_y_mm: 101.6, pipe_od_mm: 114.3, bolt_count: 8, bolt_size_in: "7/8", bolt_hole_mm: 25.4, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "8", class: 600, a_mm: 419.1, t_struct_mm: 55.6, rf_od_mm: 269.7, rf_h_mm: 6.4, c_mm: 349.3, hub_base_x_mm: 273.1, len_thru_hub_y_mm: 133.4, pipe_od_mm: 219.1, bolt_count: 12, bolt_size_in: "1-1/8", bolt_hole_mm: 31.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "12", class: 600, a_mm: 558.8, t_struct_mm: 66.7, rf_od_mm: 381.0, rf_h_mm: 6.4, c_mm: 489.0, hub_base_x_mm: 400.1, len_thru_hub_y_mm: 155.6, pipe_od_mm: 323.9, bolt_count: 20, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "6", class: 900, a_mm: 381.0, t_struct_mm: 55.6, rf_od_mm: 215.9, rf_h_mm: 6.4, c_mm: 317.5, hub_base_x_mm: 235.0, len_thru_hub_y_mm: 139.7, pipe_od_mm: 168.3, bolt_count: 12, bolt_size_in: "1-1/8", bolt_hole_mm: 31.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "8", class: 900, a_mm: 469.9, t_struct_mm: 63.5, rf_od_mm: 269.7, rf_h_mm: 6.4, c_mm: 393.7, hub_base_x_mm: 298.5, len_thru_hub_y_mm: 162.1, pipe_od_mm: 219.1, bolt_count: 12, bolt_size_in: "1-3/8", bolt_hole_mm: 38.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "6", class: 1500, a_mm: 393.7, t_struct_mm: 82.6, rf_od_mm: 215.9, rf_h_mm: 6.4, c_mm: 317.5, hub_base_x_mm: 228.6, len_thru_hub_y_mm: 171.5, pipe_od_mm: 168.3, bolt_count: 12, bolt_size_in: "1-3/8", bolt_hole_mm: 38.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "4", class: 2500, a_mm: 355.6, t_struct_mm: 76.2, rf_od_mm: 157.2, rf_h_mm: 6.4, c_mm: 273.1, hub_base_x_mm: 165.1, len_thru_hub_y_mm: 190.5, pipe_od_mm: 114.3, bolt_count: 8, bolt_size_in: "1-1/2", bolt_hole_mm: 41.1, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "4", class: 600, a_mm: 273.1, tf_mm: 38.1, rf_od_mm: 157.2, rf_h_mm: 6.4, c_mm: 215.9, hub_base_x_mm: 152.4, len_thru_hub_y_mm: 101.6, pipe_od_mm: 114.3, bolt_count: 8, bolt_size_in: "7/8", bolt_hole_mm: 25.4, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "8", class: 600, a_mm: 419.1, tf_mm: 55.6, rf_od_mm: 269.7, rf_h_mm: 6.4, c_mm: 349.3, hub_base_x_mm: 273.1, len_thru_hub_y_mm: 133.4, pipe_od_mm: 219.1, bolt_count: 12, bolt_size_in: "1-1/8", bolt_hole_mm: 31.8, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "12", class: 600, a_mm: 558.8, tf_mm: 66.7, rf_od_mm: 381.0, rf_h_mm: 6.4, c_mm: 489.0, hub_base_x_mm: 400.1, len_thru_hub_y_mm: 155.6, pipe_od_mm: 323.9, bolt_count: 20, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "6", class: 900, a_mm: 381.0, tf_mm: 55.6, rf_od_mm: 215.9, rf_h_mm: 6.4, c_mm: 317.5, hub_base_x_mm: 235.0, len_thru_hub_y_mm: 139.7, pipe_od_mm: 168.3, bolt_count: 12, bolt_size_in: "1-1/8", bolt_hole_mm: 31.8, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "8", class: 900, a_mm: 469.9, tf_mm: 63.5, rf_od_mm: 269.7, rf_h_mm: 6.4, c_mm: 393.7, hub_base_x_mm: 298.5, len_thru_hub_y_mm: 162.1, pipe_od_mm: 219.1, bolt_count: 12, bolt_size_in: "1-3/8", bolt_hole_mm: 38.1, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "6", class: 1500, a_mm: 393.7, tf_mm: 82.6, rf_od_mm: 215.9, rf_h_mm: 6.4, c_mm: 317.5, hub_base_x_mm: 228.6, len_thru_hub_y_mm: 171.5, pipe_od_mm: 168.3, bolt_count: 12, bolt_size_in: "1-3/8", bolt_hole_mm: 38.1, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "4", class: 2500, a_mm: 355.6, tf_mm: 76.2, rf_od_mm: 157.2, rf_h_mm: 6.4, c_mm: 273.1, hub_base_x_mm: 165.1, len_thru_hub_y_mm: 190.5, pipe_od_mm: 114.3, bolt_count: 8, bolt_size_in: "1-1/2", bolt_hole_mm: 41.1, sw_socket: None },
 
     // --- ASME B16.5-2020 SOCKET WELD (NPS 1/2 to 3, Cl 150–1500) ---
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "1/2", class: 150, a_mm: 88.9, t_struct_mm: 9.6, rf_od_mm: 35.1, rf_h_mm: 1.6, c_mm: 60.5, hub_base_x_mm: 30.2, len_thru_hub_y_mm: 15.7, pipe_od_mm: 21.3, bolt_count: 4, bolt_size_in: "1/2", bolt_hole_mm: 15.7, sw_socket: Some((22.2, 10.0)) },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "1", class: 150, a_mm: 108.0, t_struct_mm: 12.6, rf_od_mm: 50.8, rf_h_mm: 1.6, c_mm: 79.2, hub_base_x_mm: 49.3, len_thru_hub_y_mm: 17.5, pipe_od_mm: 33.4, bolt_count: 4, bolt_size_in: "1/2", bolt_hole_mm: 15.7, sw_socket: Some((34.5, 13.0)) },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "2", class: 150, a_mm: 152.4, t_struct_mm: 17.5, rf_od_mm: 91.9, rf_h_mm: 1.6, c_mm: 120.7, hub_base_x_mm: 77.7, len_thru_hub_y_mm: 25.4, pipe_od_mm: 60.3, bolt_count: 4, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: Some((61.9, 17.0)) },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "3", class: 150, a_mm: 190.5, t_struct_mm: 22.3, rf_od_mm: 127.0, rf_h_mm: 1.6, c_mm: 152.4, hub_base_x_mm: 108.0, len_thru_hub_y_mm: 30.2, pipe_od_mm: 88.9, bolt_count: 4, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: Some((90.7, 21.0)) },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "1", class: 300, a_mm: 123.9, t_struct_mm: 15.9, rf_od_mm: 50.8, rf_h_mm: 1.6, c_mm: 88.9, hub_base_x_mm: 53.8, len_thru_hub_y_mm: 26.9, pipe_od_mm: 33.4, bolt_count: 4, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: Some((34.5, 13.0)) },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "2", class: 300, a_mm: 165.1, t_struct_mm: 20.7, rf_od_mm: 91.9, rf_h_mm: 1.6, c_mm: 127.0, hub_base_x_mm: 84.1, len_thru_hub_y_mm: 33.3, pipe_od_mm: 60.3, bolt_count: 8, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: Some((61.9, 17.0)) },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "2", class: 600, a_mm: 165.1, t_struct_mm: 25.4, rf_od_mm: 91.9, rf_h_mm: 6.4, c_mm: 127.0, hub_base_x_mm: 84.1, len_thru_hub_y_mm: 36.6, pipe_od_mm: 60.3, bolt_count: 8, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: Some((61.9, 17.0)) },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "2", class: 1500, a_mm: 215.9, t_struct_mm: 38.1, rf_od_mm: 91.9, rf_h_mm: 6.4, c_mm: 165.1, hub_base_x_mm: 104.6, len_thru_hub_y_mm: 57.2, pipe_od_mm: 60.3, bolt_count: 8, bolt_size_in: "7/8", bolt_hole_mm: 25.4, sw_socket: Some((61.9, 17.0)) },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "1/2", class: 150, a_mm: 88.9, tf_mm: 9.6, rf_od_mm: 35.1, rf_h_mm: 1.6, c_mm: 60.5, hub_base_x_mm: 30.2, len_thru_hub_y_mm: 15.7, pipe_od_mm: 21.3, bolt_count: 4, bolt_size_in: "1/2", bolt_hole_mm: 15.7, sw_socket: Some((22.2, 10.0)) },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "1", class: 150, a_mm: 108.0, tf_mm: 12.6, rf_od_mm: 50.8, rf_h_mm: 1.6, c_mm: 79.2, hub_base_x_mm: 49.3, len_thru_hub_y_mm: 17.5, pipe_od_mm: 33.4, bolt_count: 4, bolt_size_in: "1/2", bolt_hole_mm: 15.7, sw_socket: Some((34.5, 13.0)) },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "2", class: 150, a_mm: 152.4, tf_mm: 17.5, rf_od_mm: 91.9, rf_h_mm: 1.6, c_mm: 120.7, hub_base_x_mm: 77.7, len_thru_hub_y_mm: 25.4, pipe_od_mm: 60.3, bolt_count: 4, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: Some((61.9, 17.0)) },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "3", class: 150, a_mm: 190.5, tf_mm: 22.3, rf_od_mm: 127.0, rf_h_mm: 1.6, c_mm: 152.4, hub_base_x_mm: 108.0, len_thru_hub_y_mm: 30.2, pipe_od_mm: 88.9, bolt_count: 4, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: Some((90.7, 21.0)) },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "1", class: 300, a_mm: 123.9, tf_mm: 15.9, rf_od_mm: 50.8, rf_h_mm: 1.6, c_mm: 88.9, hub_base_x_mm: 53.8, len_thru_hub_y_mm: 26.9, pipe_od_mm: 33.4, bolt_count: 4, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: Some((34.5, 13.0)) },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "2", class: 300, a_mm: 165.1, tf_mm: 20.7, rf_od_mm: 91.9, rf_h_mm: 1.6, c_mm: 127.0, hub_base_x_mm: 84.1, len_thru_hub_y_mm: 33.3, pipe_od_mm: 60.3, bolt_count: 8, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: Some((61.9, 17.0)) },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "2", class: 600, a_mm: 165.1, tf_mm: 25.4, rf_od_mm: 91.9, rf_h_mm: 6.4, c_mm: 127.0, hub_base_x_mm: 84.1, len_thru_hub_y_mm: 36.6, pipe_od_mm: 60.3, bolt_count: 8, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: Some((61.9, 17.0)) },
+    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "2", class: 1500, a_mm: 215.9, tf_mm: 38.1, rf_od_mm: 91.9, rf_h_mm: 6.4, c_mm: 165.1, hub_base_x_mm: 104.6, len_thru_hub_y_mm: 57.2, pipe_od_mm: 60.3, bolt_count: 8, bolt_size_in: "7/8", bolt_hole_mm: 25.4, sw_socket: Some((61.9, 17.0)) },
 
     // --- ASME B16.47-2020 SERIES A WELD NECK (NPS 26–60, Cl 150–900) ---
-    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "26", class: 150, a_mm: 870.0, t_struct_mm: 66.7, rf_od_mm: 749.3, rf_h_mm: 1.6, c_mm: 806.5, hub_base_x_mm: 676.3, len_thru_hub_y_mm: 120.7, pipe_od_mm: 660.4, bolt_count: 24, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "30", class: 150, a_mm: 984.3, t_struct_mm: 73.0, rf_od_mm: 857.3, rf_h_mm: 1.6, c_mm: 914.4, hub_base_x_mm: 781.1, len_thru_hub_y_mm: 136.5, pipe_od_mm: 762.0, bolt_count: 28, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "36", class: 300, a_mm: 1270.0, t_struct_mm: 103.2, rf_od_mm: 1022.4, rf_h_mm: 1.6, c_mm: 1168.4, hub_base_x_mm: 965.2, len_thru_hub_y_mm: 200.0, pipe_od_mm: 914.4, bolt_count: 32, bolt_size_in: "2", bolt_hole_mm: 53.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "48", class: 300, a_mm: 1651.0, t_struct_mm: 131.8, rf_od_mm: 1355.9, rf_h_mm: 1.6, c_mm: 1543.1, hub_base_x_mm: 1282.7, len_thru_hub_y_mm: 223.8, pipe_od_mm: 1219.2, bolt_count: 32, bolt_size_in: "2", bolt_hole_mm: 53.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "36", class: 600, a_mm: 1314.5, t_struct_mm: 123.8, rf_od_mm: 1022.4, rf_h_mm: 6.4, c_mm: 1193.8, hub_base_x_mm: 1031.7, len_thru_hub_y_mm: 244.5, pipe_od_mm: 914.4, bolt_count: 28, bolt_size_in: "2-1/2", bolt_hole_mm: 66.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "36", class: 900, a_mm: 1460.5, t_struct_mm: 171.5, rf_od_mm: 1022.4, rf_h_mm: 6.4, c_mm: 1295.4, hub_base_x_mm: 1073.2, len_thru_hub_y_mm: 298.5, pipe_od_mm: 914.4, bolt_count: 20, bolt_size_in: "3-1/2", bolt_hole_mm: 91.9, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "26", class: 150, a_mm: 870.0, tf_mm: 66.7, rf_od_mm: 749.3, rf_h_mm: 1.6, c_mm: 806.5, hub_base_x_mm: 676.3, len_thru_hub_y_mm: 120.7, pipe_od_mm: 660.4, bolt_count: 24, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "30", class: 150, a_mm: 984.3, tf_mm: 73.0, rf_od_mm: 857.3, rf_h_mm: 1.6, c_mm: 914.4, hub_base_x_mm: 781.1, len_thru_hub_y_mm: 136.5, pipe_od_mm: 762.0, bolt_count: 28, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "36", class: 300, a_mm: 1270.0, tf_mm: 103.2, rf_od_mm: 1022.4, rf_h_mm: 1.6, c_mm: 1168.4, hub_base_x_mm: 965.2, len_thru_hub_y_mm: 200.0, pipe_od_mm: 914.4, bolt_count: 32, bolt_size_in: "2", bolt_hole_mm: 53.8, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "48", class: 300, a_mm: 1651.0, tf_mm: 131.8, rf_od_mm: 1355.9, rf_h_mm: 1.6, c_mm: 1543.1, hub_base_x_mm: 1282.7, len_thru_hub_y_mm: 223.8, pipe_od_mm: 1219.2, bolt_count: 32, bolt_size_in: "2", bolt_hole_mm: 53.8, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "36", class: 600, a_mm: 1314.5, tf_mm: 123.8, rf_od_mm: 1022.4, rf_h_mm: 6.4, c_mm: 1193.8, hub_base_x_mm: 1031.7, len_thru_hub_y_mm: 244.5, pipe_od_mm: 914.4, bolt_count: 28, bolt_size_in: "2-1/2", bolt_hole_mm: 66.8, sw_socket: None },
+    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "36", class: 900, a_mm: 1460.5, tf_mm: 171.5, rf_od_mm: 1022.4, rf_h_mm: 6.4, c_mm: 1295.4, hub_base_x_mm: 1073.2, len_thru_hub_y_mm: 298.5, pipe_od_mm: 914.4, bolt_count: 20, bolt_size_in: "3-1/2", bolt_hole_mm: 91.9, sw_socket: None },
 ];
 
 /// Hydrates a `FlangeGeometrySpec` from an ASME B16.5 / B16.47 Series A preset and applies any
@@ -418,7 +420,10 @@ pub fn resolve_catalog_flange(
     let pipe_od_m = row.pipe_od_mm * MM;
     let bore_b_m = pipe_od_m - 2.0 * pipe_wall_m;
     let a_m = row.a_mm * MM;
-    let t_m = row.t_struct_mm * MM;
+    let tf_m = row.tf_mm * MM;
+    // `ring_thickness_t_m` excludes the raised face, so take it off where the table includes it.
+    let rf_in_tf_m = if pressure_class <= 300 { row.rf_h_mm * MM } else { 0.0 };
+    let t_m = tf_m - rf_in_tf_m;
     let hub_base_x_m = row.hub_base_x_mm * MM;
     let len_y_m = row.len_thru_hub_y_mm * MM;
 
@@ -427,7 +432,7 @@ pub fn resolve_catalog_flange(
             let (sb_mm, sd_mm) = row.sw_socket.unwrap_or((row.pipe_od_mm + 1.0, 13.0));
             let sb_m = sb_mm * MM;
             let g1 = (0.5 * (hub_base_x_m - sb_m)).max(pipe_wall_m);
-            let h = (len_y_m - t_m).max(0.003);
+            let h = (len_y_m - tf_m).max(0.003);
             let min_leg = (1.09 * pipe_wall_m).max(SOCKET_WELD_MIN_FILLET_FLOOR_M);
             (
                 pipe_wall_m,
@@ -441,7 +446,7 @@ pub fn resolve_catalog_flange(
         }
         _ => {
             let g1 = (0.5 * (hub_base_x_m - bore_b_m)).max(pipe_wall_m);
-            let h = (len_y_m - t_m - row.rf_h_mm * MM).max(0.005);
+            let h = (len_y_m - tf_m).max(0.005);
             (pipe_wall_m, g1, h, None, None, None, None)
         }
     };
@@ -785,4 +790,33 @@ pub fn list_catalog_presets() -> Vec<CatalogPresetEntry> {
             bolt_size_in: r.bolt_size_in.to_string(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ASME B16.5: `tf` and the length through hub include the raised face for Class 150/300 and
+    /// exclude it for Class 400 and above. Front face to weld end is then `Y` or `Y + rf`.
+    #[test]
+    fn raised_face_is_counted_once_in_ring_and_hub_lengths() {
+        for (class, rf_included) in [(150, true), (300, true), (600, false)] {
+            let row = CATALOG_PRESETS
+                .iter()
+                .find(|r| r.nps == "4" && r.class == class
+                    && r.standard == FlangeStandard::AsmeB165Ed2020
+                    && r.flange_type == FlangeType::WeldNeck)
+                .unwrap();
+            let spec = resolve_catalog_flange(
+                FlangeStandard::AsmeB165Ed2020, FlangeType::WeldNeck, "4", class, PipeSchedule::Sch40Std, None,
+            )
+            .unwrap();
+            let rf = spec.raised_face_height_m;
+            let ring = if rf_included { row.tf_mm * 1e-3 - rf } else { row.tf_mm * 1e-3 };
+            assert!((spec.ring_thickness_t_m - ring).abs() < 1e-9, "class {class} ring");
+            let overall = rf + spec.ring_thickness_t_m + spec.hub_length_h_m;
+            let expected = row.len_thru_hub_y_mm * 1e-3 + if rf_included { 0.0 } else { rf };
+            assert!((overall - expected).abs() < 1e-9, "class {class}: {overall} vs {expected}");
+        }
+    }
 }
