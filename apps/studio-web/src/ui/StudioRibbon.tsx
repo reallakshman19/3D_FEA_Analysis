@@ -50,6 +50,7 @@ export function StudioRibbon(props: StudioRibbonProps) {
       {/* Left: Brand + Workspace Tabs + Undo/Redo + Scenarios */}
       <div className="flex items-center gap-2">
         <span className="font-semibold tracking-tight text-white">{props.appName}</span>
+        <span className="rounded bg-amber-950 px-1.5 text-[10px] text-amber-200">DEVELOPMENT PREVIEW{new URLSearchParams(location.search).get("kernel")==="current-source"?" · CURRENT-SOURCE ST CANDIDATE":""}</span>
         <div className="flex overflow-hidden rounded-md border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
           <button
             type="button"

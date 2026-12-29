@@ -24,7 +24,7 @@ import type {
 } from "@g3d/core-contracts";
 import type { ViewportPickHit } from "@g3d/viewport-gpu";
 import { lazy,Suspense,useState } from "react";
-import { MATERIAL_PRESETS, studyTargetMaterial } from "./materialLibrary";
+import { MATERIAL_PRESETS, studyTargetMaterial,nominalYieldPa } from "./materialLibrary";
 import { computePipeEndCapThrustN, paToPressure, pressureToPa, type PressureUnit } from "./pvPipingLibrary";
 import { wrcLoadsToWorldWrench } from "./pvNozzleBuilder";
 import { ShellNozzleStudyPanel } from "./ShellNozzleStudyPanel";
@@ -208,7 +208,7 @@ export function SimulateInspector({
         >
           {!MATERIAL_PRESETS.some(m=>m.id===matSelection)&&<option value={matSelection}>{activeMat.name}</option>}
           {MATERIAL_PRESETS.map((m) => (
-            <option key={m.id} value={m.id}>{m.name} (Sy {((m.engineering?.yieldStrengthPa ?? 0) / 1e6).toFixed(0)} MPa)</option>
+            <option key={m.id} value={m.id}>{m.name} ({nominalYieldPa(m)===null?"elastic only; strength held":"nominal Sy "+(nominalYieldPa(m)!/1e6).toFixed(0)+" MPa"})</option>
           ))}
         </select>
       </section>

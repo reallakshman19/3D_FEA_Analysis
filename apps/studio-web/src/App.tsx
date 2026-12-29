@@ -1,4 +1,4 @@
-import {
+import {nominalYieldPa,studyTargetMaterial} from "./ui/materialLibrary"; import {
   APP_NAME,
   DEFAULT_MATERIAL_ID,
   IDENTITY_TRANSFORM,selectShellStressSurface,
@@ -112,7 +112,7 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
   });
 
   const runEpoch=useRef(0);
-  useEffect(()=>{runEpoch.current++;simulationActions?.cancelActiveJob();setActiveMesh(null);setActiveResult(null);setActiveModal(null);setActiveThermal(null);setLinearization(null);setSimError(null);viewportRef.current?.clearFeaResult();},[study,doc.nodes,doc.materials,doc.workplanes,doc.parameters,doc.rootNodeIds]);
+  useEffect(()=>{runEpoch.current++;simulationActions?.cancelActiveJob();setActiveMesh(null);setActiveResult(null);setActiveModal(null);setActiveThermal(null);setLinearization(null);setSimError(null);setPinnedProbes([]);viewportRef.current?.setPinnedProbes([]);viewportRef.current?.clearFeaResult();},[study,doc.nodes,doc.materials,doc.workplanes,doc.parameters,doc.rootNodeIds]);
   const crossOriginIsolated = typeof globalThis.crossOriginIsolated === "boolean" && globalThis.crossOriginIsolated;
   const persistence = useMemo(() => new PersistenceClient({ getBaseDocument: () => useSceneStore.getState().document }), []);
 
@@ -261,7 +261,7 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
       const out = await simulationActions.runStudy(doc, { ...study, targetNodeIds: targets }, progress=>{if(epoch===runEpoch.current)setSimProgress(progress)}); if(epoch!==runEpoch.current)return;
       setActiveMesh(out.mesh); syncPins([]);
       if (out.staticResult) {
-        const nextStyleCtrl = out.staticResult.solverUsed === "rust_shell_cst_dkt" || out.staticResult.solverUsed === "rust_general_shell_cst_dkt" ? { ...feaDisplay, field: "tresca" as const,shellSurface:"envelope" as const } : feaDisplay;
+        const nextStyleCtrl = out.staticResult.solverUsed === "rust_shell_cst_dkt" || out.staticResult.solverUsed === "rust_general_shell_cst_dkt" ? { ...feaDisplay, field: "tresca" as const,shellSurface:"envelope" as const } : nominalYieldPa(studyTargetMaterial(doc,study))===null&&feaDisplay.field==="safety_factor"?{...feaDisplay,field:"von_mises" as const}:feaDisplay;
         if (nextStyleCtrl !== feaDisplay) setFeaDisplay(nextStyleCtrl);
         setActiveResult(out.staticResult); setActiveModal(null); setActiveThermal(out.thermalResult ?? null);
         setAnimationMode("off"); viewportRef.current?.setFeaAnimationMode("off");
@@ -373,7 +373,7 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
           />
           {workspace === "simulate" && (
             <FeaLegendHud
-              result={activeResult} mesh={activeMesh} controls={feaDisplay} animationMode={animationMode}
+              result={activeResult} mesh={activeMesh} strengthAvailable={nominalYieldPa(studyTargetMaterial(doc,study))!==null} controls={feaDisplay} animationMode={animationMode}
               onChange={(next) => { setFeaDisplay(next); if (activeResult && activeMesh) {const style=buildStaticViewportStyle(doc,next,activeResult,activeMesh,study);if(next.shellSurface!==feaDisplay.shellSurface){syncPins([]);viewportRef.current?.setFeaResult(activeMesh,selectShellStressSurface(activeResult,next.shellSurface),style);}else viewportRef.current?.updateFeaStyle(style);} }}
               onChangeAnimation={(m) => { setAnimationMode(m); viewportRef.current?.setFeaAnimationMode(m); }}
             />

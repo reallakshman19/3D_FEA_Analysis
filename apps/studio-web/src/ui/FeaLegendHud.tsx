@@ -18,12 +18,13 @@ export interface FeaLegendHudProps {
   mesh:VolumeMeshPayload|null;
   controls: FeaDisplayControls;
   animationMode: FeaAnimationMode;
+  strengthAvailable?: boolean;
   onChange: (next: FeaDisplayControls) => void;
   onChangeAnimation: (mode: FeaAnimationMode) => void;
 }
 
 export function FeaLegendHud({
-  result, mesh, controls, animationMode, onChange, onChangeAnimation,
+  result, mesh, controls, animationMode, onChange, onChangeAnimation, strengthAvailable=true,
 }: FeaLegendHudProps) {
   const [collapsed, setCollapsed] = useState(false);
   const range=useMemo(()=>result&&mesh?feaSkinRange(mesh,selectShellStressSurface(result,controls.shellSurface),controls.field):null,[result,mesh,controls.field,controls.shellSurface]);
@@ -74,7 +75,7 @@ export function FeaLegendHud({
             <option value="tresca">Tresca Stress Intensity (MPa)</option>
             <option value="max_principal">Max Principal σ1 (MPa)</option>
             <option value="displacement">Total Displacement (mm)</option>
-            <option value="safety_factor">Safety Factor (Yield)</option>
+            <option value="safety_factor" disabled={!strengthAvailable}>Nominal yield ratio {strengthAvailable?"":"(HELD)"}</option>
             <option value="stress_error">Stress Discontinuity Error (MPa)</option>
             <option value="element_quality">Element Quality (Jacobian)</option>
           </select>
@@ -123,8 +124,8 @@ export function FeaLegendHud({
               Iso-bands
             </label>
             <label className="flex items-center gap-1.5 text-slate-300">
-              <input type="checkbox" checked={controls.showYieldExceedance} onChange={(e) => onChange({ ...controls, showYieldExceedance: e.target.checked })} />
-              Yield Flag
+              <input type="checkbox" disabled={!strengthAvailable} checked={strengthAvailable&&controls.showYieldExceedance} onChange={(e) => onChange({ ...controls, showYieldExceedance: e.target.checked })} />
+              Nominal Yield Flag
             </label>
             <label className="flex items-center gap-1.5 text-slate-300">
               <input type="checkbox" checked={controls.showMeshWireframe} onChange={(e) => onChange({ ...controls, showMeshWireframe: e.target.checked })} />

@@ -207,7 +207,6 @@ export const ViewportCanvas = forwardRef<ViewportCanvasHandle, ViewportCanvasPro
               text.textContent =
                 `Von Mises: ${(hit.vonMisesPa / 1e6).toFixed(2)} MPa\n` +
                 `Disp:      ${(hit.displacementMagM * 1000).toFixed(4)} mm\n` +
-                `Safety F.: ${hit.safetyFactor.toFixed(2)}x\n` +
                 `Elem #${hit.elementId} (J=${hit.elementQuality.toFixed(2)})`;
             },
             onFeaPinClick: (hit, mesh) => onFeaPinRef.current?.(hit, mesh),

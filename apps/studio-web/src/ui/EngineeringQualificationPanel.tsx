@@ -4,7 +4,7 @@ export function EngineeringQualificationPanel({mesh}:{mesh:VolumeMeshPayload}){
  return <details className="rounded border border-slate-700 p-2 text-[10px] space-y-1" data-testid="engineering-qualification">
   <summary className="text-sky-300 font-semibold">Engineering evidence / mesh audit</summary>
   <p>{r?.inputSha256&&r.meshSha256?"Input and mesh digests captured":"Input/mesh identity NOT VERIFIED"}; WASM identity {r?.wasmSha256?"recorded":"NOT VERIFIED"}.</p>
-  {r&&<p className="break-all font-mono">Input {r.inputSha256??"—"}<br/>Mesh {r.meshSha256??"—"}</p>}
+  {r&&<p className="break-all font-mono">Input {r.inputSha256??"—"}<br/>Mesh {r.meshSha256??"—"}<br/>Kernel WASM {r.wasmSha256??"—"}<br/>{r.wasmSha256==="6a5a1bc60c81e85d37342adacec370aeaa2bbf723844e6bfdbe7d37381259bce"?"Legacy snapshot · original source not current": "Kernel hash recorded · engineering status unverified"}</p>}
   {q&&<>
    <p>Topology screen: {q.topology.status}; {q.topology.connectedComponents??"—"} components, {q.topology.unusedNodes??"—"} unused nodes, {q.topology.orientationConflicts??"—"} orientation conflicts, {q.topology.nonManifoldIncidences??"—"} nonmanifold incidences.</p>
    {q.topology.reasons.map((s,i)=><p className="text-amber-300" key={i}>{s}</p>)}

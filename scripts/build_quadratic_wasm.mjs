@@ -1,3 +1,4 @@
+import {inventory} from "./verify_runtime_manifest.mjs";
 import {mkdirSync,readFileSync,writeFileSync,readdirSync,statSync,cpSync,rmSync} from "node:fs";
 import {resolve,join,relative} from "node:path";
 import {spawnSync} from "node:child_process";
@@ -23,6 +24,6 @@ for(const mode of ["st","mt"]){
  if(mode==="st"&&memoryImports.length!==0)throw Error("ST unexpectedly imports memory");
 
  for(const f of walk(out)){const rel=relative(out,f).replaceAll("\\","/");if(rel.endsWith(".js")||rel.endsWith(".wasm")){const d=join(dest,rel);mkdirSync(resolve(d,".."),{recursive:true});cpSync(f,d);}}
- variants[mode]={module:relative(publicRoot,join(dest,"quadratic_kernel.js")).replaceAll("\\","/"),wasm:relative(publicRoot,join(dest,"quadratic_kernel_bg.wasm")).replaceAll("\\","/"),sha256:sha,bytes:bytes.length,memoryLimitBytes:mode==="mt"?1717960704:null};
+ variants[mode]={module:relative(publicRoot,join(dest,"quadratic_kernel.js")).replaceAll("\\","/"),wasm:relative(publicRoot,join(dest,"quadratic_kernel_bg.wasm")).replaceAll("\\","/"),sha256:sha,bytes:bytes.length,memoryLimitBytes:mode==="mt"?1717960704:null,buildFlags:{args:args.map(a=>a===out?"<output>":a),rustFlags:env.RUSTFLAGS}};
 }
-writeFileSync(join(publicRoot,"manifest.json"),JSON.stringify({schema:"g3d-quadratic-runtime/1",sourceCommit,sourceTree,rustc,wasmPack,variants},null,2)+"\n");console.log(variants);
+writeFileSync(join(publicRoot,"manifest.json"),JSON.stringify({schema:"g3d-quadratic-runtime/1",sourceCommit,sourceTree,rustc,wasmPack,variants,files:inventory(publicRoot)},null,2)+"\n");console.log(variants);
