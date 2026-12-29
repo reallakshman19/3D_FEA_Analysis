@@ -38,8 +38,8 @@ export function bearingSurfaceMeasure(points:readonly Point[]):{area:number;trib
   for(const tri of subdivisions){
     for(const [r,s,w] of q){
       const l=[1-r-s,r,s];
-      const x=tri.reduce((sum,i,j)=>sum+l[j]*reference[i][0],0);
-      const y=tri.reduce((sum,i,j)=>sum+l[j]*reference[i][1],0);
+      const x=tri.reduce<number>((sum,i,j)=>sum+l[j]*reference[i][0],0);
+      const y=tri.reduce<number>((sum,i,j)=>sum+l[j]*reference[i][1],0);
       const da=w*jacobian(x,y)/4;
       tri.forEach((i,j)=>{tributary[i]+=l[j]*da;});
     }
