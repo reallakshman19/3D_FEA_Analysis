@@ -115,7 +115,8 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
         if(study.bearingStudy&&(!targetNode||study.bearingStudy.geometryKey!==attachmentGeometryKey(targetNode)||study.analysisType!=="linear_static"))throw Error("Reapply bearing setup for current CAD.");
         const pvThick = typeof targetNode?.metadata?.pvWtM === "number" ? targetNode.metadata.pvWtM : undefined;
         const nozzleProfile=nozzleMeshProfile(targetNode,isGeneralShell&&Boolean(study.meshSettings.useEquivalentRigidFootprint),!isGeneralShell);
-        if(nozzleProfile&&study.branchFlex?.connection==="branch"&&(isGeneralShell||study.meshSettings.useSaddleRingRefinement===true&&study.meshSettings.elementOrder===2))nozzleProfile.exactBranchMidsurface=true;
+        // Source-bound open branch identity is needed for the physical Tet10 cap audit even without saddle refinement.
+        if(nozzleProfile&&study.branchFlex?.connection==="branch"&&(isGeneralShell||study.meshSettings.elementOrder===2))nozzleProfile.exactBranchMidsurface=true;
         if(nozzleProfile&&isGeneralShell&&(!nozzleProfile.padThicknessM||nozzleProfile.padUnrolledWidthM))nozzleProfile.trunnionProjectionM=closedTrunnionProjection(targetNode,study);
         if(isGeneralShell&&nozzleProfile?.padUnrolledWidthM&&!nozzleProfile.trunnionProjectionM)throw Error("Wrapped-pad shell FE requires centred hollow trunnion with source end/cap groups and cap wrench; other load configurations require qualification.");
         const shoeProfile=shoeMeshProfile(targetNode);

@@ -12,7 +12,8 @@ CAP="Branch flexibility k · EPRI TR-110996"
 ROW=re.compile(r"LC7–9 both ends fixed; k =")
 TIERS=[("draft",None),("standard",None),("fine",None)]
 # Same far field, controlled saddle sizing after the preset sweep; no fitting.
-SADDLE=[("saddle-3",3.0),("saddle-2",2.0)]
+SADDLE=[("saddle-3",3.0),("saddle-2",2.0),("saddle-1.333",4/3)]
+SOLID_LOCAL=[("saddle-4.5",4.5),("saddle-3",3.0),("saddle-2",2.0)]
 def author(p,out,form):
     p.get_by_role("button",name="+ PV / Piping",exact=True).click()
     p.get_by_role("button",name="Nozzle / Trunnion / Lug on Shell").click()
@@ -53,14 +54,20 @@ def sweep(browser,url,out,form,local):
     rows=[]
     try:
         panel=author(p,out,form)
-        for name,h in TIERS+(SADDLE if local else []):
+        for name,h in TIERS+(SADDLE if form=="shell_5dof" and local else SOLID_LOCAL if form=="tet10" else []):
             d=out/name;d.mkdir(exist_ok=True)
+            # A prior WASM allocation refusal can leave the renderer/mesher high-water state.
+            # Re-author the identical case in a fresh browser context before another level.
+            if rows and rows[-1]["status"]=="HELD":
+                p.close();restart=d/"fresh";restart.mkdir(exist_ok=True)
+                p=open_app(browser,url,restart);p.on("pageerror",lambda e:errors.append(str(e)))
+                panel=author(p,restart,form)
             r={"formulation":form,"level":name,"status":"NOT_RUN"}
             try:
                 preset="custom" if h is not None else name
                 p.get_by_label("Mesh density preset").select_option(preset)
                 if h is not None:
-                    for lab,x in [("Min size (mm)",h),("Max size (mm)",34),("Junction size (mm)",h)]:p.get_by_label(lab,exact=True).fill(str(x))
+                    for lab,x in [("Min size (mm)",h),("Max size (mm)",34 if form=="shell_5dof" else 60),("Junction size (mm)",h)]:p.get_by_label(lab,exact=True).fill(str(x))
                     p.get_by_label("Refine exact saddle ring").check()
                 q=panel.get_by_text(ROW)
                 expect(q).to_have_count(0,timeout=15000) # no inherited/stale cap result
@@ -92,6 +99,7 @@ def sweep(browser,url,out,form,local):
                     r.update(status="SOLVED_DIAGNOSTIC",k=v["flexibilityK"],kErrorPct=100*(v["flexibilityK"]/REF_K-1),rotationRad=v["rotationRad"],beamRotationRad=v["beamRotationRad"],beamAudit=v["beamAudit"],capNodeCentroidM=v["capNodeCentroidM"],dofCount=a["dofCount"],solver=a["solver"],elements=int(m[1].replace(",","")),nodes=int(m[2].replace(",","")),meshSha=mh[1],meshAudit=audit,engineeringAudit=evidence)
                     # Tet10 same-deck independent solver. Shell INP is an alternative, not DKT parity.
                     if form=="tet10":
+                        assert "Physical cap:" in audit, "Source-bound solid cap audit missing"
                         e=export_inp(p,d)
                         r.update(deck=e["deck"],deckReceipt=e["receipt"],deckStatus=e["export"]["status"])
                 p.screenshot(path=str(d/"result.png"))
