@@ -78,6 +78,16 @@ def deck_signed_wrench(deck,origin=(0,0,0),radial_axis=None):
             if norm>1e-10:radial+=sum(x*y for x,y in zip(f,rp))/norm
     return {"forceN":F,"momentNm":M,"radialPressureProjectionN":radial if radial_axis else None}
 
+def count_deck_elements(deck):
+    count=0;active=False
+    for line in deck.read_text().splitlines():
+        if line.startswith("**"):continue
+        if line.startswith("*"):
+            active=line.split(",")[0].upper()=="*ELEMENT";continue
+        if active and line.strip():count+=1
+    assert count>0,"No serialized elements"
+    return count
+
 def max_frd_displacement(path):
     ds=[]; active=False
     for line in path.read_text(errors="replace").splitlines():
@@ -100,7 +110,10 @@ def run_case(browser,url,name,path,ccx):
     page.on("pageerror",lambda e:errors.append(str(e)))
     def downloaded(d):
         p=path/d.suggested_filename
-        if p.exists():p=path/("reopened-"+d.suggested_filename)
+        if p.exists():
+            n=2
+            while (path/(f"repeat-{n}-"+d.suggested_filename)).exists():n+=1
+            p=path/(f"repeat-{n}-"+d.suggested_filename)
         d.save_as(str(p));downloads.append(p)
     page.on("download",downloaded)
     result={"case":name,"status":"NOT_RUN"}
@@ -238,6 +251,40 @@ def run_case(browser,url,name,path,ccx):
         assert abs(g2-g)/g<=.005,(g,g2)
         result["reopen_solved"]=True
         result["reopen_receipt"]={"inputSha256":r2["receipt"]["inputSha256"],"meshSha256":r2["receipt"]["meshSha256"],"wasmSha256":r2["receipt"]["wasmSha256"],"maxDisplacementM":g2,"differencePct":100*abs(g2-g)/g}
+        if name=="box_pressure":
+            # Exercise the actual mesh qualification tracker with three distinct authored
+            # density settings. Independent deck counts/receipts are retained.
+            level_data=[{"preset":"draft","displacementM":g2,"meshSha256":r2["receipt"]["meshSha256"],
+                         "elements":count_deck_elements(deck)}]
+            for preset in ("standard","fine"):
+                page.get_by_label("Mesh density preset").select_option(preset)
+                expect(inp).to_be_disabled(timeout=20000)
+                page.get_by_role("button",name="Mesh & Solve",exact=True).click(timeout=30000)
+                expect(inp).to_be_enabled(timeout=240000)
+                n_downloads=len(downloads)
+                inp.click()
+                deadline=time.monotonic()+45
+                while len(downloads)<n_downloads+2 and time.monotonic()<deadline:page.wait_for_timeout(300)
+                dp=next((p for p in downloads[n_downloads:] if p.suffix==".inp"),None)
+                rr=next((p for p in downloads[n_downloads:] if p.name.endswith(".receipt.json")),None)
+                assert dp and rr, f"{preset}: missing actual exports"
+                r=json.loads(rr.read_text())
+                assert r["status"]=="mapped_static",r.get("reasons")
+                level_data.append({"preset":preset,"displacementM":r["solverSummary"]["maxDisplacementM"],"meshSha256":r["receipt"]["meshSha256"],"elements":count_deck_elements(dp)})
+                panel=page.get_by_test_id("engineering-qualification")
+                if not panel.evaluate("(e)=>e.open"):panel.locator("summary").click()
+                level_data[-1]["panelText"]=panel.inner_text()
+                page.screenshot(path=str(path/f"06-{preset}-mesh.png"))
+            result["mesh_levels"]=level_data
+            assert len({x["meshSha256"] for x in level_data})==3
+            assert all(a["elements"]<b["elements"] for a,b in zip(level_data,level_data[1:])),level_data
+            v=[x["displacementM"] for x in level_data]
+            last_pct=100*abs(v[2]-v[1])/abs(v[1])
+            result["last_mesh_change_pct"]=last_pct
+            qualified=level_data[-1]["panelText"]
+            # A legitimate large change must remain HELD, not masquerade as convergence.
+            assert "(3/3 levels)" in qualified and ("last_change_screen" if last_pct<=3 else "held") in qualified,qualified
+            assert last_pct<=3,f"Box pressure displacement refinement changed {last_pct:.4g}%"
         result["status"]="WITHIN"
     except Exception as exc:
         result.update(status="HELD",error=str(exc))
