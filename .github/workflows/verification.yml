@@ -29,3 +29,53 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --release --locked
+  # Source-reference replay only. Does not certify this application's FEA.
+  # A source-native miss remains visible but is not a new merge gate.
+  calculix-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: reallakshman19/LAFEA-Empirical-WRC
+          ref: 9969499ef30a2cdacb72538f14665091cde3c36f
+          path: source-reference
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned source dependencies
+        working-directory: source-reference
+        run: npm ci --ignore-scripts
+      - name: Install pinned native reference solver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y calculix-ccx=2.21-1
+          dpkg-query -W calculix-ccx
+      - name: Replay pinned reference (seven in-scope cases and NC01)
+        working-directory: source-reference
+        env:
+          CCX: /usr/bin/ccx
+          OMP_NUM_THREADS: '1'
+        run: |
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = 9969499ef30a2cdacb72538f14665091cde3c36f
+          mkdir -p "${RUNNER_TEMP}/calculix-reference"
+          # Flange requires a separately pinned Advanced_Analysis checkout.
+          # Do not use --write: tracked source results are historical evidence.
+          set +e
+          node tools/calculix/run.mjs --case cylinder,skirt-t1,buckling-b2,nozzle,shoe,trunnion,branch --jobs 2 --out "${RUNNER_TEMP}/calculix-reference" 2>&1 | tee "${RUNNER_TEMP}/calculix-reference/replay.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          printf 'Reference harness exit code: %s\nFlange: NOT RUN (separate source dependency).\nNot a validation of the candidate solver.\n' "$status" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            echo "::warning::Pinned source-reference replay reported a failure; inspect raw logs."
+          fi
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: calculix-pinned-reference
+          path: ${{ runner.temp }}/calculix-reference
+          if-no-files-found: warn

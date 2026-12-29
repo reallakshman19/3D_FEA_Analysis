@@ -21,6 +21,10 @@ describe("Hydrostatic cylinder end thrust",()=>{
   expect(cylinderBucklingEndLoads({...study,bucklingCylinder:{...study.bucklingCylinder!,closedEndThrust:undefined}},shell)).toEqual([]);
   expect(()=>cylinderBucklingEndLoads(study,{...shell,physicalGroups:[]})).toThrow("both distinct");
   expect(()=>cylinderBucklingEndLoads(study,{...shell,physicalGroups:[...shell.physicalGroups,shell.physicalGroups[0]]})).toThrow("both distinct");
+  for(const mesh of [shell,solid]){
+   const overlapping={...mesh,physicalGroups:[groups[0],{...groups[1],nodeIndices:groups[0].nodeIndices}]};
+   expect(()=>cylinderBucklingEndLoads(study,overlapping)).toThrow("end groups overlap");
+  }
   expect(()=>cylinderBucklingEndLoads(study,{...shell,physicalGroups:shell.physicalGroups.map(g=>({...g,edgeSegments:undefined}))})).toThrow("rim edges");
  });
 });
