@@ -41,3 +41,4 @@ export * from "./meshQualification";
 export * from "./engineeringCanonical";
 export * from "./faceRevisionWitness";
 export * from "./quadraticMesh";
+export * from "./quadraticRigidCap";

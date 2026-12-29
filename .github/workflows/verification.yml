@@ -213,8 +213,11 @@ jobs:
         if: success() || failure()
       - run: python scripts/verify_quadratic_shoe.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/nx04-shoe"
         if: success() || failure()
-      - run: python scripts/verify_quadratic_trunnion.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/nx04-ex"
+      - id: nx04_ex
+        run: python scripts/verify_quadratic_trunnion.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/nx04-ex"
         if: success() || failure()
+      - run: python scripts/verify_quadratic_moments.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/nx04-moments"
+        if: always() && steps.nx04_ex.outcome == 'success'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -238,4 +241,31 @@ jobs:
         with:
           name: nx04-physical-ex
           path: ${{ runner.temp }}/nx04-ex
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nx04-moment-ML
+          path: ${{ runner.temp }}/nx04-moments/ML-*
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nx04-moment-MC
+          path: ${{ runner.temp }}/nx04-moments/MC-*
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nx04-moment-MT
+          path: ${{ runner.temp }}/nx04-moments/MT-*
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nx04-moment-summary
+          path: |
+            ${{ runner.temp }}/nx04-moments/summary.json
+            ${{ runner.temp }}/nx04-moments/blank.png
+            ${{ runner.temp }}/nx04-moments/authored-parameters.png
           if-no-files-found: warn

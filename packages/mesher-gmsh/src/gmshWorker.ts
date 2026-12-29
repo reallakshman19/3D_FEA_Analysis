@@ -16,6 +16,7 @@ import { GmshMesherSession } from "./mesherSession";
 export type GmshWorkerReq =
   | WorkerRequest<"init", null>
   | WorkerRequest<"generateVolumeMesh", { brepBytes: Uint8Array; settings: FeaMeshSettings; faceTagMap: Record<number, string> }>
+  | WorkerRequest<"meshQuadraticTrunnionHalf",{brepBytes:Uint8Array;request:QuadraticTrunnionRequest}>
   | WorkerRequest<"meshQuadraticTrunnion",{brepBytes:Uint8Array;request:QuadraticTrunnionRequest}>
   | WorkerRequest<"meshQuadraticShoe",{brepBytes:Uint8Array;request:QuadraticShoeRequest}>
   | WorkerRequest<"meshQuadraticCad",{brepBytes:Uint8Array;divisions:number}>
@@ -69,6 +70,9 @@ self.onmessage = async (ev: MessageEvent<GmshWorkerReq>) => {
         collectVolumeMeshTransferables(mesh)
       );
       return;
+    }
+    if(req.type==="meshQuadraticTrunnionHalf"){
+      const result=await meshQuadraticTrunnionCad(req.payload.brepBytes,req.payload.request,true);self.postMessage({reqId:req.reqId,kind:"response",ok:true,result} satisfies WorkerResponse);return;
     }
     if(req.type==="meshQuadraticTrunnion"){
       const result=await meshQuadraticTrunnionCad(req.payload.brepBytes,req.payload.request);self.postMessage({reqId:req.reqId,kind:"response",ok:true,result} satisfies WorkerResponse);return;
