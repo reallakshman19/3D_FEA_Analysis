@@ -7,7 +7,7 @@ import {RadialThermalPanel} from "./RadialThermalPanel";
 import {HarmonicCylinderPanel} from "./HarmonicCylinderPanel";
 import { faceBindingKey } from "@g3d/core-contracts";
 import type {
-  SpoolMeshOptions,QuadraticSpoolExport,QuadraticCadReport,ShoeMeshOptions,QuadraticShoeExport,TrunnionMeshOptions,QuadraticTrunnionExport,SolidKernelPort,SphereWrcInput,SphereWrcEvaluation,FeaConstraint,
+  SpoolMeshOptions,QuadraticSpoolExport,QuadraticCadReport,ShoeMeshOptions,QuadraticShoeExport,TrunnionMeshOptions,QuadraticTrunnionExport,QuadraticTrunnionMomentExport,SolidKernelPort,SphereWrcInput,SphereWrcEvaluation,FeaConstraint,
   FeaLoad,
   FeaResultPayload,
   FeaStudySpec,
@@ -41,7 +41,7 @@ export interface SimulationRunOutput {
 }
 
 export interface SimulationActions {
-  evaluateSphericalWrc?:(x:SphereWrcInput)=>Promise<SphereWrcEvaluation>; exportQuadraticSpool?:(doc:Generic3dDocument,id:string,options:SpoolMeshOptions)=>Promise<QuadraticSpoolExport>; inspectQuadraticCad?:(doc:Generic3dDocument,id:string,n:number)=>Promise<QuadraticCadReport>; exportQuadraticShoe?:(doc:Generic3dDocument,id:string,o:ShoeMeshOptions)=>Promise<QuadraticShoeExport>; exportQuadraticTrunnion?:(doc:Generic3dDocument,id:string,o:TrunnionMeshOptions)=>Promise<QuadraticTrunnionExport>;
+  evaluateSphericalWrc?:(x:SphereWrcInput)=>Promise<SphereWrcEvaluation>; exportQuadraticSpool?:(doc:Generic3dDocument,id:string,options:SpoolMeshOptions)=>Promise<QuadraticSpoolExport>; inspectQuadraticCad?:(doc:Generic3dDocument,id:string,n:number)=>Promise<QuadraticCadReport>; exportQuadraticShoe?:(doc:Generic3dDocument,id:string,o:ShoeMeshOptions)=>Promise<QuadraticShoeExport>; exportQuadraticTrunnion?:(doc:Generic3dDocument,id:string,o:TrunnionMeshOptions,action?:"FA"|"ML"|"MC"|"MT")=>Promise<QuadraticTrunnionExport|QuadraticTrunnionMomentExport>;
   runStudy: (doc: Generic3dDocument, study: FeaStudySpec, onProgress: (ev: WorkerProgress) => void) => Promise<SimulationRunOutput>;
   sliceVolumeMesh?: (mesh: VolumeMeshPayload, result: FeaResultPayload, scalarArray: Float32Array, planeNormal: Vec3, planeOffset: number) => Promise<VolumetricSlicePayload>;
   linearizeStress?: (mesh: VolumeMeshPayload, result: FeaResultPayload, pointA: Vec3, pointB: Vec3, numSamples?: number) => Promise<StressLinearizationPayload>;
@@ -60,7 +60,7 @@ export interface SimulateInspectorProps {
   activeResult: FeaResultPayload | null; activeMesh?:VolumeMeshPayload|null;
   activeThermal?:ThermalResultPayload|null;
   simRunning?: boolean;
-  evaluateSphericalWrc?:(x:SphereWrcInput)=>Promise<SphereWrcEvaluation>; exportQuadraticSpool?:(doc:Generic3dDocument,id:string,options:SpoolMeshOptions)=>Promise<QuadraticSpoolExport>; inspectQuadraticCad?:(doc:Generic3dDocument,id:string,n:number)=>Promise<QuadraticCadReport>; exportQuadraticShoe?:(doc:Generic3dDocument,id:string,o:ShoeMeshOptions)=>Promise<QuadraticShoeExport>; exportQuadraticTrunnion?:(doc:Generic3dDocument,id:string,o:TrunnionMeshOptions)=>Promise<QuadraticTrunnionExport>;
+  evaluateSphericalWrc?:(x:SphereWrcInput)=>Promise<SphereWrcEvaluation>; exportQuadraticSpool?:(doc:Generic3dDocument,id:string,options:SpoolMeshOptions)=>Promise<QuadraticSpoolExport>; inspectQuadraticCad?:(doc:Generic3dDocument,id:string,n:number)=>Promise<QuadraticCadReport>; exportQuadraticShoe?:(doc:Generic3dDocument,id:string,o:ShoeMeshOptions)=>Promise<QuadraticShoeExport>; exportQuadraticTrunnion?:(doc:Generic3dDocument,id:string,o:TrunnionMeshOptions,action?:"FA"|"ML"|"MC"|"MT")=>Promise<QuadraticTrunnionExport|QuadraticTrunnionMomentExport>;
   onStudyChange: (next: FeaStudySpec) => void;
   onAssignMaterial: (material: MaterialSpec) => void;
   onRunSimulation?: () => void;

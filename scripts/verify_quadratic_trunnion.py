@@ -58,6 +58,10 @@ def main():
         for k,v in [("Inside Dia (mm)",173.1),("Wall Thick t (mm)",27.8),("Run / Shell L (mm)",1460),("Station x (mm)",730),("Angle (° around X)",0),("Att. OD (mm)",168.275),("Att. Wall (mm)",10.97),("Attachment projection H (mm)",300),("Unrolled pad extension (mm, 0=off)",88),("Pad t (mm)",13),("Pad CAD sections",32)]:page.get_by_label(k,exact=True).fill(str(v))
         page.get_by_label("ASME / Pipe Material").select_option("mat_sa516_70");page.screenshot(path=str(out/"authored-parameters.png"));page.get_by_role("button",name="Create 3D Equipment").click();page.get_by_role("button",name="Simulate",exact=True).click()
         title=page.get_by_text("Quadratic wrapped EX · symmetric FA benchmark",exact=True);expect(title).to_be_visible(timeout=60000);title.click()
+        # Preserve actual UI-authored STEP for CAD diagnostics even if the
+        # bounded BRep-to-mesh geometry gate correctly refuses a run.
+        with page.expect_download(timeout=90000) as exported:page.get_by_role("button",name=".STEP",exact=True).click()
+        exported.value.save_as(str(out/"authored-ex.step"))
         for side,fine,wall,pad in [(4,.35,2,1),(5,.2,3,1),(6,.12,4,2)]:
             folder=out/f"n{side}-f{fine}-w{wall}-p{pad}";folder.mkdir(exist_ok=True);downloads=[]
             def handler(d):d.save_as(str(folder/d.suggested_filename));downloads.append(d.suggested_filename)

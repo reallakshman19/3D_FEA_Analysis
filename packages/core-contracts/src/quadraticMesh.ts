@@ -67,3 +67,15 @@ export interface QuadraticTrunnionMesh {
 
 export type TrunnionMeshOptions=Pick<QuadraticTrunnionRequest,"sideDivisions"|"fineRatio"|"coarseRatio"|"wallLayers"|"padLayers"|"tubeLayers">;
 export interface QuadraticTrunnionExport {deck:string;receipt:{schema:string;status:string;nodeId:string;meshSha256:string|null;mesh:QuadraticTrunnionMesh;load:{fullForceN:number;quarterForceN:number;masterNode:number;material:{youngsModulusPa:number;poissonsRatio:number}}}}
+
+/** EX physical half across transverse plane: carries separate even/odd
+ * moment fixtures. A stress reading at a CAD location is not a code check. */
+export interface QuadraticTrunnionHalfMesh {
+ schema:"g3d-quadratic-trunnion-half/1";request:QuadraticTrunnionRequest;coordinates:Vec3[];cells:QuadraticCell[];
+ cad:QuadraticTrunnionMesh["cad"]&{halfGaugeFaceTags:number[]};
+ faces:Record<"symZ"|"ends"|"cap"|"physicalExterior",QuadraticFace[]>;
+ gauges:{location:"A"|"D";surface:"outer"|"inner";node:number;pointM:Vec3;angleRad:number;distanceM:number;touchingCells:number[]}[];
+ topology:QuadraticSpoolMesh["topology"];
+}
+
+export interface QuadraticTrunnionMomentExport {deck:string;receipt:{schema:string;status:string;nodeId:string;meshSha256:string|null;mesh:QuadraticTrunnionHalfMesh;load:{action:"ML"|"MC"|"MT";material:{youngsModulusPa:number;poissonsRatio:number};kinematics:import("./quadraticRigidCap").CapKinematics;physicalNodeCount:number;translationReference:number;rotationReference:number;tied:number}}}
