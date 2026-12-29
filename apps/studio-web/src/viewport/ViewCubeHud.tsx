@@ -77,6 +77,9 @@ export const ViewCubeHud = forwardRef<ViewCubeHandle, ViewCubeHudProps>(function
         </div>
       </div>
 
+      <select aria-label="Standard view" title="Choose any view, including the hidden cube faces" defaultValue="" onChange={e=>{const v=e.target.value as StandardViewPreset;if(v)onSelectView(v);e.target.value="";}} className="rounded border border-slate-700 bg-slate-950/90 px-1 py-0.5 text-[10px] text-slate-200">
+        <option value="" disabled>Choose view</option>{CUBE_FACES.map(f=><option key={f.preset} value={f.preset}>{f.label}</option>)}<option value="iso">ISO</option>
+      </select>
       <div className="flex items-center gap-1 rounded-md border border-slate-700/80 bg-slate-950/90 p-0.5 font-mono text-[10px] shadow-lg backdrop-blur">
         <button type="button" onClick={() => onSelectView("iso")} title="Isometric view" className="rounded px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white">ISO</button>
         <button type="button" onClick={onFitView} title="Fit all geometry (F)" className="rounded px-1.5 py-0.5 text-slate-300 hover:bg-slate-800 hover:text-white">FIT</button>
