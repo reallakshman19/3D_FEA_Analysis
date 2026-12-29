@@ -15,6 +15,10 @@ def author(page):
         for k,v in [("Size X",600),("Size Y",400),("Size Z",300),("Pos X (mm)",position),("Pos Y (mm)",100),("Pos Z (mm)",-50)]:
             page.get_by_label(k,exact=True).fill(str(v))
         page.get_by_label("Body engineering material").select_option(material)
+        if i==0:
+            page.get_by_role("button",name="Simulate",exact=True).click()
+            expect(page.get_by_text("Bonded beam cut · two solid bodies",exact=True)).to_have_count(0)
+            page.get_by_role("button",name="Model",exact=True).click()
     page.get_by_role("button",name="Simulate",exact=True).click()
     page.get_by_text("Bonded beam cut · two solid bodies",exact=True).click()
 
