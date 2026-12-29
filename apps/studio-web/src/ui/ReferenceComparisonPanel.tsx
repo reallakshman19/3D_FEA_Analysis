@@ -1,16 +1,26 @@
-import {useState} from "react";
+import {useRef,useState} from "react";
 import {compareNativeReference,type ReferenceComparison} from "@g3d/core-contracts";
 
 export default function ReferenceComparisonPanel(){
  const [reference,setReference]=useState<unknown>(null),[candidate,setCandidate]=useState<unknown>(null);
  const [hash,setHash]=useState<string|undefined>(),[tol,setTol]=useState(""),[result,setResult]=useState<ReferenceComparison|null>(null),[error,setError]=useState("");
+ const referenceRead=useRef(0),candidateRead=useRef(0);
  async function read(file:File|undefined,isReference:boolean){
+  const epoch=isReference?referenceRead:candidateRead,sequence=++epoch.current;
   if(isReference){setReference(null);setHash(undefined);}else setCandidate(null);
   setResult(null);setError("");
   if(!file)return;
   try{const bytes=await file.arrayBuffer(),parsed:unknown=JSON.parse(new TextDecoder().decode(bytes));
-   if(isReference){const digest=await crypto.subtle.digest("SHA-256",bytes);setHash(Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,"0")).join(""));setReference(parsed);}else setCandidate(parsed);
-  }catch(e){setError(String(e));}
+   if(sequence!==epoch.current)return;
+   if(isReference){
+    let digest:string|undefined;
+    if(globalThis.crypto?.subtle){
+     try{const d=await crypto.subtle.digest("SHA-256",bytes);digest=Array.from(new Uint8Array(d),v=>v.toString(16).padStart(2,"0")).join("");}catch{/* Compare without a hash if hashing is unavailable. */}
+    }
+    if(sequence!==epoch.current)return;
+    setHash(digest);setReference(parsed);if(!digest)setError("SHA-256 unavailable; the comparison can proceed with unverified reference bytes.");
+   }else setCandidate(parsed);
+  }catch(e){if(sequence===epoch.current)setError(String(e));}
  }
  function compare(){setError("");setResult(null);
   try{if(!tol.trim())throw Error("Enter a comparison tolerance.");setResult(compareNativeReference(reference,candidate,{tolerancePct:Number(tol),referenceSha256:hash}));}catch(e){setError(String(e));}
