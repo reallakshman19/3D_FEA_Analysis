@@ -79,11 +79,11 @@ mod tests{
  fn shoe_reference_kinematics_keeps_signed_off_plane_force_motion(){
   // A translated rigid base with two nonzero rotations and a separate
   // reference point; rotational shift must use the reference coordinate.
-  let p=reference_motion([1.,2.,3.],[2.,-3.,4.],[.1,.2,.3],[.1,.2,.4]);
-  assert!((p[0]-.7).abs()<1e-13);
+  let p=reference_motion([1.,2.,3.],[2.,-3.,4.],[0.1,0.2,0.3],[0.1,0.2,0.4]);
+  assert!((p[0]-0.7).abs()<1e-13);
   assert!((p[1]-1.8).abs()<1e-13);
   assert!((p[2]-3.).abs()<1e-13);
-  let p=reference_motion([1.,2.,3.],[2.,-3.,4.],[.1,.2,.3],[.1,.2,.3]);
+  let p=reference_motion([1.,2.,3.],[2.,-3.,4.],[0.1,0.2,0.3],[0.1,0.2,0.3]);
   assert_eq!(p,[1.,2.,3.]);
  }
 }
