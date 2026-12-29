@@ -1,15 +1,15 @@
 import {quadraticEdges,type QuadraticCell,type Vec3,type QuadraticShoeRequest,type QuadraticShoeMesh} from "@g3d/core-contracts";
 import {quadraticBoundary} from "./quadraticSpoolTopology";
 const lerp=(a:number,b:number,t:number)=>a+(b-a)*t;
-function axisGrid(keys:number[],fine:number,coarse:number){
+function axisGrid(keys:number[],fine:number,coarse:number,local?:(a:number,b:number)=>number){
  const out:number[]=[];
  for(let k=0;k<keys.length-1;k++){
   const a=keys[k],b=keys[k+1],L=b-a;
   if(!(L>1e-10))throw Error("Collapsed physical partition.");
   // Integrate a symmetric size field and invert its cumulative density:
   // physical endpoints are exact, adjoining intervals share their station.
-  const step=1000;const cumulative=[0];for(let j=0;j<step;j++){
-   const s=(j+.5)*L/step,size=Math.min(coarse,fine+.5*Math.min(s,L-s));
+  const sizeFine=local?.(a,b)??fine;const step=1000;const cumulative=[0];for(let j=0;j<step;j++){
+   const s=(j+.5)*L/step,size=Math.min(coarse,sizeFine+.5*Math.min(s,L-s));
    cumulative.push(cumulative[j]+L/step/size);
   }
   const n=Math.max(1,Math.ceil(cumulative[step]-1e-9));let j=1;out.push(a);
@@ -40,7 +40,9 @@ const reversed=[4,5,6,7,0,1,2,3,12,13,14,15,8,9,10,11,16,17,18,19];
  */
 export function buildQuadraticShoe(r:QuadraticShoeRequest,cad:QuadraticShoeMesh["cad"]):QuadraticShoeMesh{
  const {ri,ro,L,rs,gx,gy,h,top,pa,px,T,gaugeAngles,f,c,w,p}=validated(r);
- const xs=axisGrid([0,gx-h,gx,gx+h,px,L/2],f,c),as=axisGrid([0,Math.asin(h/rs),Math.asin(gy/rs),...gaugeAngles,pa,Math.PI],f/rs,c/rs),hs=axisGrid([0,1],f/(top-rs),Math.min(1,c/(top-rs)));
+ const local=r.gaugeFineM;if(local!==undefined&&(!Number.isFinite(local)||local<=0||local>f))throw Error("Gauge local size must be positive and no larger than global fine size.");
+ const xs=axisGrid([0,gx-h,gx,gx+h,px,L/2],f,c,(a,b)=>local!==undefined&&a>=gx-h-1e-12&&b<=gx+h+1e-12?local:f),
+ as=axisGrid([0,Math.asin(h/rs),Math.asin(gy/rs),...gaugeAngles,pa,Math.PI],f/rs,c/rs,(a,b)=>local!==undefined&&a>=Math.asin(gy/rs)-1e-12&&b<=gaugeAngles[1]+1e-12?local/rs:f/rs),hs=axisGrid([0,1],f/(top-rs),Math.min(1,c/(top-rs)));
  let anticipated=0;
  const plated=(x:number,a:number)=>(x<gx+h&&a<Math.asin(h/rs))||(Math.abs(x-gx)<h&&a<Math.asin(gy/rs));
  for(let i=0;i<xs.length-1;i++)for(let j=0;j<as.length-1;j++){

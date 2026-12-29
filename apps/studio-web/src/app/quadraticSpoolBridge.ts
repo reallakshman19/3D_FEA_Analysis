@@ -34,3 +34,15 @@ export async function exportQuadraticShoe(kernel:SolidKernelPort,doc:Generic3dDo
  const {quadraticShoeDeck}=await import("@g3d/exporter-fea"),d=quadraticShoeDeck(mesh,material);
  return {deck:d.text,receipt:{schema:"g3d-quadratic-shoe-W-export/1",status:"mesh_and_external_deck_only",nodeId,meshSha256:await engineeringSha(mesh),mesh,load:d.load}};
 }
+
+export async function exportQuadraticTrunnion(kernel:SolidKernelPort,doc:Generic3dDocument,nodeId:string,options:import("@g3d/core-contracts").TrunnionMeshOptions):Promise<import("@g3d/core-contracts").QuadraticTrunnionExport>{
+ const node=doc.nodes[nodeId],m=node?.metadata;
+ if(node?.type!=="boolean"||m?.pvKind!=="nozzle_on_shell"||m.pvAttachmentKind!=="trunnion"||m.pvTrunnionConstruction!=="HOLLOW"||m.pvHostShape!=="CYLINDER"||m.pvAttachments||Number(m.pvAngleDeg)!==0||Math.abs(Number(m.pvStationM)-Number(m.pvLengthM)/2)>1e-10||Number(m.pvPadOdM)!==0||!(Number(m.pvPadUnrolledWidthM)>0)||node.modifiers.length||node.transform.position.some(x=>Math.abs(x)>1e-10)||node.transform.rotation.some((x,i)=>Math.abs(x-[0,0,0,1][i])>1e-10)||node.transform.scale.some(x=>Math.abs(x-1)>1e-10))throw Error("Select centred, unmodified, origin-aligned hollow wrapped-pad trunnion on cylindrical carrier, zero projected pad OD.");
+ const material=doc.materials[node.materialId]?.engineering;if(!material)throw Error("Assign engineering elastic material.");
+ const p=(await import("./nozzleMeshProfile")).nozzleMeshProfile(node,false,true);if(!p||!p.padUnrolledWidthM||!p.padThicknessM)throw Error("Invalid physical wrapped-pad profile.");
+ if(!kernel.exportBRep)throw Error("Lossless CAD export unavailable.");
+ const mesher=await loadMesherOnDemand();if(!mesher.meshQuadraticTrunnion)throw Error("Quadratic trunnion mesher unavailable.");
+ const mesh=await mesher.meshQuadraticTrunnion(await kernel.exportBRep(doc,nodeId,"brep"),{innerM:p.hostOuterRadiusM-p.hostThicknessM,outerM:p.hostOuterRadiusM,lengthM:Number(m.pvLengthM),attachmentOuterM:p.attachmentOuterRadiusM,attachmentWallM:p.attachmentThicknessM,projectionM:Number(m.pvNozzleHeightM),padWidthM:p.padUnrolledWidthM,padThicknessM:p.padThicknessM,...options});
+ const {quadraticTrunnionDeck}=await import("@g3d/exporter-fea"),d=quadraticTrunnionDeck(mesh,material);
+ return {deck:d.text,receipt:{schema:"g3d-quadratic-trunnion-FA-export/1",status:"mesh_and_external_deck_only",nodeId,meshSha256:await engineeringSha(mesh),mesh,load:d.load}};
+}
