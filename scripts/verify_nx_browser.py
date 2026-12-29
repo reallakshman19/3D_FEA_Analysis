@@ -100,6 +100,7 @@ def run_case(browser,url,name,path,ccx):
     page.on("pageerror",lambda e:errors.append(str(e)))
     def downloaded(d):
         p=path/d.suggested_filename
+        if p.exists():p=path/("reopened-"+d.suggested_filename)
         d.save_as(str(p));downloads.append(p)
     page.on("download",downloaded)
     result={"case":name,"status":"NOT_RUN"}
@@ -208,13 +209,35 @@ def run_case(browser,url,name,path,ccx):
             expect(page.get_by_text("STALE FACE:",exact=False)).to_be_visible(timeout=20000)
             page.screenshot(path=str(path/"04-stale-refused.png"))
             result["stale_face_refused"]=True
-        page.locator('input[type=file]').set_input_files(str(project))
+
+        saved=json.loads(project.read_text())
+        assert saved["studies"][next(iter(saved["studies"]))]["targetNodeIds"]==receipt["receipt"]["targetNodeIds"],"Save must persist the actual solved target IDs"
+        # Wait for the real async file reader and its successful import status.
+        page.get_by_role("button",name="Perf",exact=True).click()
+        page.locator('input[type=file][accept*=".g3d.json"]').set_input_files(str(project))
+        expect(page.get_by_text("Status: Loaded scenario: "+project.name,exact=True)).to_be_visible(timeout=30000)
+        page.get_by_role("button",name="Perf",exact=True).click()
         page.get_by_role("button",name="Simulate",exact=True).click()
         expect(page.get_by_role("button",name=".INP",exact=True)).to_be_disabled(timeout=20000)
         page.get_by_role("button",name="Mesh & Solve",exact=True).click(timeout=30000)
         expect(page.get_by_role("button",name=".INP",exact=True)).to_be_enabled(timeout=240000)
         page.screenshot(path=str(path/"05-reopened-solved.png"))
+
+        # Download a second actual export instead of inferring equivalence from enabled buttons.
+        n_downloads=len(downloads)
+        inp.click()
+        deadline=time.monotonic()+45
+        while len(downloads)<n_downloads+2 and time.monotonic()<deadline:page.wait_for_timeout(300)
+        p2=next((p for p in downloads[n_downloads:] if p.name.endswith(".receipt.json")),None)
+        assert p2,"Reopened project did not produce a fresh comparison receipt"
+        r2=json.loads(p2.read_text())
+        assert r2["status"]=="mapped_static",r2.get("reasons")
+        assert r2["receipt"]["inputSha256"]==receipt["receipt"]["inputSha256"],"Reopened analysis inputs changed"
+        assert r2["receipt"]["wasmSha256"]==receipt["receipt"]["wasmSha256"],"Reopened solver binary changed"
+        g2=r2["solverSummary"]["maxDisplacementM"]
+        assert abs(g2-g)/g<=.005,(g,g2)
         result["reopen_solved"]=True
+        result["reopen_receipt"]={"inputSha256":r2["receipt"]["inputSha256"],"meshSha256":r2["receipt"]["meshSha256"],"wasmSha256":r2["receipt"]["wasmSha256"],"maxDisplacementM":g2,"differencePct":100*abs(g2-g)/g}
         result["status"]="WITHIN"
     except Exception as exc:
         result.update(status="HELD",error=str(exc))
