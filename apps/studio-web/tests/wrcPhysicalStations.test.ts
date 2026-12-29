@@ -1,6 +1,7 @@
 import {describe,it,expect} from "vitest";
-import {wrcPhysicalStation} from "@g3d/core-contracts";
+import {wrcPhysicalStation,wrcSourceStationM} from "@g3d/core-contracts";
 describe("W14 separate physical cylindrical station definition",()=>{
+ it("makes the noncentral WRC frame reversal explicit",()=>{expect(wrcSourceStationM(.3,.22)).toBeCloseTo(.08,12);expect(wrcSourceStationM(.3,.08)).toBeCloseTo(.22,12);expect(wrcSourceStationM(6,3)).toBe(3);});
  it("does not replace the physical radius with WRC equivalent beta or source global stress peak",()=>{
   const rm=.1,t=.01,along=.025,around=.02,ro=rm+t/2;
   const a=wrcPhysicalStation("Au",.4,rm,t,along,around,true)!;

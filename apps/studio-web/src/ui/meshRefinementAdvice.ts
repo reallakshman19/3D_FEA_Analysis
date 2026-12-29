@@ -1,3 +1,4 @@
+import {adviseMissingWrcStations} from "./wrcPhysicalStationAdvice";
 import {attachmentGeometryKey,meshZoneGeometryKey,zoneDistance,type FeaStudySpec,type FeaResultPayload,type Generic3dDocument,type MeshRefinementZone,type Vec3,type VolumeMeshPayload} from "@g3d/core-contracts";
 import {adviseBoundaryMotion} from "./boundaryMotionAdvice";
 export type MeshAdvice={kind:"ring"|"ring-size"|"saddle"|"zone"|"inspect";title:string;reason:string;zone?:MeshRefinementZone;localSizeM?:number};
@@ -44,6 +45,7 @@ export function proposeMeshRefinement(doc:Generic3dDocument,study:FeaStudySpec,t
   return out;
  }
  if(bad)return [{kind:"inspect",title:"Poor element shape — repair or regrade first",reason:quality+"A smaller global mesh may create more slivers. Inspect poor regions and correct geometry/transition before shrinking."}];
+ const stationAdvice=adviseMissingWrcStations(doc,study,targetId,mesh,result);if(stationAdvice)return [stationAdvice];
  if(study.branchFlex?.connection==="branch"&&(shell||s.formulation==="tet10")&&!s.useSaddleRingRefinement)return [{kind:"saddle",title:"Refine the exact branch saddle ring",reason:"Resolve t/2 and T/2 stress stations without broadly shrinking the far-field mesh. Confirm station coverage and three-level convergence."}];
  if(!mesh||!result||result.studyId!==study.id||!result.nodalStressErrorPaF32)return [{kind:"inspect",title:"Solve to locate stress discontinuities",reason:"After a current solve, the advisor can locate a local stress-recovery zone; no inferred reference error before solving."}];
  const values=result.nodalStressErrorPaF32,xyz=mesh.nodeCoordsF64,scale=Math.max(result.maxVonMisesPa,result.equilibriumAudit?.maxStressDiscontinuityPa??0);

@@ -128,6 +128,7 @@ export interface WrcSignedWitness {
   schema:"wrc-polar-signed/1";
   method:"polar-CST-DKT";
   externalLocation:"ATTACHMENT"|"PAD_EDGE";
+  polarSourceStationM:number;
   settings: import("./sceneModel").ShellNozzleStudySettings;
   material:{elasticModulusPa:number;poissonsRatio:number};
   analyticalLocations:Array<{locationId:string;ok:boolean;tier:string;rows:WrcSignedReferencePoint[];notes:string[]}>;

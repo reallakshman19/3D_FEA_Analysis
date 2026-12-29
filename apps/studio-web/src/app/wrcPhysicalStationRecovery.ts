@@ -24,10 +24,10 @@ export function recoverWrcPhysicalStations(node:SolidNode,study:FeaStudySpec,mes
    if([c,l,s].every(Number.isFinite))best={pointM:target,gapM:hit.gap,circumferentialMpa:c,longitudinalMpa:l,shearMpa:s};
   }return best;
  };
- const rows=locations.map(location=>{const samples=[sample(location,.4),sample(location,1)],a=samples[0],b=samples[1];if(!a||!b)return {location,samples,point:null};
+ const rows=locations.map(location=>{const targets=[.4,1].map(f=>{const g=wrcPhysicalStation(location,f,rm,t,along,around,!shell);return g?p(g.local):null;});const samples=[sample(location,.4),sample(location,1)],a=samples[0],b=samples[1];if(!a||!b)return {location,samples,targetPointsM:targets,point:null};
   const c=1.67*a.circumferentialMpa-.67*b.circumferentialMpa,l=1.67*a.longitudinalMpa-.67*b.longitudinalMpa,s=1.67*a.shearMpa-.67*b.shearMpa;
   const avg=(c+l)/2,r=Math.hypot((c-l)/2,s),stressIntensityMpa=Math.max(2*r,Math.abs(avg+r),Math.abs(avg-r));
-  return {location,samples,point:{circumferentialMpa:c,longitudinalMpa:l,shearMpa:s,stressIntensityMpa}};
+  return {location,samples,targetPointsM:targets,point:{circumferentialMpa:c,longitudinalMpa:l,shearMpa:s,stressIntensityMpa}};
  });
  return {schema:"wrc-physical-stations/1",method:shell?"general-shell":"physical-tet10",location:pad?"PAD_EDGE":"ATTACHMENT",key:JSON.stringify([attachmentGeometryKey(node),study.constraints,study.loads,study.meshSettings]),pressureMode:study.loads.some(l=>l.id==="wrc_benchmark_wetted_pressure")?"open-ended wetted pressure":(study.loads.some(l=>l.kind==="pressure")?"open-ended wetted pressure":"external-only"),rows,notes:["Physical 0.4t/1.0t projected toe stations; not the near-rigid WRC polar patch or its first-two-element-ring recovery. Surface plane stress SI excludes radial stress.",pad?"Pad edge only; shell/pad junction is not a matched station.":"Actual attachment footprint; weld bead absent.","Missing or poorly supported stations are held. Through-thickness convergence and source geometry require independent confirmation."]};
 }

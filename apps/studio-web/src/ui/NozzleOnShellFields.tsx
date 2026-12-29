@@ -1,3 +1,4 @@
+import {wrcSourceStationM} from "@g3d/core-contracts";
 import {MultiAttachmentFields} from "./MultiAttachmentFields";
 import type { DisplayUnit, ShellNozzleAttachmentKind } from "@g3d/core-contracts";
 import type { PvComponentSpec } from "./pvPipingBuilder";
@@ -67,6 +68,7 @@ export function NozzleOnShellFields({ spec, displayUnit, onChange }: NozzleOnShe
         </label>}
       </div>
 
+      {!curved&&<label className="block text-[10px] text-slate-400">WRC source station ({displayUnit})<input aria-label={`WRC source station (${displayUnit})`} type="number" value={toLen(wrcSourceStationM(spec.lengthM,spec.attachmentStationM??spec.lengthM/2))} onChange={e=>{const x=displayToMeters(Number(e.target.value),displayUnit);if(x>0&&x<spec.lengthM)onChange({...spec,attachmentStationM:wrcSourceStationM(spec.lengthM,x)});}} className="w-full rounded bg-slate-900 p-1"/><span>From CAD +X end; synchronizes the CAD station above. Polar frame is reversed.</span></label>}
       {attKind==="trunnion"&&<label>Trunnion construction<select aria-label="Trunnion construction" value={spec.trunnionConstruction??"SOLID"} onChange={e=>onChange({...spec,trunnionConstruction:e.target.value as "SOLID"|"HOLLOW"})}><option value="SOLID">Solid</option><option value="HOLLOW">Hollow, carrier wall intact</option></select></label>}
       <div className="grid grid-cols-3 gap-1.5">
         <label className="flex flex-col gap-0.5">
