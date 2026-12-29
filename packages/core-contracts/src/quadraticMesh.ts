@@ -39,7 +39,7 @@ export interface QuadraticCadReport {
 /** Padded Type E, physical outside pad, W-only doubly symmetric benchmark. */
 export interface QuadraticShoeRequest {
  innerM:number;outerM:number;lengthM:number;dimensions:import("./shoeSpec").ShoeDimensions;
- fineM:number;coarseM:number;wallLayers:number;padLayers:number;
+ fineM:number;coarseM:number;wallLayers:number;padLayers:number;gaugeFineM?:number;
 }
 export interface QuadraticShoeMesh {
  schema:"g3d-quadratic-shoe-quarter/1";request:QuadraticShoeRequest;coordinates:Vec3[];cells:QuadraticCell[];
@@ -48,5 +48,22 @@ export interface QuadraticShoeMesh {
  cad:{brepSha256:string;fullVolumeM3:number;analyticFullVolumeM3:number;faceCount:number;gaugeFaceTags:number[]};
  topology:QuadraticSpoolMesh["topology"];
 }
-export type ShoeMeshOptions=Pick<QuadraticShoeRequest,"fineM"|"coarseM"|"wallLayers"|"padLayers">;
+export type ShoeMeshOptions=Pick<QuadraticShoeRequest,"fineM"|"coarseM"|"wallLayers"|"padLayers"|"gaugeFineM">;
 export interface QuadraticShoeExport {deck:string;receipt:{schema:string;status:string;nodeId:string;meshSha256:string|null;mesh:QuadraticShoeMesh;load:{fullForceN:number;quarterForceN:number;masterNode:number;material:{youngsModulusPa:number;poissonsRatio:number}}}}
+
+/** Centred hollow wrapped-pad EX, actual outside pad, FA-only symmetric action. */
+export interface QuadraticTrunnionRequest {
+ innerM:number;outerM:number;lengthM:number;attachmentOuterM:number;attachmentWallM:number;projectionM:number;padWidthM:number;padThicknessM:number;
+ sideDivisions:number;fineRatio:number;coarseRatio:number;wallLayers:number;padLayers:number;tubeLayers:number;
+}
+export interface QuadraticTrunnionMesh {
+ schema:"g3d-quadratic-trunnion-quarter/1";request:QuadraticTrunnionRequest;coordinates:Vec3[];cells:QuadraticCell[];
+ faces:Record<"symX"|"symZ"|"end"|"base"|"physicalExterior",QuadraticFace[]>;
+ gauges:{node:number;pointM:Vec3;angleRad:number;distanceM:number;surface:"outer"|"inner";touchingCells:number[]}[];
+ padEdgeWitnessPoints:Vec3[];
+ cad:{brepSha256:string;fullVolumeM3:number;analyticFullVolumeM3:number;faceCount:number;gaugeFaceTags:number[];padEdgeMaxGapM:number};
+ topology:QuadraticSpoolMesh["topology"];
+}
+
+export type TrunnionMeshOptions=Pick<QuadraticTrunnionRequest,"sideDivisions"|"fineRatio"|"coarseRatio"|"wallLayers"|"padLayers"|"tubeLayers">;
+export interface QuadraticTrunnionExport {deck:string;receipt:{schema:string;status:string;nodeId:string;meshSha256:string|null;mesh:QuadraticTrunnionMesh;load:{fullForceN:number;quarterForceN:number;masterNode:number;material:{youngsModulusPa:number;poissonsRatio:number}}}}

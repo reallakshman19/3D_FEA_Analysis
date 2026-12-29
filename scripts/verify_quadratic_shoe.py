@@ -69,18 +69,19 @@ def main():
         for k,v in [("Inside Dia (mm)",254.51),("Wall Thick t (mm)",9.27),("Run / Shell L (mm)",950),("Web length (mm)",300),("Web thickness (mm)",10),("Gusset span (mm)",120),("Gusset thickness (mm)",10),("Gusset center spacing (mm)",300),("Shoe height from carrier OD (mm)",200),("Pad length (mm)",400),("Pad arc width (mm)",300),("Pad thickness (mm)",9.27),("Weld leg (source station metadata) (mm)",6)]:page.get_by_label(k,exact=True).fill(str(v))
         page.get_by_label("ASME / Pipe Material").select_option("mat_sa516_70");page.screenshot(path=str(out/"authored-parameters.png"));page.get_by_role("button",name="Create 3D Equipment").click();page.get_by_role("button",name="Simulate",exact=True).click()
         title=page.get_by_text("Quadratic padded E shoe · symmetric W benchmark",exact=True);expect(title).to_be_visible(timeout=60000);title.click()
-        for fine,coarse,layers in [(10,40,1),(6,30,2),(4,25,2)]:
-            folder=out/f"f{fine}-c{coarse}-l{layers}";folder.mkdir(exist_ok=True);downloads=[]
+        for fine,coarse,layers,local in [(10,40,1,None),(6,30,2,None),(4,25,2,None),(4,25,2,2)]:
+            folder=out/f"f{fine}-c{coarse}-l{layers}-g{local}";folder.mkdir(exist_ok=True);downloads=[]
             def handler(d):d.save_as(str(folder/d.suggested_filename));downloads.append(d.suggested_filename)
             page.on("download",handler)
             for k,v in [("Shoe local size (mm)",fine),("Shoe coarse size (mm)",coarse),("Carrier wall layers",layers),("Pad layers",layers)]:page.get_by_label(k,exact=True).fill(str(v))
+            page.get_by_label("Local gauge size (mm, blank=global)",exact=True).fill("" if local is None else str(local))
             page.get_by_role("button",name="Generate shoe W benchmark deck").click()
             try:expect(page.get_by_text("external solve not run",exact=False)).to_be_visible(timeout=90000)
             except Exception:page.screenshot(path=str(folder/"failure.png"));(folder/"visible.txt").write_text(page.locator("body").inner_text());raise
             page.wait_for_timeout(700);assert set(downloads)=={"quadratic-shoe.inp","quadratic-shoe.receipt.json"},downloads;page.remove_listener("download",handler);page.screenshot(path=str(folder/"exported.png"))
             receipt=json.loads((folder/"quadratic-shoe.receipt.json").read_text())
             assert receipt["meshSha256"] and len(receipt["mesh"]["cad"]["gaugeFaceTags"])==2
-            results.append(dict(fine_mm=fine,coarse_mm=coarse,layers=layers,**compare(folder,receipt,root,a.ccx)))
+            results.append(dict(fine_mm=fine,coarse_mm=coarse,layers=layers,gauge_fine_mm=local,**compare(folder,receipt,root,a.ccx)))
         assert not errors,errors
         browser.close()
     last_change=abs(results[-1]["native_hotspot_mpa"]/results[-2]["native_hotspot_mpa"]-1)*100

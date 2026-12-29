@@ -13,10 +13,10 @@ describe("source-matched outside pad W quarter",()=>{
   console.log("shoe quarter cells/nodes",m.cells.length,m.coordinates.length,"analytical full volume",volume);
  });
  it("checks the three actual planned partition sizes within node budget",()=>{
-  for(const [fineM,coarseM,wallLayers]of [[.01,.04,1],[.006,.03,2],[.004,.025,2]]){
-   const r={...request,fineM,coarseM,wallLayers,padLayers:wallLayers};const vol=shoePhysicalVolume(r);
+  for(const [fineM,coarseM,wallLayers,gaugeFineM]of [[.01,.04,1,undefined],[.006,.03,2,undefined],[.004,.025,2,undefined],[.004,.025,2,.002]] as const){
+   const r={...request,fineM,coarseM,wallLayers,padLayers:wallLayers,gaugeFineM};const vol=shoePhysicalVolume(r);
    const mesh=buildQuadraticShoe(r,{brepSha256:"test",fullVolumeM3:vol,analyticFullVolumeM3:vol,faceCount:0,gaugeFaceTags:[]});
-   console.log("planned physical W level",fineM,mesh.cells.length,mesh.coordinates.length);expect(mesh.coordinates.length).toBeLessThanOrEqual(30000);
+   console.log("planned physical W level",fineM,gaugeFineM,mesh.cells.length,mesh.coordinates.length);expect(mesh.coordinates.length).toBeLessThanOrEqual(30000);
   }
  });
  it("refuses a physically non-equivalent shoe: asymmetric plate layout or unmapped gauge",()=>{expect(()=>shoePhysicalVolume({...request,dimensions:{...request.dimensions,arrangement:"E"}})).toThrow();expect(()=>shoePhysicalVolume({...request,dimensions:{...request.dimensions,gussetThicknessM:.02}})).toThrow();});

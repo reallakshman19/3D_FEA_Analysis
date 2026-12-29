@@ -23,7 +23,7 @@ def main():
                 if name=="shoe-padded-E":
                     for k,v in [("Inside Dia (mm)",254.51),("Wall Thick t (mm)",9.27),("Run / Shell L (mm)",950),("Web length (mm)",300),("Web thickness (mm)",10),("Gusset span (mm)",120),("Gusset thickness (mm)",10),("Gusset center spacing (mm)",300),("Shoe height from carrier OD (mm)",200),("Pad length (mm)",400),("Pad arc width (mm)",300),("Pad thickness (mm)",9.27),("Weld leg (source station metadata) (mm)",6)]:enter(k,v)
                 else:
-                    page.get_by_label("Attachment Type",exact=True).select_option("trunnion");page.get_by_label("Trunnion construction",exact=True).select_option("HOLLOW")
+                    page.get_by_label("Attachment Type").select_option("trunnion");page.get_by_label("Trunnion construction",exact=True).select_option("HOLLOW")
                     for k,v in [("Inside Dia (mm)",173.1),("Wall Thick t (mm)",27.8),("Run / Shell L (mm)",1460),("Station x (mm)",730),("Angle (° around X)",0),("Att. OD (mm)",168.275),("Att. Wall (mm)",10.97),("Attachment projection H (mm)",300),("Unrolled pad extension (mm, 0=off)",88),("Pad t (mm)",13),("Pad CAD sections",32)]:enter(k,v)
                 page.get_by_label("ASME / Pipe Material").select_option("mat_sa516_70");page.screenshot(path=str(folder/"authored-parameters.png"));page.get_by_role("button",name="Create 3D Equipment").click()
             page.get_by_role("button",name="Simulate",exact=True).click();title=page.get_by_text("Structured quadratic CAD preflight",exact=True);expect(title).to_be_visible(timeout=60000);title.click()

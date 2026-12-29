@@ -213,12 +213,29 @@ jobs:
         if: success() || failure()
       - run: python scripts/verify_quadratic_shoe.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/nx04-shoe"
         if: success() || failure()
+      - run: python scripts/verify_quadratic_trunnion.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/nx04-ex"
+        if: success() || failure()
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: nx04-quadratic-cad
-          path: |
-            ${{ runner.temp }}/nx04-browser
-            ${{ runner.temp }}/nx04-blocks
-            ${{ runner.temp }}/nx04-shoe
+          path: ${{ runner.temp }}/nx04-browser
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nx04-direct-blocks
+          path: ${{ runner.temp }}/nx04-blocks
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nx04-physical-shoe
+          path: ${{ runner.temp }}/nx04-shoe
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nx04-physical-ex
+          path: ${{ runner.temp }}/nx04-ex
           if-no-files-found: warn

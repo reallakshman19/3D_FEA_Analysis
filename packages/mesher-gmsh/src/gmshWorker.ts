@@ -1,12 +1,13 @@
 import {
   isCancelBufferTriggered,
   postWorkerMessage,
-  type FeaMeshSettings,type QuadraticSpoolRequest,type QuadraticShoeRequest,
+  type FeaMeshSettings,type QuadraticSpoolRequest,type QuadraticShoeRequest,type QuadraticTrunnionRequest,
   type VolumeMeshPayload,
   type WorkerProgress,
   type WorkerRequest,
   type WorkerResponse,
 } from "@g3d/core-contracts";
+import { meshQuadraticTrunnionCad } from "./quadraticTrunnionCad";
 import { meshQuadraticShoeCad } from "./quadraticShoeCad";
 import { meshQuadraticCad } from "./quadraticCad";
 import { meshQuadraticSpoolCad } from "./quadraticSpoolCad";
@@ -15,6 +16,7 @@ import { GmshMesherSession } from "./mesherSession";
 export type GmshWorkerReq =
   | WorkerRequest<"init", null>
   | WorkerRequest<"generateVolumeMesh", { brepBytes: Uint8Array; settings: FeaMeshSettings; faceTagMap: Record<number, string> }>
+  | WorkerRequest<"meshQuadraticTrunnion",{brepBytes:Uint8Array;request:QuadraticTrunnionRequest}>
   | WorkerRequest<"meshQuadraticShoe",{brepBytes:Uint8Array;request:QuadraticShoeRequest}>
   | WorkerRequest<"meshQuadraticCad",{brepBytes:Uint8Array;divisions:number}>
   | WorkerRequest<"meshQuadraticSpool",{brepBytes:Uint8Array;request:QuadraticSpoolRequest}>
@@ -67,6 +69,9 @@ self.onmessage = async (ev: MessageEvent<GmshWorkerReq>) => {
         collectVolumeMeshTransferables(mesh)
       );
       return;
+    }
+    if(req.type==="meshQuadraticTrunnion"){
+      const result=await meshQuadraticTrunnionCad(req.payload.brepBytes,req.payload.request);self.postMessage({reqId:req.reqId,kind:"response",ok:true,result} satisfies WorkerResponse);return;
     }
     if(req.type==="meshQuadraticShoe"){
       const result=await meshQuadraticShoeCad(req.payload.brepBytes,req.payload.request);self.postMessage({reqId:req.reqId,kind:"response",ok:true,result} satisfies WorkerResponse);return;

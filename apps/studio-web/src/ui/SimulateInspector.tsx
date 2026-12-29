@@ -1,4 +1,4 @@
-import {QuadraticShoePanel} from "./QuadraticShoePanel"; import {QuadraticCadPanel} from "./QuadraticCadPanel"; import {QuadraticSpoolPanel} from "./QuadraticSpoolPanel"; import {BucklingCylinderPanel} from "./BucklingCylinderPanel";
+import {QuadraticTrunnionPanel} from "./QuadraticTrunnionPanel"; import {QuadraticShoePanel} from "./QuadraticShoePanel"; import {QuadraticCadPanel} from "./QuadraticCadPanel"; import {QuadraticSpoolPanel} from "./QuadraticSpoolPanel"; import {BucklingCylinderPanel} from "./BucklingCylinderPanel";
 import {SpoolRestraintPanel,SpoolThermalEndPanel} from "./SpoolRestraintPanel";
 import {BearingStudyPanel} from "./BearingStudyPanel";
 import {ShoeStudyPanel} from "./ShoeStudyPanel";
@@ -7,7 +7,7 @@ import {RadialThermalPanel} from "./RadialThermalPanel";
 import {HarmonicCylinderPanel} from "./HarmonicCylinderPanel";
 import { faceBindingKey } from "@g3d/core-contracts";
 import type {
-  SpoolMeshOptions,QuadraticSpoolExport,QuadraticCadReport,ShoeMeshOptions,QuadraticShoeExport,SolidKernelPort,SphereWrcInput,SphereWrcEvaluation,FeaConstraint,
+  SpoolMeshOptions,QuadraticSpoolExport,QuadraticCadReport,ShoeMeshOptions,QuadraticShoeExport,TrunnionMeshOptions,QuadraticTrunnionExport,SolidKernelPort,SphereWrcInput,SphereWrcEvaluation,FeaConstraint,
   FeaLoad,
   FeaResultPayload,
   FeaStudySpec,
@@ -41,7 +41,7 @@ export interface SimulationRunOutput {
 }
 
 export interface SimulationActions {
-  evaluateSphericalWrc?:(x:SphereWrcInput)=>Promise<SphereWrcEvaluation>; exportQuadraticSpool?:(doc:Generic3dDocument,id:string,options:SpoolMeshOptions)=>Promise<QuadraticSpoolExport>; inspectQuadraticCad?:(doc:Generic3dDocument,id:string,n:number)=>Promise<QuadraticCadReport>; exportQuadraticShoe?:(doc:Generic3dDocument,id:string,o:ShoeMeshOptions)=>Promise<QuadraticShoeExport>;
+  evaluateSphericalWrc?:(x:SphereWrcInput)=>Promise<SphereWrcEvaluation>; exportQuadraticSpool?:(doc:Generic3dDocument,id:string,options:SpoolMeshOptions)=>Promise<QuadraticSpoolExport>; inspectQuadraticCad?:(doc:Generic3dDocument,id:string,n:number)=>Promise<QuadraticCadReport>; exportQuadraticShoe?:(doc:Generic3dDocument,id:string,o:ShoeMeshOptions)=>Promise<QuadraticShoeExport>; exportQuadraticTrunnion?:(doc:Generic3dDocument,id:string,o:TrunnionMeshOptions)=>Promise<QuadraticTrunnionExport>;
   runStudy: (doc: Generic3dDocument, study: FeaStudySpec, onProgress: (ev: WorkerProgress) => void) => Promise<SimulationRunOutput>;
   sliceVolumeMesh?: (mesh: VolumeMeshPayload, result: FeaResultPayload, scalarArray: Float32Array, planeNormal: Vec3, planeOffset: number) => Promise<VolumetricSlicePayload>;
   linearizeStress?: (mesh: VolumeMeshPayload, result: FeaResultPayload, pointA: Vec3, pointB: Vec3, numSamples?: number) => Promise<StressLinearizationPayload>;
@@ -60,7 +60,7 @@ export interface SimulateInspectorProps {
   activeResult: FeaResultPayload | null; activeMesh?:VolumeMeshPayload|null;
   activeThermal?:ThermalResultPayload|null;
   simRunning?: boolean;
-  evaluateSphericalWrc?:(x:SphereWrcInput)=>Promise<SphereWrcEvaluation>; exportQuadraticSpool?:(doc:Generic3dDocument,id:string,options:SpoolMeshOptions)=>Promise<QuadraticSpoolExport>; inspectQuadraticCad?:(doc:Generic3dDocument,id:string,n:number)=>Promise<QuadraticCadReport>; exportQuadraticShoe?:(doc:Generic3dDocument,id:string,o:ShoeMeshOptions)=>Promise<QuadraticShoeExport>;
+  evaluateSphericalWrc?:(x:SphereWrcInput)=>Promise<SphereWrcEvaluation>; exportQuadraticSpool?:(doc:Generic3dDocument,id:string,options:SpoolMeshOptions)=>Promise<QuadraticSpoolExport>; inspectQuadraticCad?:(doc:Generic3dDocument,id:string,n:number)=>Promise<QuadraticCadReport>; exportQuadraticShoe?:(doc:Generic3dDocument,id:string,o:ShoeMeshOptions)=>Promise<QuadraticShoeExport>; exportQuadraticTrunnion?:(doc:Generic3dDocument,id:string,o:TrunnionMeshOptions)=>Promise<QuadraticTrunnionExport>;
   onStudyChange: (next: FeaStudySpec) => void;
   onAssignMaterial: (material: MaterialSpec) => void;
   onRunSimulation?: () => void;
@@ -69,7 +69,7 @@ export interface SimulateInspectorProps {
 
 export function SimulateInspector({
   doc, selectedHit, kernel,onChooseFace,study, progress, errorText, activeResult,activeMesh,activeThermal, simRunning = false,
-  onStudyChange, onAssignMaterial, onRunSimulation, onCancelSimulation,evaluateSphericalWrc,exportQuadraticSpool,inspectQuadraticCad,exportQuadraticShoe,
+  onStudyChange, onAssignMaterial, onRunSimulation, onCancelSimulation,evaluateSphericalWrc,exportQuadraticSpool,inspectQuadraticCad,exportQuadraticShoe,exportQuadraticTrunnion,
 }: SimulateInspectorProps) {
   const pressureNodeId=study.targetNodeIds[0]??selectedHit?.nodeId??doc?.rootNodeIds.at(-1);
   const [selectedMatId, setSelectedMatId] = useState(MATERIAL_PRESETS[2]?.id ?? MATERIAL_PRESETS[0].id);
@@ -215,7 +215,7 @@ export function SimulateInspector({
 
       {/* 2 & 3: Shell FE + WRC Inputs OR 3D Solid Face Restraints & Loads */}
       {doc?.nodes[study.targetNodeIds[0]]?.metadata?.pvKind==="pipe_shoe"&&<ShoeStudyPanel node={doc.nodes[study.targetNodeIds[0]]} study={study} result={activeResult} onChange={onStudyChange}/>}
-      {doc&&pressureNodeId&&doc.nodes[pressureNodeId]?.metadata?.pvKind==="pipe_shoe"&&exportQuadraticShoe&&<QuadraticShoePanel key={pressureNodeId} doc={doc} nodeId={pressureNodeId} run={exportQuadraticShoe} busy={simRunning}/>} {doc&&pressureNodeId&&inspectQuadraticCad&&<QuadraticCadPanel key={pressureNodeId} doc={doc} nodeId={pressureNodeId} run={inspectQuadraticCad} busy={simRunning}/>} {doc&&pressureNodeId&&doc.nodes[pressureNodeId]?.metadata?.pvKind==="pipe_spool"&&exportQuadraticSpool&&<QuadraticSpoolPanel key={pressureNodeId} doc={doc} nodeId={pressureNodeId} run={exportQuadraticSpool} busy={simRunning}/>} {doc?.nodes[study.targetNodeIds[0]]?.metadata?.pvKind==="pipe_spool"&&<BucklingCylinderPanel node={doc.nodes[study.targetNodeIds[0]]} study={study} onChange={onStudyChange}/>}
+      {doc&&pressureNodeId&&doc.nodes[pressureNodeId]?.metadata?.pvAttachmentKind==="trunnion"&&exportQuadraticTrunnion&&<QuadraticTrunnionPanel key={pressureNodeId} doc={doc} nodeId={pressureNodeId} run={exportQuadraticTrunnion} busy={simRunning}/>} {doc&&pressureNodeId&&doc.nodes[pressureNodeId]?.metadata?.pvKind==="pipe_shoe"&&exportQuadraticShoe&&<QuadraticShoePanel key={pressureNodeId} doc={doc} nodeId={pressureNodeId} run={exportQuadraticShoe} busy={simRunning}/>} {doc&&pressureNodeId&&inspectQuadraticCad&&<QuadraticCadPanel key={pressureNodeId} doc={doc} nodeId={pressureNodeId} run={inspectQuadraticCad} busy={simRunning}/>} {doc&&pressureNodeId&&doc.nodes[pressureNodeId]?.metadata?.pvKind==="pipe_spool"&&exportQuadraticSpool&&<QuadraticSpoolPanel key={pressureNodeId} doc={doc} nodeId={pressureNodeId} run={exportQuadraticSpool} busy={simRunning}/>} {doc?.nodes[study.targetNodeIds[0]]?.metadata?.pvKind==="pipe_spool"&&<BucklingCylinderPanel node={doc.nodes[study.targetNodeIds[0]]} study={study} onChange={onStudyChange}/>}
       {pressureNodeId&&doc?.nodes[pressureNodeId]&&kernel&&onChooseFace&&<Suspense fallback={null}><FacePickerPanel doc={doc} nodeId={pressureNodeId} kernel={kernel} onChoose={onChooseFace} selected={selectedHit}/></Suspense>}
       {pressureNodeId&&doc?.nodes[pressureNodeId]&&<details className="rounded border border-sky-800 p-2 text-xs"><summary className="font-semibold text-sky-300">External pressure code screening</summary><Suspense fallback={<p>Loading pressure checks...</p>}><ExternalPressurePanel node={doc.nodes[pressureNodeId]} study={study} onChange={onStudyChange}/></Suspense></details>}
       {doc?.nodes[study.targetNodeIds[0]]?.metadata?.pvKind==="pipe_spool"&&<SpoolRestraintPanel node={doc.nodes[study.targetNodeIds[0]]} study={study} onChange={onStudyChange}/>}
