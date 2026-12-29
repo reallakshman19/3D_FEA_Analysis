@@ -20,7 +20,8 @@ export function classifyQuadraticCad(g:GmshApi){
   const hex=manifold&&faceTags.length===6&&counts.every(n=>n===4)&&vertices.length===8&&edges.length===12;
   const wedge=manifold&&faceTags.length===5&&counts.filter(n=>n===4).length===3&&counts.filter(n=>n===3).length===2&&vertices.length===6&&edges.length===9;
   const volumeM3=g.model.occ.getMass(3,tag).mass,kind=volumeM3>0?(hex?"hex20":wedge?"wedge15":null):null;
-  return {tag,volumeM3,faceTags,vertices:vertices.length,edges:edges.length,kind,reason:kind?"Eligible topological block; mesh and physical checks still required.":"Not a conforming 5-face prism or 6-face hexahedral block; partition the CAD at physical junctions/seams."};
+  const bounds=g.model.getBoundingBox(3,tag),co=g.model.occ.getCenterOfMass(3,tag);
+  return {tag,volumeM3,boundsM:[bounds.xmin,bounds.ymin,bounds.zmin,bounds.xmax,bounds.ymax,bounds.zmax],centerOfMassM:[co.x,co.y,co.z] as [number,number,number],faceTags,vertices:vertices.length,edges:edges.length,kind,reason:kind?"Eligible topological block; mesh and physical checks still required.":"Not a conforming 5-face prism or 6-face hexahedral block; partition the CAD at physical junctions/seams."};
  });
  return {blocks,cadFaces};
 }
