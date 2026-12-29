@@ -398,3 +398,50 @@ jobs:
           name: nx07-code-qualification-evidence
           path: ${{ runner.temp }}/nx07/
           if-no-files-found: warn
+  nx08-model33-convergence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        formulation: [shell_5dof, tet10]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run build
+      - run: npm run check:dist
+      - run: python -m pip install playwright==1.56.0 numpy && python -m playwright install --with-deps chromium
+      - name: Actual Model 33 mesh study from blank
+        env:
+          FORMULATION: ${{ matrix.formulation }}
+        run: |
+          if [ "$FORMULATION" = shell_5dof ]; then
+            python scripts/verify_nx08_browser.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/nx08" --form "$FORMULATION" --local
+          else
+            python scripts/verify_nx08_browser.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/nx08" --form "$FORMULATION"
+          fi
+      - name: Independently solve actual solid UI decks
+        if: matrix.formulation == 'tet10'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y calculix-ccx
+          python scripts/check_nx08_ccx.py --out "${RUNNER_TEMP}/nx08"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nx08-model33-${{ matrix.formulation }}
+          path: |
+            ${{ runner.temp }}/nx08/**/*.json
+            ${{ runner.temp }}/nx08/**/*.png
+            ${{ runner.temp }}/nx08/**/*.inp
+            ${{ runner.temp }}/nx08/**/*.log
+          if-no-files-found: warn
