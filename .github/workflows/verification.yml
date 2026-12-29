@@ -208,10 +208,14 @@ jobs:
           python -m playwright install --with-deps chromium
           sudo apt-get update
           sudo apt-get install -y calculix-ccx=2.21-1
+      - run: python scripts/verify_quadratic_cad_blocks.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/nx04-blocks"
       - run: python scripts/verify_nx04_browser.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/nx04-browser"
+        if: success() || failure()
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: nx04-quadratic-cad
-          path: ${{ runner.temp }}/nx04-browser
+          path: |
+            ${{ runner.temp }}/nx04-browser
+            ${{ runner.temp }}/nx04-blocks
           if-no-files-found: warn
