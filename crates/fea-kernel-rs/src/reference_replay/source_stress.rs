@@ -8,7 +8,7 @@ use crate::shell_general::{solve_general_shell,solve_general_shell_with_formulat
 use std::path::Path;
 
 #[derive(Clone)]
-struct GaugePoint{d:f64,out:[f64;2],inner:[f64;2]}
+pub(super) struct GaugePoint{pub d:f64,pub out:[f64;2],pub inner:[f64;2]}
 fn sub(a:[f64;3],b:[f64;3])->[f64;3]{std::array::from_fn(|k|a[k]-b[k])}
 fn cross(a:[f64;3],b:[f64;3])->[f64;3]{[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]}
 fn point(mesh:&SourceMesh,id:u32)->[f64;3]{std::array::from_fn(|k|mesh.coords[id as usize*3+k])}
@@ -17,7 +17,7 @@ fn components(s:&[f32],theta:f64)->[f64;2]{
  // Native order xx, yy, zz, xy, yz, zx; source hoop in YZ plane.
  [1e-6*(c*c*s[1] as f64+h*h*s[2] as f64-2.*c*h*s[4] as f64),1e-6*s[0] as f64]
 }
-fn mean_profile(mut points:Vec<GaugePoint>,merge:f64)->Vec<GaugePoint>{
+pub(super) fn mean_profile(mut points:Vec<GaugePoint>,merge:f64)->Vec<GaugePoint>{
  points.sort_by(|a,b|a.d.total_cmp(&b.d));let mut rows=Vec::new();let mut i=0;
  while i<points.len(){
   let mut j=i+1;while j<points.len()&&points[j].d-points[i].d<=merge{j+=1;}
@@ -27,7 +27,7 @@ fn mean_profile(mut points:Vec<GaugePoint>,merge:f64)->Vec<GaugePoint>{
  }
  rows
 }
-fn at(rows:&[GaugePoint],d:f64,skin:usize,component:usize)->Result<f64,String>{
+pub(super) fn at(rows:&[GaugePoint],d:f64,skin:usize,component:usize)->Result<f64,String>{
  if rows.len()<2{return Err(format!("Fewer than two signed native centroid samples for source gauge {d} m."));}
  if d<rows[0].d||d>rows.last().unwrap().d{return Err(format!("Source gauge {d} m outside native centroid support [{}, {}] m.",rows[0].d,rows.last().unwrap().d));}
  for p in rows.windows(2){let(a,b)=(&p[0],&p[1]);if a.d<=d&&d<=b.d&&b.d>a.d{
@@ -64,13 +64,13 @@ fn profile(deck:&Deck,mesh:&SourceMesh,result:&GeneralShellOutput,r:f64,xc:f64,a
  let rows=mean_profile(points,merge);
  Ok(rows.into_iter().filter(|p|region.map(|(a,b)|p.d>a&&p.d<b).unwrap_or(true)).collect())
 }
-fn set<'a>(deck:&'a Deck,name:&str)->Result<&'a [u32],String>{deck.node_sets.get(name).map(Vec::as_slice).filter(|s|!s.is_empty()).ok_or_else(||format!("Source node set {name} absent."))}
-fn mean_node(deck:&Deck,name:&str)->Result<[f64;3],String>{
+pub(super) fn set<'a>(deck:&'a Deck,name:&str)->Result<&'a [u32],String>{deck.node_sets.get(name).map(Vec::as_slice).filter(|s|!s.is_empty()).ok_or_else(||format!("Source node set {name} absent."))}
+pub(super) fn mean_node(deck:&Deck,name:&str)->Result<[f64;3],String>{
  let ids=set(deck,name)?;let mut p=[0.;3];
  for id in ids{let n=deck.nodes.get(id).ok_or("Source node missing.")?;for k in 0..3{p[k]+=n[k]/ids.len() as f64;}}
  Ok(p)
 }
-fn wall(deck:&Deck,key:&str)->Result<f64,String>{deck.thicknesses.get(key).copied().ok_or_else(||format!("Source wall {key} absent."))}
+pub(super) fn wall(deck:&Deck,key:&str)->Result<f64,String>{deck.thicknesses.get(key).copied().ok_or_else(||format!("Source wall {key} absent."))}
 fn nozzle_geometry(deck:&Deck)->Result<(f64,f64,f64,f64,f64),String>{
  let edge=set(deck,"EDGE")?;let xc=(mean_node(deck,"END0")?[0]+mean_node(deck,"ENDL")?[0])/2.;
  let mut r=0.;for id in edge{let p=deck.nodes.get(id).ok_or("Missing source edge node.")?;r+=p[1].hypot(p[2])/edge.len() as f64;}
@@ -151,7 +151,7 @@ fn recovered<const N:usize>(c:&Result<[Result<f64,String>;N],String>,f:&Result<[
  let d=c.as_ref().ok().and_then(|a|a[i].as_ref().ok()).and_then(|a|change(*a,v));
  Ok((v,d,note.to_string()))
 }
-pub(super) fn append_stress_measurements(root:&Path,measurements:&mut Vec<String>){
+pub(super) fn append_stress_measurements(root:&Path,measurements:&mut Vec<String>,expanded_ex:bool){
  let(c,f)=solve_pair(root,"nozzle",nozzle_force);
  let note="Actual pinned gamma48 10T plug; exact source EDGE push / first-two app polar-ring mean distances; READ strip native signed Tri3 centroid profiles; corner-only vs all-node subdivision. Candidate and source shell formulations differ.";
  for(i,id)in["P:move","P:Cu:circumferential","P:Cu:longitudinal","P:Cl:circumferential","P:Cl:longitudinal"].iter().enumerate(){
@@ -167,6 +167,7 @@ pub(super) fn append_stress_measurements(root:&Path,measurements:&mut Vec<String
    measurements.push(row("nozzle",&format!("{load}:{axis}{skin}:{component}"),"MPa","native source plug point moment",recovered(&c,&f,i+1,note)));
   }
  }
+ if expanded_ex{return}
  let(c,f)=solve_pair(root,"trunnion-example",trunnion_stress);
  let note="Actual pinned trunnion EX corroded pipe + pad, exact WELD toe and 0.4/1.0(T+pad) source gauge distances; READ strip exact S8R in-plane Gauss coordinates using native quadrature surface recovery from the same explicitly selected MindlinEdge thick shell. Source midsides vs isoparametric quarter-edge subdivision, source and candidate formulations differ.";
  for(i,id)in["EX:FA:Cu","EX:FA:Cl","EX:ML:Au","EX:ML:Al","EX:MC:Du","EX:MC:Dl"].iter().enumerate(){

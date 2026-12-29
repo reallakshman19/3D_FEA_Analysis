@@ -9,6 +9,7 @@ pub mod shell_modal;
 pub mod shell_thermal;
 pub mod shell_buckling;
 pub mod solid_buckling;
+pub mod solid_shell_quadratic;
 pub mod post;
 pub mod shell;
 pub mod shell_general;

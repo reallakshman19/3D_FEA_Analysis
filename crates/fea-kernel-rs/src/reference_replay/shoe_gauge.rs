@@ -22,7 +22,7 @@ const SPOTS: [Spot;4] = [
     Spot {wall:"PIPE",x:0.206,s:0.,dir:[1.,0.],component:0},       // pad end
     Spot {wall:"PIPE",x:0.,s:-0.15091,dir:[0.,-1.],component:1},   // pad side
 ];
-pub(super) const READS: [(&str,usize,usize,usize);8] = [
+pub(in crate::reference_replay) const READS: [(&str,usize,usize,usize);8] = [
     ("W:gussetEnd:out",0,0,0),
     ("W:webSide:in",0,1,1),
     ("W:padEnd:out",0,2,0),
@@ -34,7 +34,7 @@ pub(super) const READS: [(&str,usize,usize,usize);8] = [
 ]; // (row id, load index, spot index, physical face: out=0/in=1)
 
 #[derive(Clone,Copy,Debug)]
-struct Cell {id: u32,lo: [f64;2],hi: [f64;2]}
+pub(in crate::reference_replay) struct Cell {pub id: u32,pub lo: [f64;2],pub hi: [f64;2]}
 impl Cell {
     fn covers(&self,p:[f64;2])->bool {
         // Source tolerance is 1e-9 mm; deck coordinates are rounded text.
@@ -42,10 +42,10 @@ impl Cell {
     }
 }
 #[derive(Debug)]
-struct At {p:[f64;2],cells:Vec<Cell>}
-pub(super) struct ShoeGauges {radius:f64,stations:Vec<[At;2]>}
+pub(in crate::reference_replay) struct At {pub p:[f64;2],pub cells:Vec<Cell>}
+pub(in crate::reference_replay) struct ShoeGauges {pub radius:f64,pub stations:Vec<[At;2]>}
 
-fn chart(p:[f64;3],r:f64)->[f64;2] {[p[0],r*p[1].atan2(p[2])]}
+pub(in crate::reference_replay) fn chart(p:[f64;3],r:f64)->[f64;2] {[p[0],r*p[1].atan2(p[2])]}
 fn targets(spot:Spot,xc:f64,wall:f64)->[[f64;2];2] {
     [0.4,1.].map(|f|[xc+spot.x+spot.dir[0]*f*wall,spot.s+spot.dir[1]*f*wall])
 }
@@ -68,7 +68,8 @@ fn end_geometry(deck:&Deck)->Result<(f64,f64),String>{
 }
 
 impl ShoeGauges {
-    pub(super) fn bind(deck:&Deck)->Result<Self,String>{
+    pub(in crate::reference_replay) fn axis(spot:usize)->usize {SPOTS[spot].component}
+    pub(in crate::reference_replay) fn bind(deck:&Deck)->Result<Self,String>{
         let (xc,radius)=end_geometry(deck)?;
         let read=deck.el_sets.get("READ").ok_or("Source shoe READ elements missing.")?;
         let ids:BTreeSet<u32>=read.iter().copied().collect();
@@ -122,7 +123,7 @@ impl ShoeGauges {
         }).collect()
     }
 }
-fn hotspot(near:f64,far:f64)->f64{1.67*near-0.67*far}
+pub(in crate::reference_replay) fn hotspot(near:f64,far:f64)->f64{1.67*near-0.67*far}
 
 fn outer_index(a:[f64;3],b:[f64;3],c:[f64;3],p:[f64;3])->Result<usize,String>{
     let n=cross(sub(b,a),sub(c,a));
