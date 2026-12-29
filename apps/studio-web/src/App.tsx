@@ -31,7 +31,7 @@ import { MATERIAL_PRESETS } from "./ui/materialLibrary";
 import { PostProcessDrawer } from "./ui/PostProcessDrawer";
 import { PropertiesInspector } from "./ui/PropertiesInspector";
 import { buildPvScenarioPreset, makeDefaultPvSpec, type PvComponentKind, type PvComponentSpec, type PvScenarioId } from "./ui/pvPipingBuilder";
-import { SimulateInspector, type SimulationActions } from "./ui/SimulateInspector";
+import type { SimulationActions } from "./ui/SimulateInspector";
 import type { SketchCommitPayload } from "./ui/SketchEditorModal";
 import {
   applyFormulationChange, assignStudyMaterialCommand,
@@ -50,6 +50,7 @@ export interface AppProps {
   kernel?: SolidKernelPort;
   simulationActions?: SimulationActions;
 }
+const SimulateInspector=lazy(()=>import("./ui/SimulateInspector").then(m=>({default:m.SimulateInspector})));
 const SketchEditorModal=lazy(()=>import("./ui/SketchEditorModal").then(m=>({default:m.SketchEditorModal})));
 const EquipmentBuilderModal=lazy(()=>import("./ui/EquipmentBuilderModal").then(m=>({default:m.EquipmentBuilderModal})));
 export function App({ kernel, simulationActions }: AppProps = {}) {
@@ -111,7 +112,7 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
   });
 
   const runEpoch=useRef(0);
-  useEffect(()=>{runEpoch.current++;simulationActions?.cancelActiveJob();setActiveMesh(null);setActiveResult(null);setActiveModal(null);setActiveThermal(null);setLinearization(null);setSimError(null);viewportRef.current?.clearFeaResult();},[study,doc.nodes,doc.materials]);
+  useEffect(()=>{runEpoch.current++;simulationActions?.cancelActiveJob();setActiveMesh(null);setActiveResult(null);setActiveModal(null);setActiveThermal(null);setLinearization(null);setSimError(null);viewportRef.current?.clearFeaResult();},[study,doc.nodes,doc.materials,doc.workplanes,doc.parameters,doc.rootNodeIds]);
   const crossOriginIsolated = typeof globalThis.crossOriginIsolated === "boolean" && globalThis.crossOriginIsolated;
   const persistence = useMemo(() => new PersistenceClient({ getBaseDocument: () => useSceneStore.getState().document }), []);
 
@@ -327,7 +328,7 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
         onChangeFormulation={(f) => setStudy(applyFormulationChange(doc, study, f))}
         onRunSimulation={() => void handleRunSimulation()} onCancelSimulation={() => simulationActions?.cancelActiveJob()}
         onExportStep={() => primaryNodeId && void simulationActions?.exportStep(doc, primaryNodeId)}
-        onExportInp={() => activeMesh && void simulationActions?.exportCalculixInp(doc, study, activeMesh)}
+        onExportInp={() => activeMesh && void simulationActions?.exportCalculixInp(doc, study, activeMesh,activeResult??undefined).then(setStatus).catch(err=>setStatus(String(err)))}
         onExportVtu={() => activeMesh && void simulationActions?.exportParaViewVtu(activeMesh, activeResult ?? undefined)}
         onUndo={() => historyManager.undo()} onRedo={() => historyManager.redo()}
         onSave={async () => { await persistence.flushPendingDeltas(doc.id, true); const m = await persistence.saveProjectToLocalFile(withActiveStudy(doc,study)); markSaved(); setStatus(`Saved via ${m}`); }}
@@ -411,7 +412,7 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
             />
           ) : (
             <div className="flex flex-1 flex-col overflow-y-auto">
-              <SimulateInspector
+              <Suspense fallback={<p>Loading analysis inspector...</p>}><SimulateInspector
                 doc={doc} selectedHit={selectedHit} kernel={kernel} onChooseFace={hit=>{setSelectedHit(hit);viewportRef.current?.setSelection(hit.nodeId,hit.faceId);}} study={study} progress={simProgress} errorText={simError} activeMesh={activeMesh} activeResult={activeResult} activeThermal={activeThermal}
                 simRunning={simRunning} evaluateSphericalWrc={simulationActions?.evaluateSphericalWrc}
                 onStudyChange={setStudy}
@@ -420,7 +421,7 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
                 onAssignMaterial={(material: MaterialSpec) => {
                   historyManager.execute(assignStudyMaterialCommand(doc,study,material));
                 }}
-              />
+              /></Suspense>
               {activeMesh && (
                 <PostProcessDrawer
                   doc={doc} study={study} mesh={activeMesh} staticResult={activeResult} modalResult={activeModal}

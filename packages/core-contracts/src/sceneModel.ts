@@ -40,6 +40,7 @@ export interface TopoEntityRef {
   kind: TopoEntityKind;
   entityId: number;
   signature?: string;
+  bindingGeometryKey?: string;
 }
 
 export interface ParametricVariable {

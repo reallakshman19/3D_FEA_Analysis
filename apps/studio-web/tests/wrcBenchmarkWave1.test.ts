@@ -44,6 +44,18 @@ describe("Wave 1 WRC source-qualified inputs",()=>{
   expect(opened.study.loads).toEqual(ex.study.loads);
   expect(opened.study.cachedResultAssetHash).toBeUndefined();
   expect(()=>readBenchmarkProject(JSON.stringify(createDefaultDocument()))).toThrow(/single/);
+  const implicit={...ex.study,targetNodeIds:[],cachedMeshAssetHash:"old-mesh"};
+  const saved=withActiveStudy(ex.document,implicit);
+  expect(saved.studies![implicit.id].targetNodeIds).toEqual(ex.document.rootNodeIds.slice(-1));
+  expect(saved.studies![implicit.id].cachedMeshAssetHash).toBeUndefined();
+  const legacy=readBenchmarkProject(JSON.stringify({...ex.document,studies:{[implicit.id]:implicit}}));
+  expect(legacy.study.targetNodeIds).toEqual(ex.document.rootNodeIds.slice(-1));
+  expect(legacy.study.constraints).toEqual(ex.study.constraints);
+  expect(legacy.study.loads).toEqual(ex.study.loads);
+  expect(()=>readBenchmarkProject(JSON.stringify({...ex.document,studies:{[implicit.id]:{...implicit,targetNodeIds:["missing"]}}}))).toThrow(/invalid/);
+  const blank=createDefaultDocument();
+  const blankStudy={...implicit,constraints:[],loads:[]};
+  expect(readBenchmarkProject(JSON.stringify(withActiveStudy(blank,blankStudy))).study.targetNodeIds).toEqual([]);
   const buckling={...ex.study,analysisType:"buckling" as const};
   expect(readBenchmarkProject(JSON.stringify(withActiveStudy(ex.document,buckling))).study.analysisType).toBe("buckling");
  });

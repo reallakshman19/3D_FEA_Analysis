@@ -5,6 +5,7 @@ import type { FeaElementFormulation, FeaMeshPreset, FeaStudySpec, Generic3dDocum
 import { extractShellNozzleSettingsFromNode } from "./pvNozzleBuilder";
 import { applyFormulationChange, resolveStudyFormulation } from "./studioHelpers";
 
+const EngineeringQualificationPanel=lazy(()=>import("./EngineeringQualificationPanel").then(m=>({default:m.EngineeringQualificationPanel})));
 const ReferenceComparisonPanel=lazy(()=>import("./ReferenceComparisonPanel"));
 const MeshRefinementAdvisor=lazy(()=>import("./MeshRefinementAdvisor").then(m=>({default:m.MeshRefinementAdvisor})));
 export interface MeshSolverSectionProps {
@@ -172,6 +173,7 @@ export function MeshSolverSection({ doc, study, onStudyChange,pickedPoint,mesh,r
           </div>
         )
       )}
+      {mesh&&<Suspense fallback={null}><EngineeringQualificationPanel mesh={mesh}/></Suspense>}
       <button type="button" className="rounded border border-slate-700 px-2 py-1" onClick={()=>setShowReferenceComparison(v=>!v)}>{showReferenceComparison?"Hide reference comparison":"Reference comparison"}</button>
       {showReferenceComparison&&<Suspense fallback={<p>Loading reference comparison…</p>}><ReferenceComparisonPanel/></Suspense>}
     </>

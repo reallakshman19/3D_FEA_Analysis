@@ -9,18 +9,24 @@ import initWasm, {
   slice_mesh_wasm,
 } from "./wasm-pkg/fea_kernel_rs.js";
 
-let initialized = false;
+let initialization:Promise<void>|undefined;
+let loadedSha256:string|null=null;
+export function loadedKernelWasmSha256(){return loadedSha256;}
 
 export async function ensureRustFeaWasm(): Promise<void> {
-  if (initialized) return;
-  await initWasm();
-  if (typeof SharedArrayBuffer !== "undefined" && globalThis.crossOriginIsolated) {
-    const threads = Math.max(1, Math.min(navigator.hardwareConcurrency || 4, 8));
-    if (typeof initThreadPool === "function") {
-      await initThreadPool(threads);
+  if(!initialization) initialization=(async()=>{
+    const response=await fetch(new URL("./wasm-pkg/fea_kernel_rs_bg.wasm",import.meta.url));
+    if(!response.ok)throw Error("FEA WASM asset failed to load: "+response.status);
+    const bytes=await response.arrayBuffer();
+    // Hash the bytes actually supplied to wasm-bindgen, not a filename or manifest assertion.
+    loadedSha256=globalThis.crypto?.subtle?Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join(""):null;
+    await initWasm({module_or_path:bytes});
+    if(typeof SharedArrayBuffer!=="undefined"&&globalThis.crossOriginIsolated){
+      const threads=Math.max(1,Math.min(navigator.hardwareConcurrency||4,8));
+      if(typeof initThreadPool==="function")await initThreadPool(threads);
     }
-  }
-  initialized = true;
+  })().catch(err=>{initialization=undefined;loadedSha256=null;throw err;});
+  await initialization;
 }
 
 export async function executeRustStaticSolve(

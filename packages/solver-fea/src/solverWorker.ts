@@ -32,7 +32,7 @@ import {
 import { evaluateWrc537Cylindrical,evaluateWrcRoundAttachment } from "./wrc537Cylindrical";
 import {makeWrcSignedWitness} from "./wrcSignedWitness";
 import {
-  ensureRustFeaWasm,
+  ensureRustFeaWasm,loadedKernelWasmSha256,
   executeRustStaticSolve,
   linearize_stress_wasm,
   run_general_shell_wasm,
@@ -85,6 +85,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
       const solved = await executeRustStaticSolve(mesh.nodeCoordsF64, connU32, rustConfig);
       const s = solved.summary;
       const result: FeaResultPayload = {
+        kernelWasmSha256:loadedKernelWasmSha256(),
         studyId: study.id, solverUsed: "rust_faer_cholesky", dofCount: s.dof_count, nnzLower: s.nnz_lower, solveTimeMs: s.solve_time_ms,
         nodalDisplacementF32: solved.buffers.displacements, nodalStressTensorPaF32: solved.buffers.stressTensor,
         nodalPrincipalsPaF32: solved.buffers.principals, nodalVonMisesPaF32: solved.buffers.vonMises,
@@ -92,6 +93,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
         maxDisplacementM: s.max_displacement_m, maxVonMisesPa: s.max_von_mises_pa, maxPrincipalPa: s.max_principal_pa,
         minPrincipalPa: s.min_principal_pa, minSafetyFactor: s.min_safety_factor, reactionForceN: s.audit.total_reaction_force_n,
         equilibriumAudit: {
+          supportReactions:s.audit.support_reactions??undefined,
           totalAppliedForceN: s.audit.total_applied_force_n, totalReactionForceN: s.audit.total_reaction_force_n,
           forceBalanceRelError: s.audit.force_balance_rel_error,forceBalanceScaleN:s.audit.force_balance_scale_n,momentBalanceScaleNm:s.audit.moment_balance_scale_nm, totalAppliedMomentNm: s.audit.total_applied_moment_nm,
           totalReactionMomentNm: s.audit.total_reaction_moment_nm, momentBalanceRelError: s.audit.moment_balance_rel_error,
@@ -203,6 +205,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
           qualityStats: { elementCount: s.elementCount, nodeCount: s.nodeCount, minScaledJacobian: 1.0, maxAspectRatio: 3.5, invertedElementCount: 0 },
         };
         const result: FeaResultPayload = {
+        kernelWasmSha256:loadedKernelWasmSha256(),
           studyId: study.id,
           solverUsed: "rust_shell_cst_dkt",
           dofCount: s.dofCount,
@@ -221,6 +224,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
           minSafetyFactor: s.minSafetyFactor,
           reactionForceN: s.audit.total_reaction_force_n,
           equilibriumAudit: {
+          supportReactions:s.audit.support_reactions??undefined,
             totalAppliedForceN: s.audit.total_applied_force_n,
             totalReactionForceN: s.audit.total_reaction_force_n,
             forceBalanceRelError: s.audit.force_balance_rel_error,forceBalanceScaleN:s.audit.force_balance_scale_n,momentBalanceScaleNm:s.audit.moment_balance_scale_nm,
@@ -273,6 +277,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
         const solveTimeMs = Number((performance.now() - t0).toFixed(2));
 
         const result: FeaResultPayload = {
+        kernelWasmSha256:loadedKernelWasmSha256(),
           studyId: study.id,
           solverUsed: "rust_general_shell_cst_dkt",
           shellStressLayers,shellElementSurfaceTensors,
@@ -293,6 +298,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
           minSafetyFactor: s.min_safety_factor,
           reactionForceN: s.audit.total_reaction_force_n,
           equilibriumAudit: {
+          supportReactions:s.audit.support_reactions??undefined,
             totalAppliedForceN: s.audit.total_applied_force_n,
             totalReactionForceN: s.audit.total_reaction_force_n,
             forceBalanceRelError: s.audit.force_balance_rel_error,forceBalanceScaleN:s.audit.force_balance_scale_n,momentBalanceScaleNm:s.audit.moment_balance_scale_nm,
@@ -323,7 +329,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
       await ensureRustFeaWasm();
       const { doc, study, mesh } = req.payload;
       assertAnalysisMeshGeometry(mesh);
-      if(study.analysisType==="buckling"){emit(25,"buckling","Solving reference prestress and geometric stiffness eigenmodes");const result=solveCylinderBuckling(doc,study,mesh);emit(100,"done","Buckling eigenmodes extracted");postWorkerMessage({reqId:req.reqId,kind:"response",ok:true,result},[result.modeShapesF32.buffer as ArrayBuffer]);return;}
+      if(study.analysisType==="buckling"){emit(25,"buckling","Solving reference prestress and geometric stiffness eigenmodes");const result={...solveCylinderBuckling(doc,study,mesh),kernelWasmSha256:loadedKernelWasmSha256()};emit(100,"done","Buckling eigenmodes extracted");postWorkerMessage({reqId:req.reqId,kind:"response",ok:true,result},[result.modeShapesF32.buffer as ArrayBuffer]);return;}
       const shell=Boolean(mesh.shellMeta?.isShellMesh);
       emit(25,"modal",shell?"Running Shell CST+DKT consistent-mass shift-invert":"Running Shift-Invert Subspace Iteration (faer + Duffy mass)");
       const connU32 = new Uint32Array(mesh.elementConn.buffer, mesh.elementConn.byteOffset, mesh.elementConn.length);
@@ -333,6 +339,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
         const s = handle.summary();
         const modeShapesF32 = handle.take_mode_shapes();
         const payload: ModalResultPayload = {
+          kernelWasmSha256:loadedKernelWasmSha256(),
           dofCount: s.dof_count, equationDofCount:shell?s.dof_count*2:s.dof_count, formulation:shell?"shell_cst_dkt":"solid", totalMassKg: s.total_mass_kg, iterations: s.iterations, converged: s.converged,
           modes: s.modes.map((m: Record<string, unknown>) => ({
             modeIndex: m.mode_index as number, frequencyHz: m.frequency_hz as number, omegaRadS: m.omega_rad_s as number,
@@ -352,7 +359,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
       const { doc, study, mesh } = req.payload;
       assertAnalysisMeshGeometry(mesh);
       const shell=Boolean(mesh.shellMeta?.isShellMesh);
-      if(shell&&study.radialThermal){const result=radialShellResult(study.radialThermal,mesh);postWorkerMessage({reqId:req.reqId,kind:"response",ok:true,result});return;}
+      if(shell&&study.radialThermal){const result={...radialShellResult(study.radialThermal,mesh),kernelWasmSha256:loadedKernelWasmSha256()};postWorkerMessage({reqId:req.reqId,kind:"response",ok:true,result});return;}
       emit(25, "thermal", "Solving steady-state 3D heat conduction & convection");
       const connU32 = new Uint32Array(mesh.elementConn.buffer, mesh.elementConn.byteOffset, mesh.elementConn.length);
       const handle=shell?run_shell_thermal_wasm(mesh.nodeCoordsF64,mesh.boundaryTriIndices,buildShellThermalConfig(doc,study,mesh)):run_thermal_wasm(mesh.nodeCoordsF64,connU32,buildRustThermalConfig(doc,study,mesh));
@@ -363,6 +370,7 @@ self.onmessage = async (ev: MessageEvent<SolverWorkerReq>) => {
         const nodalFluxVecF32 = handle.take_flux_vectors();
         const nodalFluxMagF32 = handle.take_flux_magnitudes();
         const payload: ThermalResultPayload = {
+          kernelWasmSha256:loadedKernelWasmSha256(),
           formulation:shell?"shell_in_plane":"solid",nodeCount: s.node_count, nodalTempF32, nodalTempF64, nodalFluxVecF32, nodalFluxMagF32,
           minTemp: s.min_temp, maxTemp: s.max_temp, maxFluxWm2: s.max_flux_w_m2,
           totalHeatInW: s.audit.total_heat_in_w, totalHeatOutW: s.audit.total_heat_out_w,
