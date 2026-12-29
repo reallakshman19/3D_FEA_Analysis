@@ -262,7 +262,8 @@ describe("Pressure Vessel & Piping Domain Library and Revamped Studio", () => {
 
     const inp = exportCalculixInp(hydro.document, hydro.study, triShellMesh);
     expect(inp).toContain("*ELEMENT, TYPE=S3, ELSET=EALL");
-    expect(inp).toContain("*SHELL SECTION, ELSET=EALL");
+    expect(inp).toContain("GEOMETRY_ONLY");
+    expect(inp).not.toContain("*STEP");
     const vtu = exportParaViewVtu(triShellMesh);
     expect(vtu).toContain("NumberOfCells=\"1\"");
     expect(vtu).toContain("5");

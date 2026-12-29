@@ -5,6 +5,7 @@ import {ShoeStudyPanel} from "./ShoeStudyPanel";
 import {AxisymmetricSectorPanel} from "./AxisymmetricSectorPanel";
 import {RadialThermalPanel} from "./RadialThermalPanel";
 import {HarmonicCylinderPanel} from "./HarmonicCylinderPanel";
+import { faceBindingKey } from "@g3d/core-contracts";
 import type {
   SolidKernelPort,SphereWrcInput,SphereWrcEvaluation,FeaConstraint,
   FeaLoad,
@@ -46,7 +47,7 @@ export interface SimulationActions {
   linearizeStress?: (mesh: VolumeMeshPayload, result: FeaResultPayload, pointA: Vec3, pointB: Vec3, numSamples?: number) => Promise<StressLinearizationPayload>;
   cancelActiveJob: () => void;
   exportStep: (doc: Generic3dDocument, nodeId: string) => Promise<void>;
-  exportCalculixInp: (doc: Generic3dDocument, study: FeaStudySpec, mesh: VolumeMeshPayload) => Promise<void>;
+  exportCalculixInp: (doc: Generic3dDocument, study: FeaStudySpec, mesh: VolumeMeshPayload,result?:FeaResultPayload) => Promise<string>;
   exportParaViewVtu: (mesh: VolumeMeshPayload, result?: FeaResultPayload) => Promise<void>;
 }
 
@@ -113,7 +114,7 @@ export function SimulateInspector({
     const signature = hit.worldPoint
       ? `pt:${hit.worldPoint.map((v) => v.toFixed(5)).join(",")}|n:${(hit.worldNormal ?? [0, 1, 0]).map((v) => v.toFixed(4)).join(",")}`
       : undefined;
-    return [{ nodeId: hit.nodeId, kind: "face" as const, entityId: hit.faceId, signature }];
+    return [{ nodeId: hit.nodeId, kind: "face" as const, entityId: hit.faceId, signature, bindingGeometryKey:doc?faceBindingKey(doc,hit.nodeId):undefined }];
   };
 
   const addSupport = () => {

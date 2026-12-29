@@ -482,6 +482,7 @@ fn solve_linear_static_linear(
     let mut total_reaction_f = [0.0f64; 3];
     let mut total_applied_m = [0.0f64; 3];
     let mut total_reaction_m = [0.0f64; 3];
+    let mut support_reactions=crate::support_reaction_audit::SupportReactionAccumulator::new(node_count,&config.constraints);
 
     for n in 0..node_count {
         let pos = [node_coords[n * 3], node_coords[n * 3 + 1], node_coords[n * 3 + 2]];
@@ -566,6 +567,7 @@ fn solve_linear_static_linear(
         let r_glob = frames[n].to_global(r_loc);
         let r_glob=std::array::from_fn(|k|r_glob[k]+contact_reactions[n][k]);
         let m_react = cross3(pos, r_glob);
+        support_reactions.record(n,r_glob,m_react);
         for k in 0..3 {
             total_reaction_f[k] += r_glob[k];
             total_reaction_m[k] += m_react[k];
@@ -603,6 +605,7 @@ fn solve_linear_static_linear(
         min_safety_factor: if min_sf.is_finite() { min_sf } else { 99.9 },
         contact:None,
         audit: EquilibriumAudit {
+            support_reactions:Some(support_reactions.finish()),
             total_applied_force_n: total_applied_f,
             total_reaction_force_n: total_reaction_f,
             force_balance_scale_n:f_scale,

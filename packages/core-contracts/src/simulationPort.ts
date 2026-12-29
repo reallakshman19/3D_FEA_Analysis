@@ -65,6 +65,8 @@ export interface ShellMeshMeta {
 }
 
 export interface VolumeMeshPayload {
+  engineeringReceipt?: import("./engineeringReceipt").EngineeringReceipt;
+  meshQualification?: import("./meshQualification").MeshQualificationReceipt;
   nodeCoordsF64: Float64Array;
   elementConn: Int32Array;
   elementType: "tet4" | "tet10";
@@ -96,7 +98,13 @@ export interface FeaAuditWarning {
   affectedEntityIds?: number[];
 }
 
+export interface NativeSupportReactionReceipt {
+  status: "attributed" | "shared_nodes" | "unassigned" | "not_evaluated";
+  reason:string; origin_m:Vec3;
+  rows:{constraint_indices:number[];node_count:number;force_n:Vec3;moment_origin_nm:Vec3}[];
+}
 export interface EquilibriumAuditSummary {
+  supportReactions?:NativeSupportReactionReceipt;
   totalAppliedForceN: Vec3;
   totalReactionForceN: Vec3;
   forceBalanceRelError: number;
@@ -163,6 +171,7 @@ export interface WrcBenchmarkSummary {
 
 export interface ContactAuditSummary{iterations:number;activeNodes:number;totalNodes:number;maxPenetrationM:number;totalCompressionN:number;maxTensileN:number}
 export interface FeaResultPayload {
+  kernelWasmSha256?:string|null;
   contactAudit?:ContactAuditSummary;
   bearingSummary?:import("./bearingStudy").BearingSummary;
   studyId: string;
@@ -244,6 +253,7 @@ export interface ModalModeSummary {
 }
 
 export interface ModalResultPayload {
+  kernelWasmSha256?:string|null;
   equationDofCount?:number;
   formulation?:"shell_cst_dkt"|"solid";
   buckling?:{factors:number[];pressuresMpa:number[];lobes:number[];residuals:number[];referencePressureMpa:number;pressureDirection?:"fixed"|"follower";closedEndThrustN?:number;pressureBasis?:"midsurface_equivalent"|"outer_surface";barrelPressureMpa?:number};
@@ -256,6 +266,7 @@ export interface ModalResultPayload {
 }
 
 export interface ThermalResultPayload {
+  kernelWasmSha256?:string|null;
   formulation?:"shell_in_plane"|"solid"|"radial_layer";
   radialSummary?:RadialThermalSummary;
   nodeCount: number;

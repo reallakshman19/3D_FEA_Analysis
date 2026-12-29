@@ -12,7 +12,6 @@ import type {
 } from "@g3d/core-contracts";
 import type { PinnedFeaProbe } from "@g3d/viewport-gpu";
 import { useEffect, useState } from "react";
-import { downloadEngineeringReportHtml } from "./engineeringReport";
 import { PinnedProbesPanel } from "./PinnedProbesPanel";
 import { StressLinearizationPanel } from "./StressLinearizationPanel";
 import { VolumetricSlicePanel, type SlicePlaneState } from "./VolumetricSlicePanel";
@@ -130,13 +129,14 @@ export function PostProcessDrawer(props: PostProcessDrawerProps) {
               <div>Force Err: {(props.staticResult.equilibriumAudit.forceBalanceRelError * 100).toExponential(2)}%</div>
               <div>Moment Err: {(props.staticResult.equilibriumAudit.momentBalanceRelError * 100).toExponential(2)}%</div>
               <div>Max Jump: {(props.staticResult.equilibriumAudit.maxStressDiscontinuityPa / 1e6).toFixed(2)} MPa</div>
+              {props.staticResult.equilibriumAudit.supportReactions?<div>Support reaction ownership: {props.staticResult.equilibriumAudit.supportReactions.status}<p>{props.staticResult.equilibriumAudit.supportReactions.reason}</p>{props.staticResult.equilibriumAudit.supportReactions.rows.map((r,i)=><p key={i}>Resolved BC {r.constraint_indices.map(x=>x+1).join("+")||"unassigned"} · {r.node_count} nodes · F {r.force_n.map(x=>x.toPrecision(4)).join(", ")} N · M {r.moment_origin_nm.map(x=>x.toPrecision(4)).join(", ")} N·m (world origin)</p>)}</div>:<p>Support reaction ownership NOT VERIFIED (current WASM provides aggregate reactions only).</p>}
             </div>
           )}
           <button
             type="button"
             disabled={!props.mesh}
             onClick={() =>
-              downloadEngineeringReportHtml({
+              void import("./engineeringReport").then(({downloadEngineeringReportHtml})=>downloadEngineeringReportHtml({
                 doc: props.doc,
                 study: props.study,
                 mesh: props.mesh,
@@ -145,7 +145,7 @@ export function PostProcessDrawer(props: PostProcessDrawerProps) {
                 thermalResult: props.thermalResult,
                 linearization: props.linearization,
                 pinnedProbes: props.pinnedProbes,
-              })
+              }))
             }
             className="w-full rounded bg-emerald-600 py-1.5 font-medium text-white hover:bg-emerald-500 disabled:opacity-40"
           >

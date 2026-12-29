@@ -909,6 +909,7 @@ fn solve_general_shell_linear(
     let mut min_sf = f64::INFINITY;
     let mut app_f = [0.0f64; 3];
     let mut reac_f = [0.0f64; 3];
+    let mut support_reactions=crate::support_reaction_audit::SupportReactionAccumulator::new(node_count,&config.constraints);
     let mut force_l1=0.0_f64; let mut moment_l1=0.0_f64;
     let harmonic=config.loads.iter().any(|l|matches!(l,GeneralShellLoad::HarmonicCylinder(_)|GeneralShellLoad::ThermalExpansion{..}|GeneralShellLoad::ThermalNodal{..}));
     let mut layers_f32=std::array::from_fn(|_|Vec::with_capacity(node_count*12));
@@ -973,6 +974,7 @@ fn solve_general_shell_linear(
         let rm_loc = rotations[n].to_global(rm_loc);
         let r_glob=std::array::from_fn(|k|r_glob[k]+contact_reactions[n][k]);
         let rm_tot = cross3(pos, r_glob);
+        support_reactions.record(n,r_glob,std::array::from_fn(|k|rm_tot[k]+rm_loc[k]));
         for k in 0..3 {
             app_f[k] += f_ext[k];
             app_m[k] += m_ext[k];
@@ -1030,6 +1032,7 @@ fn solve_general_shell_linear(
         nodal_stress_error_f32,
         contact:None,
         audit: EquilibriumAudit {
+            support_reactions:Some(support_reactions.finish()),
             total_applied_force_n: app_f,
             total_reaction_force_n: reac_f,
             force_balance_scale_n:f_scale,

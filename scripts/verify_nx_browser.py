@@ -1,0 +1,199 @@
+"""Actual visible, from-blank CAD + physical load/mesh/solve/CCX journeys.
+No fixture injection, store mutations, source deck or cached result adoption.
+Writes screenshots and per-case receipts to isolated evidence directory.
+"""
+import argparse, functools, http.server, json, math, os, pathlib, re, subprocess, threading, time
+from playwright.sync_api import sync_playwright, expect
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+    def log_message(self,*args): pass
+
+def faces(page):
+    summary=page.get_by_text("Select CAD face by list",exact=True)
+    expect(summary).to_be_visible(timeout=30000)
+    summary.click()
+    page.get_by_role("button",name="Load CAD faces").click()
+    buttons=page.get_by_role("button",name=re.compile("^Select CAD face "))
+    expect(buttons.first).to_be_visible(timeout=90000)
+    out=[]
+    for b in buttons.all():
+        t=b.inner_text()
+        ctr=re.search(r"Centroid\s+([-\d., ]+) mm",t)
+        nor=re.search(r"; n\s+([-\d., ]+)",t)
+        ar=re.search(r"·\s+([\d.eE+\-]+) mm²",t)
+        if ctr and nor and ar:
+            out.append(dict(button=b.get_attribute("aria-label"),text=t,center=[float(x.strip()) for x in ctr[1].split(",")],normal=[float(x.strip()) for x in nor[1].split(",")],area=float(ar[1])))
+    assert len(out)>=3, f"Actual CAD face list too small: {out}"
+    return out
+
+def select_face(page,f):
+    page.get_by_role("button",name=f["button"],exact=True).click()
+    expect(page.get_by_text("Target Picked:",exact=False)).to_be_visible()
+
+def bc(page,f):
+    select_face(page,f)
+    page.get_by_role("button",name="+ Apply Support to Selected Face",exact=True).click()
+
+def load(page,f,kind,force=None,moment=None,pressure=10):
+    select_face(page,f)
+    sec=page.locator("section").filter(has_text="3. Pressure & Piping Loads")
+    sec.locator("select").first.select_option(kind)
+    if kind=="pressure":
+        sec.locator("input[type=number]").first.fill(str(pressure))
+    else:
+        for lbl,value in zip(("Fx","Fy","Fz"),force or (0,0,0)):
+            page.get_by_label(lbl,exact=True).fill(str(value))
+        if kind=="wrench":
+            for lbl,value in zip(("Mx","My","Mz"),moment or (0,0,0)):
+                page.get_by_label(lbl,exact=True).fill(str(value))
+    page.get_by_role("button",name="+ Apply Load",exact=True).click()
+
+def max_frd_displacement(path):
+    ds=[]; active=False
+    for line in path.read_text(errors="replace").splitlines():
+        if line.startswith(" -4"):
+            active="DISP" in line
+        elif line.startswith(" -3"):
+            active=False
+        elif active and line.startswith(" -1"):
+            vals=re.findall(r"[-+]?\d+\.\d+[Ee][-+]?\d+",line[13:])
+            if len(vals)>=3:ds.append(math.hypot(*map(float,vals[:3])))
+    assert ds, "CCX FRD contains no readable displacement values"
+    return max(ds)
+
+def run_case(browser,url,name,path,ccx):
+    path.mkdir(parents=True,exist_ok=True)
+    ctx=browser.new_context(viewport={"width":1600,"height":1000},accept_downloads=True)
+    # Feature-unavailable path of the real Save button; no model or result injection.
+    ctx.add_init_script("Object.defineProperty(window, 'showSaveFilePicker', {value:undefined, configurable:true})")
+    page=ctx.new_page();errors=[];downloads=[]
+    page.on("pageerror",lambda e:errors.append(str(e)))
+    def downloaded(d):
+        p=path/d.suggested_filename
+        d.save_as(str(p));downloads.append(p)
+    page.on("download",downloaded)
+    result={"case":name,"status":"NOT_RUN"}
+    try:
+        page.goto(url,wait_until="domcontentloaded",timeout=90000)
+        expect(page.get_by_label("Add raw shape")).to_be_visible(timeout=60000)
+        page.screenshot(path=str(path/"01-blank.png"))
+        if name=="box_pressure":
+            page.get_by_label("Add raw shape").select_option("box")
+        elif name=="closed_pipe":
+            page.get_by_role("button",name="+ Pipe",exact=True).click()
+        else:
+            page.get_by_role("button",name="+ PV / Piping",exact=True).click()
+            page.get_by_role("button",name=re.compile(r"Shell \+ Nozzle Branch Tee")).click()
+            page.get_by_role("button",name="Create 3D Equipment").click()
+        page.get_by_role("button",name="Simulate",exact=True).click()
+        expect(page.get_by_label("Solver element formulation")).to_be_visible(timeout=30000)
+        page.get_by_label("Solver element formulation").select_option("tet10")
+        page.get_by_label("Mesh density preset").select_option("draft")
+        if name=="box_pressure":
+            mat=page.locator("section").filter(has_text="1. Code Material")
+            mat.locator("select").select_option("mat_steel_a36")
+        fs=faces(page)
+        result["face_list"]=[{k:v for k,v in f.items()} for f in fs]
+        if name=="box_pressure":
+            lo=min(fs,key=lambda f:f["center"][0]);hi=max(fs,key=lambda f:f["center"][0])
+            bc(page,lo);load(page,hi,"pressure",pressure=10)
+            expected_force=[-hi["area"],0,0] # 1MPa = 1 N/mm²
+        elif name=="closed_pipe":
+            ends=[f for f in fs if abs(f["normal"][1])>.97 and "plane" in f["text"].lower()]
+            assert len(ends)>=2, "No two physical pipe annuli"
+            lo=min(ends,key=lambda f:f["center"][1]);hi=max(ends,key=lambda f:f["center"][1])
+            cyl=[f for f in fs if "cylinder" in f["text"].lower()]
+            assert len(cyl)>=2, "No distinct bore and exterior cylinder"
+            bore=min(cyl,key=lambda f:f["area"])
+            bc(page,lo);load(page,bore,"pressure",pressure=10)
+            thrust=math.pi*(154.08e-3)**2/4*1e6
+            load(page,hi,"force",force=[0,thrust,0]);expected_force=[0,thrust,0]
+        else:
+            planes=[f for f in fs if "plane" in f["text"].lower()]
+            assert len(planes)>=3, "No main-run/branch cap planes"
+            lo=min(planes,key=lambda f:f["center"][1])
+            hi=max([f for f in planes if f!=lo],key=lambda f:abs(f["normal"][0])+abs(f["normal"][2]))
+            bc(page,lo);load(page,hi,"wrench",force=[1000,-500,200],moment=[100,200,300]);expected_force=[1000,-500,200]
+        page.screenshot(path=str(path/"02-authored.png"))
+        page.get_by_role("button",name="Mesh & Solve",exact=True).click(timeout=30000)
+        inp=page.get_by_role("button",name=".INP",exact=True)
+        expect(inp).to_be_enabled(timeout=240000)
+        panel=page.get_by_text("Engineering evidence / mesh audit",exact=True)
+        expect(panel).to_be_visible(timeout=30000);panel.click()
+        page.screenshot(path=str(path/"03-solved.png"))
+        inp.click()
+        deadline=time.monotonic()+45
+        while len(downloads)<2 and time.monotonic()<deadline:page.wait_for_timeout(300)
+        deck=next((p for p in downloads if p.suffix==".inp"),None)
+        rp=next((p for p in downloads if p.name.endswith(".receipt.json")),None)
+        assert deck and rp,"Visible .INP did not deliver both artifacts"
+        receipt=json.loads(rp.read_text())
+        result["deck_status"]=receipt["status"];result["receipt"]=receipt
+        assert receipt["status"]=="mapped_static",receipt.get("reasons")
+        assert receipt["receipt"]["meshSha256"] and receipt["receipt"]["inputSha256"] and receipt["receipt"]["wasmSha256"],"Missing actual source/mesh/solver identity"
+        # The source force is checked against the numerical deck load receipt, not the solver's own answer.
+        f=receipt["audit"]["loads"][-1]["forceN"]
+        assert math.dist(f,expected_force)<max(1e-4,math.hypot(*expected_force)*.005),(expected_force,f)
+        # Actual CCX on the exported deck (same element mesh, independent solve).
+        env={**os.environ,"OMP_NUM_THREADS":"1","UCX_VFS_ENABLE":"n"}
+        proc=subprocess.run([ccx,"-i",deck.stem],cwd=path,env=env,text=True,capture_output=True,timeout=240)
+        (path/"ccx.log").write_text(proc.stdout+"\n"+proc.stderr)
+        assert proc.returncode==0 and "Job finished" in proc.stdout,(proc.returncode,proc.stdout[-1500:])
+        u=max_frd_displacement(path/f"{deck.stem}.frd")
+        g=receipt["solverSummary"]["maxDisplacementM"]
+        assert g>0,"Native UI displacement is zero"
+        err=abs(g-u)/max(abs(u),1e-14)*100
+        result.update(ccx_max_displacement_m=u,ui_max_displacement_m=g,relative_error_pct=err,expected_force_n=expected_force,export_force_n=f)
+        assert err<=2, f"Same-mesh displacement difference {err:.4g}% exceeds 2%"
+        eq=receipt["solverEquilibrium"];assert eq["forceBalanceRelError"]<=1e-6 and eq["momentBalanceRelError"]<=1e-6,eq
+        # Real UI Save; reload from the exported file, not an invented project object.
+        page.get_by_role("button",name=re.compile(r"^(Save|Saved)( \*)?$")).click()
+        deadline=time.monotonic()+30
+        while not any(p.name.endswith(".g3d.json") for p in downloads) and time.monotonic()<deadline:page.wait_for_timeout(250)
+        project=next((p for p in downloads if p.name.endswith(".g3d.json")),None)
+        assert project,"Project was not downloaded by Save"
+        if name=="box_pressure":
+            page.get_by_role("button",name="Model",exact=True).click()
+            size=page.get_by_label("Size X",exact=True)
+            expect(size).to_be_visible(timeout=20000)
+            size.fill(str(float(size.input_value())*1.1))
+            page.get_by_role("button",name="Simulate",exact=True).click()
+            page.get_by_role("button",name="Mesh & Solve",exact=True).click()
+            expect(page.get_by_text("STALE FACE:",exact=False)).to_be_visible(timeout=20000)
+            page.screenshot(path=str(path/"04-stale-refused.png"))
+            result["stale_face_refused"]=True
+        page.locator('input[type=file]').set_input_files(str(project))
+        page.get_by_role("button",name="Simulate",exact=True).click()
+        expect(page.get_by_role("button",name=".INP",exact=True)).to_be_disabled(timeout=20000)
+        page.get_by_role("button",name="Mesh & Solve",exact=True).click(timeout=30000)
+        expect(page.get_by_role("button",name=".INP",exact=True)).to_be_enabled(timeout=240000)
+        page.screenshot(path=str(path/"05-reopened-solved.png"))
+        result["reopen_solved"]=True
+        result["status"]="WITHIN"
+    except Exception as exc:
+        result.update(status="HELD",error=str(exc))
+        page.screenshot(path=str(path/"04-held.png"))
+        (path/"visible-text.txt").write_text(page.locator("body").inner_text())
+    finally:
+        result["page_errors"]=errors
+        (path/"result.json").write_text(json.dumps(result,indent=2));ctx.close()
+    return result
+
+def main():
+    p=argparse.ArgumentParser();p.add_argument("--dist",required=True);p.add_argument("--out",required=True);p.add_argument("--ccx",default="/usr/bin/ccx")
+    args=p.parse_args();out=pathlib.Path(args.out).resolve();out.mkdir(parents=True,exist_ok=True)
+    server=http.server.ThreadingHTTPServer(("127.0.0.1",0),functools.partial(Handler,directory=str(pathlib.Path(args.dist).resolve())))
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    with sync_playwright() as p:
+        b=p.chromium.launch(headless=True,args=["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader"])
+        results=[run_case(b,f"http://127.0.0.1:{server.server_port}/",name,out/name,args.ccx) for name in ("box_pressure","closed_pipe","branch_wrench")]
+        b.close()
+    (out/"index.json").write_text(json.dumps(results,indent=2))
+    for r in results:print(r["case"],r["status"],r.get("relative_error_pct"),r.get("error",""))
+    if not all(r["status"]=="WITHIN" and not r["page_errors"] for r in results):raise SystemExit(1)
+if __name__=="__main__":main()
