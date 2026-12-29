@@ -48,3 +48,4 @@ export * from "./quadraticResults";
 export * from "./quadraticPost";
 
 export * from "./quadraticBenchmarks";
+export * from "./bondedQuadratic";

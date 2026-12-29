@@ -213,7 +213,7 @@ export function PropertiesInspector({
       {"materialId" in node && (
         <section className="space-y-1.5 rounded-md border border-slate-800 bg-slate-950/45 p-2.5">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">Material &amp; Code Spec</div>
-          <select
+          <select aria-label="Body engineering material"
             value={node.materialId}
             onChange={(e) => onAssignMaterialToNode(node.id, e.target.value)}
             className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"

@@ -17,3 +17,4 @@ export {
 export type { BoundarySkinExtraction } from "./meshQuality";
 export { resolveMeshSizesFromBounds } from "./mesherSession";
 export { buildGeneralShellFromGmsh2D } from "./shellSkinExtractor";
+export {meshBondedBlocks} from "./bondedBlocks";
