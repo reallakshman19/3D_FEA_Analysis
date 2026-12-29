@@ -290,3 +290,41 @@ jobs:
           name: nx05-quadratic-runtime
           path: apps/studio-web/public/quadratic-runtime/
           if-no-files-found: warn
+  nx05-browser-parity:
+    needs: nx05-quadratic-wasm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [spool, shoe, FA, ML, MC, MT]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: nx05-quadratic-runtime
+          path: apps/studio-web/public/quadratic-runtime/
+      - run: npm ci
+      - run: npm run build
+      - run: npm run check:dist
+      - run: python -m pip install playwright==1.56.0 && python -m playwright install --with-deps chromium
+      - run: python scripts/verify_nx05_browser.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/nx05-${{ matrix.group }}" --group "${{ matrix.group }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nx05-browser-${{ matrix.group }}
+          path: |
+            ${{ runner.temp }}/nx05-${{ matrix.group }}/**/*.json
+            ${{ runner.temp }}/nx05-${{ matrix.group }}/**/*.png
+            ${{ runner.temp }}/nx05-${{ matrix.group }}/**/*.txt
+            ${{ runner.temp }}/nx05-${{ matrix.group }}/**/*.log
+          if-no-files-found: warn

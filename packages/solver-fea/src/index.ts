@@ -22,3 +22,5 @@ export {
   type WrcLocation,
 } from "./wrc537Cylindrical";
 export {evaluateWrc537Spherical,type SphereWrcInput,type SphereWrcPoint} from "./wrc537Spherical";
+
+export {solveQuadraticBrowser} from "./quadraticBrowserClient";
