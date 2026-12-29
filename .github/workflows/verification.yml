@@ -155,7 +155,8 @@ jobs:
 
 
   nx-browser-ccx:
-    runs-on: ubuntu-latest
+    # Pin the browser-supported OS and the same CalculiX package as source replay.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
