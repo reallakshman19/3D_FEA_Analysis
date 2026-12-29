@@ -40,6 +40,8 @@ export default function ReferenceComparisonPanel(){
    <p className="break-all text-slate-400">Reference SHA-256: {result.referenceSha256??"not supplied"}</p>
    <div className="grid grid-cols-2 gap-1">{Object.entries(result.counts).map(([k,v])=><span key={k}>{k}: {v}</span>)}</div>
    <p>Within tolerance among comparable: {result.withinComparablePct===null?"not evaluated":result.withinComparablePct.toFixed(1)+"%"}</p>
+   <p>Numerical coverage: {result.counts.WITHIN+result.counts.DIFFERENCE}/{result.rows.length} ({result.numericalCoveragePct.toFixed(1)}%) · Within tolerance across all quantities: {result.withinInventoryPct.toFixed(1)}%</p>
+   <p role="status" className={result.allInventoryWithinTolerance?"text-emerald-300":"text-amber-300"}>{result.allInventoryWithinTolerance?`All ${result.rows.length} quantities within ${result.tolerancePct}% comparison tolerance.`:`Not all ${result.rows.length} quantities within ${result.tolerancePct}% comparison tolerance.`}</p>
    {result.unexpectedCandidateRows.length>0&&<p className="text-amber-300">Unexpected rows: {result.unexpectedCandidateRows.join(", ")}</p>}
    <div className="max-h-64 overflow-auto">{result.rows.map(r=><details key={r.caseId+"/"+r.rowId} className="border-b border-slate-800 py-1">
     <summary className={r.status==="WITHIN"?"text-emerald-300":r.status==="DIFFERENCE"?"text-amber-300":"text-slate-400"}>{r.caseId} / {r.rowId}: {r.status}</summary>

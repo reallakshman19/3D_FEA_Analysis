@@ -83,20 +83,32 @@ fn nozzle_geometry(deck:&Deck)->Result<(f64,f64,f64,f64,f64),String>{
  if !(r0>0.&&t>0.&&r>r0&&d1>0.&&d2>d1&&(wall(deck,"PLUG")?/t-10.).abs()<1e-8){return Err("Source nozzle geometry/10T plug did not match.".into());}
  Ok((r,xc,r0,d1,d2))
 }
-fn nozzle_force(deck:&Deck,fine:bool)->Result<[Result<f64,String>;5],String>{
+fn nozzle_solution(deck:&Deck,fine:bool,step:usize)->Result<[Result<f64,String>;5],String>{
  let(r,xc,r0,d1,d2)=nozzle_geometry(deck)?;
- let mesh=deck.mesh(fine)?;let cfg=deck.config(&mesh,0)?;
+ let mesh=deck.mesh(fine)?;let cfg=deck.config(&mesh,step)?;
  let result=solve_general_shell(&mesh.coords,&mesh.tris,&cfg)?;
- let edge=set(deck,"EDGE")?;let mut push=0.;let mut n=0;
- for id in edge{if let Some(&i)=mesh.node_map.get(id){push+=result.nodal_disp_f32[3*i as usize+2] as f64;n+=1;}}
- let movement=if n>0{Ok(1000.*push/n as f64)}else{Err("Native EDGE displacements absent.".into())};
- let rows=profile(deck,&mesh,&result,r,xc,'C',r0,wall(deck,"PIPE")?,0.005*wall(deck,"PIPE")?,None)?;
+ let edge=set(deck,"EDGE")?;let(mut numerator,mut denominator)=(0.,0.);
+ // Reproduce the source EDGE estimator on actual supplied nodes, without
+ // changing lever arms by introducing synthetic samples from refinement.
+ for id in edge{if let Some(&i)=mesh.node_map.get(id){
+  let p=deck.nodes.get(id).ok_or("Native EDGE position absent.")?;
+  let w=result.nodal_disp_f32[3*i as usize+2] as f64;
+  let arm=match step{0=>1.,1=>p[1],2=>p[0]-xc,_=>return Err("Invalid source nozzle load step".into())};
+  numerator+=w*arm;denominator+=arm*arm;
+ }}
+ // SI w/arm gives radians for Mc/Ml; w in metres for P. Report mrad/mm.
+ let movement=if denominator>0.{Ok(1000.*numerator/denominator)}else{Err("Native EDGE displacements or lever arms absent.".into())};
+ let axis=if step==2{'A'}else{'C'};
+ let rows=profile(deck,&mesh,&result,r,xc,axis,r0,wall(deck,"PIPE")?,0.005*wall(deck,"PIPE")?,None)?;
  let extrapolate=|skin,component|->Result<f64,String>{
   let(a,b)=(at(&rows,d1,skin,component)?,at(&rows,d2,skin,component)?);
   Ok(a-(b-a)*d1/(d2-d1))
  };
  Ok([movement,extrapolate(0,0),extrapolate(0,1),extrapolate(1,0),extrapolate(1,1)])
 }
+fn nozzle_force(deck:&Deck,fine:bool)->Result<[Result<f64,String>;5],String>{nozzle_solution(deck,fine,0)}
+fn nozzle_mc(deck:&Deck,fine:bool)->Result<[Result<f64,String>;5],String>{nozzle_solution(deck,fine,1)}
+fn nozzle_ml(deck:&Deck,fine:bool)->Result<[Result<f64,String>;5],String>{nozzle_solution(deck,fine,2)}
 fn trunnion_stress(deck:&Deck,fine:bool)->Result<[Result<f64,String>;6],String>{
  let xc=(mean_node(deck,"END0")?[0]+mean_node(deck,"ENDL")?[0])/2.;
  let pipe=set(deck,"END0")?;let mut r=0.;
@@ -106,14 +118,23 @@ fn trunnion_stress(deck:&Deck,fine:bool)->Result<[Result<f64,String>;6],String>{
  let(t,tp,tw)=(wall(deck,"PIPE")?,wall(deck,"PAD")?,wall(deck,"TUBE")?);
  if !(r>rt&&tp>t&&tw>0.){return Err("Source EX carrier geometry did not match.".into());}
  let toe=tw/2.;let merge=0.02*t.min(tw);
- let mesh=deck.mesh(fine)?;
+ let n=if fine{4}else{2};
+ let mesh=deck.mesh_refined(n)?;
  let mut values=Vec::new();
  // Actual source .inp steps ML, MC, MT, FA; governing axes A, D, C.
  for (step,axis,component) in [(3,'C',0),(0,'A',1),(1,'D',0)]{
   let pair=(||->Result<[f64;2],String>{
    let result=solve_general_shell(&mesh.coords,&mesh.tris,&deck.config(&mesh,step)?)?;
    let start=if axis=='A'{rt}else{r*(rt/r).asin()};
-   let rows=profile(deck,&mesh,&result,r,xc,axis,start,tp,merge,Some((toe-0.02*tp,toe+1.6*tp)))?;
+   let mut points=Vec::new();
+   for sample in super::source_gauss::samples(deck,&mesh,&result,n,tp)?{
+    let p=sample.position;
+    let theta=p[1].atan2(p[2]);let(s,x)=(r*theta,p[0]-xc);
+    let(u,v)=match axis{'A'=>(-x,s),'C'=>(-s,x),'D'=>(s,x),_=>return Err("Invalid source axis.".into())};
+    if u<=3.*v.abs(){continue}
+    points.push(GaugePoint{d:s.hypot(x)-start,out:components(&sample.out,theta),inner:components(&sample.inner,theta)});
+   }
+   let rows:Vec<_>=mean_profile(points,merge).into_iter().filter(|p|p.d>toe-0.02*tp&&p.d<toe+1.6*tp).collect();
    let extrapolate=|skin|->Result<f64,String>{Ok(1.67*at(&rows,toe+0.4*tp,skin,component)?-0.67*at(&rows,toe+tp,skin,component)?)};
    Ok([extrapolate(0)?,extrapolate(1)?])
   })();
@@ -136,15 +157,18 @@ pub(super) fn append_stress_measurements(root:&Path,measurements:&mut Vec<String
  for(i,id)in["P:move","P:Cu:circumferential","P:Cu:longitudinal","P:Cl:circumferential","P:Cl:longitudinal"].iter().enumerate(){
   measurements.push(row("nozzle",id,if i==0{"mm"}else{"MPa"},"native source plug P",recovered(&c,&f,i,note)));
  }
- for(load,axis)in[("Mc","C"),("Ml","A")]{
-  let why="Source applies an independent rotational nodal moment at the curved plug centre. Candidate native API has no exact direct nodal moment; a distributed force couple changes source action.";
-  measurements.push(row("nozzle",&format!("{load}:move"),"mrad","native source plug moment",Err(why.into())));
-  for skin in ["u","l"]{for component in ["circumferential","longitudinal"]{
-   measurements.push(row("nozzle",&format!("{load}:{axis}{skin}:{component}"),"MPa","native source plug moment",Err(why.into())));
-  }}
+ // The load directions and magnitudes are read from pinned CLOAD steps:
+ // +Mc about global X and -Ml about global Y applied through actual rotations.
+ for(load,axis,calc)in[("Mc","C",nozzle_mc as fn(&Deck,bool)->Result<[Result<f64,String>;5],String>),("Ml","A",nozzle_ml)]{
+  let(c,f)=solve_pair(root,"nozzle",calc);
+  let note="Actual pinned gamma48 10T plug and independent centre CLOAD rotational DOF; signed source EDGE tilt (mrad); same first-two polar-ring distances and signed READ centroid recovery as P. Corner-only vs all-node subdivision; formulations differ.";
+  measurements.push(row("nozzle",&format!("{load}:move"),"mrad","native source plug point moment",recovered(&c,&f,0,note)));
+  for (i,(skin,component)) in [("u","circumferential"),("u","longitudinal"),("l","circumferential"),("l","longitudinal")].iter().enumerate(){
+   measurements.push(row("nozzle",&format!("{load}:{axis}{skin}:{component}"),"MPa","native source plug point moment",recovered(&c,&f,i+1,note)));
+  }
  }
  let(c,f)=solve_pair(root,"trunnion-example",trunnion_stress);
- let note="Actual pinned trunnion EX corroded pipe + pad, exact WELD toe and 0.4/1.0(T+pad) source gauge distances; READ strip signed native Tri3 centroid profile. Corner-only vs all-node subdivision, source and candidate formulations differ.";
+ let note="Actual pinned trunnion EX corroded pipe + pad, exact WELD toe and 0.4/1.0(T+pad) source gauge distances; READ strip exact S8R in-plane Gauss coordinates using native affine DKT surface recovery. Source midsides vs isoparametric quarter-edge subdivision, source and candidate formulations differ.";
  for(i,id)in["EX:FA:Cu","EX:FA:Cl","EX:ML:Au","EX:ML:Al","EX:MC:Du","EX:MC:Dl"].iter().enumerate(){
   measurements.push(row("trunnion",id,"MPa","native EX WELD source gauge",recovered(&c,&f,i,note)));
  }

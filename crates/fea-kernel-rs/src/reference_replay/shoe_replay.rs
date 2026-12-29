@@ -4,10 +4,20 @@
 use super::{change,row};
 use super::source_deck::{Deck,SourceMesh,add,sub,cross};
 use crate::shell_general::solve_general_shell;
-use std::path::Path;
+use std::{collections::BTreeMap,path::Path};
+#[path="shoe_gauge.rs"]
+mod shoe_gauge;
+use shoe_gauge::{ShoeGauges,READS};
 
 const LOADS:[(&str,usize,f64);3]=[("W:move",3,-1000.),("WL:move",1,1000.),("WC:move",2,1000.)];
 const METHOD:&str="native shell source-deck S8R-to-CST/DKT equivalent mesh, rigid base reference displacement";
+const STRESS_METHOD:&str="native shell source-deck signed axial/hoop hot-spot stresses at exact source READ points, physical radial faces and bilinear centroid recovery";
+
+struct Run {
+ displacement:f64,
+ note:String,
+ gauges:BTreeMap<usize,Result<f64,String>>,
+}
 
 fn norm(v:[f64;3])->f64 {v.iter().map(|x|x*x).sum::<f64>().sqrt()}
 
@@ -33,7 +43,7 @@ fn setup(root:&Path)->Result<Deck,String>{
  }
  Ok(deck)
 }
-fn solve(deck:&Deck,mesh:&SourceMesh,step:usize)->Result<(f64,String),String>{
+fn solve(deck:&Deck,mesh:&SourceMesh,step:usize,gauges:&Result<ShoeGauges,String>)->Result<Run,String>{
  let (_,dof,value)=LOADS[step];
  let ref_pos=*deck.nodes.get(&deck.rigid[0].reference).ok_or("Source shoe reference point is missing.")?;
  let center=mesh.centroid(deck,"BASE")?;
@@ -50,27 +60,54 @@ fn solve(deck:&Deck,mesh:&SourceMesh,step:usize)->Result<(f64,String),String>{
  let (u,rotation,rms)=mesh.rigid_fit(deck,"BASE",&out.nodal_disp_f32)?;
  let displacement=reference_motion(u,rotation,center,ref_pos)[dof-1]*value.signum()*1e6;
  if !displacement.is_finite()||!rms.is_finite(){return Err("Nonfinite source shoe reference motion.".into())}
- Ok((displacement,format!("{} nodes, {} triangles, signed movement along source load; force/moment binding error {:.3e} N/{:.3e} N m; equilibrium residual {:.3e}/{:.3e}; rigid translation fit RMS {:.3e} m",mesh.coords.len()/3,mesh.tris.len()/3,force_error,moment_error,out.audit.force_balance_rel_error,out.audit.moment_balance_rel_error,rms)))
+ let note=format!("{} nodes, {} triangles; force/moment binding error {:.3e} N/{:.3e} N m; equilibrium residual {:.3e}/{:.3e}; rigid translation fit RMS {:.3e} m",mesh.coords.len()/3,mesh.tris.len()/3,force_error,moment_error,out.audit.force_balance_rel_error,out.audit.moment_balance_rel_error,rms);
+ let gauges=match gauges{
+  Ok(g)=>g.values(mesh,&out,step).into_iter().collect(),
+  Err(e)=>READS.iter().enumerate().filter(|(_,r)|r.1==step).map(|(i,_)|(i,Err(e.clone()))).collect(),
+ };
+ Ok(Run{displacement,note,gauges})
+}
+fn recovered(c:&Result<Run,String>,f:&Result<Run,String>,key:Option<usize>)->Result<(f64,Option<f64>,String),String>{
+ let get=|r:&Result<Run,String>|->Result<(f64,String),String>{
+  let run=r.as_ref().map_err(Clone::clone)?;
+  let v=match key{
+   None=>run.displacement,
+   Some(i)=>run.gauges.get(&i).ok_or("Missing native source shoe gauge.")?.clone()?,
+  };
+  Ok((v,run.note.clone()))
+ };
+ let detail=if key.is_some(){
+  "Signed wall-specific 0.4T and 1.0T gauges; coarse bilinear fit over same-wall sharing READ cells, fine independent source-cell bilinear fits then source average; S8R solid expansion and weld/contact effects are not reproduced."
+ }else{
+  "Signed movement along source force at separate rigid reference; source includes shell-thickened pad and ideal rigid base."
+ };
+ match (get(c),get(f)){
+  (Ok((a,n0)),Ok((b,n1)))=>Ok((b,change(a,b),format!("Source-equivalent triangulations (not CAD); coarse {a:.8e} ({n0}); fine {b:.8e} ({n1}); two mesh levels, not three-level convergence. {detail}"))),
+  (Ok((a,n0)),Err(e))=>Ok((a,None,format!("Only coarse source-equivalent result available ({n0}); fine result failed: {e}. {detail}"))),
+  (Err(e),Ok((b,n1)))=>Ok((b,None,format!("Only fine source-equivalent result available ({n1}); coarse result failed: {e}. {detail}"))),
+  (Err(a),Err(b))=>Err(format!("Source-equivalent coarse and fine results unavailable: {a}; {b}")),
+ }
 }
 pub(super) fn shoe_rows(root:&Path)->Vec<String>{
  let mesh_pair=setup(root).and_then(|d|{
   let coarse=d.mesh(false)?;
   let fine=d.mesh(true)?;
-  Ok((d,coarse,fine))
+  let gauges=ShoeGauges::bind(&d);
+  Ok((d,coarse,fine,gauges))
  });
- LOADS.iter().enumerate().map(|(i,(id,_,_))|{
-  let result=match &mesh_pair{
-   Ok((deck,coarse,fine))=>solve(deck,coarse,i).and_then(|(a,n0)|{
-    match solve(deck,fine,i){
-     Ok((b,n1))=>Ok((b,change(a,b),format!(
-      "Source equivalent triangulations (not CAD); coarse {:.8e} µm ({n0}); fine {:.8e} µm ({n1}); two levels, not 3-level convergence. Source includes shell-thickened pad and ideal rigid base; no contact/weld stress qualification.",a,b))),
-     Err(e)=>Ok((a,None,format!("Only coarse source-equivalent solve available ({n0}); fine solve failed: {e}; no mesh convergence or CAD/contact authority.")))
-    }
-   }),
-   Err(e)=>Err(e.clone())
-  };
-  row("shoe",id,"µm",METHOD,result)
- }).collect()
+ // Compute each actual load once per level. Reuse its signed native
+ // stress tensors for all assigned gauges, not eight separate solves.
+ let runs:Vec<_>=(0..LOADS.len()).map(|i|match &mesh_pair{
+  Ok((deck,coarse,fine,gauges))=>(solve(deck,coarse,i,gauges),solve(deck,fine,i,gauges)),
+  Err(e)=>(Err(e.clone()),Err(e.clone())),
+ }).collect();
+ let mut rows:Vec<_>=LOADS.iter().enumerate().map(|(i,(id,_,_))|{
+  row("shoe",id,"µm",METHOD,recovered(&runs[i].0,&runs[i].1,None))
+ }).collect();
+ rows.extend(READS.iter().enumerate().map(|(k,(id,i,_,_))|{
+  row("shoe",id,"MPa",STRESS_METHOD,recovered(&runs[*i].0,&runs[*i].1,Some(k)))
+ }));
+ rows
 }
 #[cfg(test)]
 mod tests{

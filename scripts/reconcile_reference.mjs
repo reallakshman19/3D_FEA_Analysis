@@ -14,4 +14,4 @@ const result=compareNativeReference(JSON.parse(bytes),JSON.parse(readFileSync(ar
  tolerancePct:Number(args.get("--tolerance")),referenceSha256:hash,expectedCandidateSha:args.get("--candidate-sha"),
 });
 writeFileSync(args.get("--out"),JSON.stringify(result,null,2)+"\n");
-console.log(JSON.stringify({candidate:result.candidateSha,reference:hash,counts:result.counts,withinComparablePct:result.withinComparablePct,unexpected:result.unexpectedCandidateRows}));
+console.log(JSON.stringify({candidate:result.candidateSha,reference:hash,counts:result.counts,withinComparablePct:result.withinComparablePct,numericalCoveragePct:result.numericalCoveragePct,withinInventoryPct:result.withinInventoryPct,allInventoryWithinTolerance:result.allInventoryWithinTolerance,unexpected:result.unexpectedCandidateRows}));

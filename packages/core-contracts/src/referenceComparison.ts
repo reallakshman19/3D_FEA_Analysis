@@ -25,7 +25,7 @@ export interface CandidateMeasurement {caseId:string;rowId:string;value:number|n
 export interface CandidateReceipt {schema:"g3d-reference-candidate/1";candidateSha:string;sourceCommit:string;measurements:CandidateMeasurement[];route:string}
 export type ComparisonStatus="WITHIN"|"DIFFERENCE"|"NON_COMPARABLE"|"NOT_RUN";
 export interface ComparisonRow extends NativeReferenceRow {status:ComparisonStatus;candidateValue:number|null;candidateUnit:string|null;convertedValue:number|null;candidateMethod:string|null;errorPct:number|null;absoluteError:number|null;reason:string;meshChangePct:number|null;qualityNote:string|null}
-export interface ReferenceComparison {schema:"g3d-reference-comparison/1";candidateSha:string;sourceCommit:string;referenceSha256:string|null;route:string;tolerancePct:number;rows:ComparisonRow[];counts:Record<ComparisonStatus,number>;unexpectedCandidateRows:string[];withinComparablePct:number|null}
+export interface ReferenceComparison {schema:"g3d-reference-comparison/1";candidateSha:string;sourceCommit:string;referenceSha256:string|null;route:string;tolerancePct:number;rows:ComparisonRow[];counts:Record<ComparisonStatus,number>;unexpectedCandidateRows:string[];withinComparablePct:number|null;numericalCoveragePct:number;withinInventoryPct:number;allInventoryWithinTolerance:boolean}
 const isObj=(v:unknown):v is Record<string,unknown>=>typeof v==="object"&&v!==null&&!Array.isArray(v);
 const finite=(v:unknown):v is number=>typeof v==="number"&&Number.isFinite(v);
 const nonempty=(v:unknown):v is string=>typeof v==="string"&&v.trim().length>0;
@@ -100,5 +100,5 @@ export function compareNativeReference(native:unknown,candidate:unknown,options:
   return finish(within?"WITHIN":"DIFFERENCE",r.whole?"Exact integral comparison.":r.value===0?"Zero reference: exact zero only; no invented relative denominator.":"Signed numerical comparison to native CalculiX, not the historical source app.",{convertedValue:cv,errorPct:pct,absoluteError:abs});
  });
  const evaluated=counts.WITHIN+counts.DIFFERENCE;
- return {schema:"g3d-reference-comparison/1",candidateSha:receipt.candidateSha,sourceCommit:receipt.sourceCommit,referenceSha256:options.referenceSha256??null,route:receipt.route,tolerancePct:options.tolerancePct,rows,counts,unexpectedCandidateRows:[...index.keys()].sort(),withinComparablePct:evaluated?100*counts.WITHIN/evaluated:null};
+ return {schema:"g3d-reference-comparison/1",candidateSha:receipt.candidateSha,sourceCommit:receipt.sourceCommit,referenceSha256:options.referenceSha256??null,route:receipt.route,tolerancePct:options.tolerancePct,rows,counts,unexpectedCandidateRows:[...index.keys()].sort(),withinComparablePct:evaluated?100*counts.WITHIN/evaluated:null,numericalCoveragePct:100*evaluated/rows.length,withinInventoryPct:100*counts.WITHIN/rows.length,allInventoryWithinTolerance:counts.WITHIN===rows.length};
 }

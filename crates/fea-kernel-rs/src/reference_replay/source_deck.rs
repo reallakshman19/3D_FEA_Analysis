@@ -16,6 +16,7 @@ pub(super) struct Deck {
 pub(super) struct SourceMesh {
  pub coords:Vec<f64>,pub tris:Vec<u32>,pub thicknesses:Vec<f64>,
  pub node_map:BTreeMap<u32,u32>,pub source_tri_ranges:BTreeMap<u32,Range<usize>>,
+ pub refined_sets:BTreeMap<String,Vec<u32>>,
 }
 fn parse_id(s:&str)->Result<u32,String>{s.parse().map_err(|_|format!("invalid source id {s}"))}
 fn parse_value(s:&str)->Result<f64,String>{
@@ -74,7 +75,7 @@ impl Deck{
   Ok(d)
  }
  pub fn mesh(&self,fine:bool)->Result<SourceMesh,String>{
-  let mut m=SourceMesh{coords:Vec::new(),tris:Vec::new(),thicknesses:Vec::new(),node_map:BTreeMap::new(),source_tri_ranges:BTreeMap::new()};
+  let mut m=SourceMesh{coords:Vec::new(),tris:Vec::new(),thicknesses:Vec::new(),node_map:BTreeMap::new(),source_tri_ranges:BTreeMap::new(),refined_sets:BTreeMap::new()};
   let used:BTreeSet<u32>=self.elements.iter().flat_map(|e|e.nodes.iter().take(if fine{e.nodes.len()}else{e.nodes.len()/2}).copied()).collect();
   for id in used{m.node_map.insert(id,(m.coords.len()/3) as u32);m.coords.extend(*self.nodes.get(&id).ok_or("source connectivity missing node")?);}
   for e in &self.elements{
@@ -116,7 +117,10 @@ impl Deck{
    }else if l.dof<=3{
     let mut f=[0.;3];f[l.dof-1]=l.value;
     loads.push(GeneralShellLoad::PointForce{node_index:*m.node_map.get(&l.node).ok_or("load node missing on triangulation")?,force_n:f});
-   }else{return Err("native general-shell API has no direct nodal moment (source CLOAD DOF 4–6)".into())}
+   }else{
+    let mut moment_nm=[0.;3];moment_nm[l.dof-4]=l.value*0.001;
+    loads.push(GeneralShellLoad::PointMoment{node_index:*m.node_map.get(&l.node).ok_or("moment node missing on triangulation")?,moment_nm});
+   }
   }
   Ok(GeneralShellConfig{default_thickness_m:*m.thicknesses.first().ok_or("empty mesh")?,element_thicknesses_m:Some(m.thicknesses.clone()),material:self.material.clone(),constraints,loads})
  }
@@ -124,7 +128,8 @@ impl Deck{
 impl SourceMesh{
  pub fn point(&self,i:u32)->[f64;3]{let o=i as usize*3;[self.coords[o],self.coords[o+1],self.coords[o+2]]}
  pub fn set_nodes(&self,d:&Deck,name:&str)->Result<Vec<u32>,String>{
-  let nodes:BTreeSet<u32>=d.node_sets.get(name).ok_or("missing source set")?.iter().filter_map(|x|self.node_map.get(x).copied()).collect();
+  let mut nodes:BTreeSet<u32>=d.node_sets.get(name).ok_or("missing source set")?.iter().filter_map(|x|self.node_map.get(x).copied()).collect();
+  if let Some(extra)=self.refined_sets.get(name){nodes.extend(extra.iter().copied());}
   if nodes.len()<3{return Err(format!("source set {name} too small for native mesh"))}Ok(nodes.into_iter().collect())
  }
  pub fn ring_edges(&self,d:&Deck,name:&str)->Result<Vec<u32>,String>{
