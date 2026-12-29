@@ -11,6 +11,8 @@ crate-type = ["cdylib", "rlib"]
 default = []
 wasm = ["dep:wasm-bindgen", "dep:js-sys", "dep:serde-wasm-bindgen"]
 wasm-threads = ["wasm", "dep:wasm-bindgen-rayon"]
+# Static-hosted generated module (no bundler bare-directory import).
+wasm-static-threads = ["wasm-threads", "wasm-bindgen-rayon/no-bundler"]
 
 [dependencies]
 faer = { version = "0.22", default-features = false, features = ["std", "rayon", "sparse"] }
