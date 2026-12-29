@@ -1,6 +1,6 @@
 import type {QuadraticRuntimeMode,QuadraticRuntimeResult} from "@g3d/core-contracts";
 type Request={deck:string;mode:QuadraticRuntimeMode;manifestUrl:string};
-type Variant={module:string;wasm:string;sha256:string;bytes:number};
+type Variant={module:string;wasm:string;sha256:string;bytes:number;memoryLimitBytes?:number|null};
 const sha=async(b:ArrayBuffer)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",b)),v=>v.toString(16).padStart(2,"0")).join("");
 const stage=(s:string)=>self.postMessage({stage:s});
 self.onmessage=async(ev:MessageEvent<Request>)=>{
@@ -30,6 +30,7 @@ self.onmessage=async(ev:MessageEvent<Request>)=>{
   try{
    const result:QuadraticRuntimeResult={summary:h.summary(),runtime,wasmSha256:digest,deckSha256,solveTimeMs:performance.now()-t0,
     displacements:h.take_displacements(),internalForces:h.take_internal_forces(),appliedForces:h.take_applied_forces(),fixedDofs:h.take_fixed_dofs(),gauss:h.take_gauss(),gaussOffsets:h.take_gauss_offsets(),elementIds:h.take_element_ids()};
+   result.linearMemoryBytes=initialized.memory.buffer.byteLength;result.memoryLimitBytes=v.memoryLimitBytes??null;
    if(result.summary.threads!==threads)throw Error("Actual kernel thread count disagrees.");
    (self as unknown as {postMessage:(m:unknown,t:Transferable[])=>void}).postMessage({result},[result.displacements.buffer,result.internalForces.buffer,result.appliedForces.buffer,result.fixedDofs.buffer,result.gauss.buffer,result.gaussOffsets.buffer,result.elementIds.buffer] as ArrayBuffer[]);
   }finally{h.free();}

@@ -142,7 +142,11 @@ pub fn solve_quadratic_solid_cases(m:&QuadraticSolidModel,loads:&[Vec<f64>])->Re
         .map_err(|e|format!("Expanded solid sparse matrix: {e:?}"))?;
     let nnz=k.compute_nnz();drop(triplets);
     let llt=k.sp_cholesky(Side::Lower)
-        .map_err(|e|format!("Expanded solid sparse Cholesky (check physical mechanism/constraint rank): {e:?}"))?;
+        .map_err(|e|{
+            let detail=format!("{e:?}");
+            if detail.contains("OutOfMemory"){format!("[MEMORY_BUDGET_EXCEEDED] Quadratic sparse factorization exhausted the linear memory budget; choose a coarser mesh or the explicit ST route. {detail}")}
+            else{format!("Expanded solid sparse Cholesky (check physical mechanism/constraint rank): {detail}")}
+        })?;
     let mut u=Vec::with_capacity(loads.len());
     for f in loads{
         let b=Col::<f64>::from_fn(m.reduced_dofs,|i|f[i]);
