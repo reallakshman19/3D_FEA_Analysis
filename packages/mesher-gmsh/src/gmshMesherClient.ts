@@ -2,7 +2,7 @@ import {
   createCancelToken,
   createReqId,
   toClonedTransferableBuffer,
-  type FeaMeshSettings,
+  type FeaMeshSettings,type QuadraticSpoolRequest,type QuadraticSpoolMesh,type QuadraticCadReport,type QuadraticShoeRequest,type QuadraticShoeMesh,type QuadraticTrunnionRequest,type QuadraticTrunnionMesh,type QuadraticTrunnionHalfMesh,
   type MesherPort,
   type VolumeMeshPayload,
   type WorkerCancelToken,
@@ -77,6 +77,21 @@ export class GmshMesherClient implements MesherPort {
     );
   }
 
+  meshQuadraticTrunnionHalf(brepBytes:Uint8Array,request:QuadraticTrunnionRequest):Promise<QuadraticTrunnionHalfMesh>{
+    const buffer=toClonedTransferableBuffer(brepBytes);return this.dispatch("meshQuadraticTrunnionHalf",{brepBytes:new Uint8Array(buffer),request},[buffer]);
+  }
+  meshQuadraticTrunnion(brepBytes:Uint8Array,request:QuadraticTrunnionRequest):Promise<QuadraticTrunnionMesh>{
+    const buffer=toClonedTransferableBuffer(brepBytes);return this.dispatch("meshQuadraticTrunnion",{brepBytes:new Uint8Array(buffer),request},[buffer]);
+  }
+  meshQuadraticShoe(brepBytes:Uint8Array,request:QuadraticShoeRequest):Promise<QuadraticShoeMesh>{
+    const buffer=toClonedTransferableBuffer(brepBytes);return this.dispatch("meshQuadraticShoe",{brepBytes:new Uint8Array(buffer),request},[buffer]);
+  }
+  meshQuadraticCad(brepBytes:Uint8Array,divisions:number):Promise<QuadraticCadReport>{
+    const buffer=toClonedTransferableBuffer(brepBytes);return this.dispatch("meshQuadraticCad",{brepBytes:new Uint8Array(buffer),divisions},[buffer]);
+  }
+  meshQuadraticSpool(brepBytes:Uint8Array,request:QuadraticSpoolRequest):Promise<QuadraticSpoolMesh>{
+    const buffer=toClonedTransferableBuffer(brepBytes);return this.dispatch("meshQuadraticSpool",{brepBytes:new Uint8Array(buffer),request},[buffer]);
+  }
   async dispose(): Promise<void> {
     if (!this.worker) return;
     try { await this.dispatch<void>("dispose", null); } catch { /* ignore */ }
