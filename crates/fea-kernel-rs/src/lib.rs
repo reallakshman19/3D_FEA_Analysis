@@ -11,6 +11,9 @@ pub mod shell_thermal;
 pub mod shell_buckling;
 pub mod solid_buckling;
 pub mod solid_shell_quadratic;
+pub mod quadratic_cad_input;
+#[cfg(feature = "wasm")]
+mod quadratic_cad_wasm;
 #[cfg(test)]
 mod quadratic_cad_replay;
 pub mod post;
