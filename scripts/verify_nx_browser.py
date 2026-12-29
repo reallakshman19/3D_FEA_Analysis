@@ -53,6 +53,31 @@ def load(page,f,kind,force=None,moment=None,pressure=10):
                 page.get_by_label(lbl,exact=True).fill(str(value))
     page.get_by_role("button",name="+ Apply Load",exact=True).click()
 
+def deck_signed_wrench(deck,origin=(0,0,0),radial_axis=None):
+    # Parse the actual CCX text, not the exporter-generated sidecar.
+    nodes={};loads={};mode=""
+    for line in deck.read_text().splitlines():
+        if line.startswith("**"):continue
+        if line.startswith("*"):
+            mode=line.split(",")[0].upper();continue
+        if not line.strip():continue
+        cells=line.split(",")
+        if mode=="*NODE":nodes[int(cells[0])]=[float(x) for x in cells[1:4]]
+        if mode=="*CLOAD":
+            n,dof,val=int(cells[0]),int(cells[1]),float(cells[2])
+            assert 1<=dof<=3,"Physical solid deck cannot have rotational CLOAD"
+            f=loads.setdefault(n,[0,0,0]);f[dof-1]+=val
+    F=[0.,0.,0.];M=[0.,0.,0.];radial=0.
+    for n,f in loads.items():
+        r=[x-y for x,y in zip(nodes[n],origin)]
+        cross=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]]
+        F=[x+y for x,y in zip(F,f)];M=[x+y for x,y in zip(M,cross)]
+        if radial_axis:
+            c,ax=radial_axis;q=[x-y for x,y in zip(nodes[n],c)];dot=sum(x*y for x,y in zip(q,ax))
+            rp=[x-dot*y for x,y in zip(q,ax)];norm=math.hypot(*rp)
+            if norm>1e-10:radial+=sum(x*y for x,y in zip(f,rp))/norm
+    return {"forceN":F,"momentNm":M,"radialPressureProjectionN":radial if radial_axis else None}
+
 def max_frd_displacement(path):
     ds=[]; active=False
     for line in path.read_text(errors="replace").splitlines():
@@ -139,6 +164,22 @@ def run_case(browser,url,name,path,ccx):
         # The source force is checked against the numerical deck load receipt, not the solver's own answer.
         f=receipt["audit"]["loads"][-1]["forceN"]
         assert math.dist(f,expected_force)<max(1e-4,math.hypot(*expected_force)*.005),(expected_force,f)
+        # Independent signed readback of the serialized input; a zero net Cartesian
+        # cylinder pressure force cannot establish that its radial direction is correct.
+        axis=None
+        if name=="closed_pipe":
+            c=[x/1000 for x in lo["center"]]
+            v=[(y-x)/1000 for x,y in zip(lo["center"],hi["center"])]
+            axis=(c,[x/math.hypot(*v) for x in v])
+        center=[x/1000 for x in hi["center"]] if name=="branch_wrench" else [0,0,0]
+        witness=deck_signed_wrench(deck,center,axis)
+        result["serialized_wrench"]=witness
+        assert math.dist(witness["forceN"],expected_force)<max(1e-3,math.hypot(*expected_force)*.005),witness
+        if name=="branch_wrench":
+            assert math.dist(witness["momentNm"],[100,200,300])<=.02*math.hypot(100,200,300),witness
+        elif name=="closed_pipe":
+            assert witness["radialPressureProjectionN"]>0,witness
+            assert abs(witness["radialPressureProjectionN"]-bore["area"])<=.05*bore["area"],witness
         # Actual CCX on the exported deck (same element mesh, independent solve).
         env={**os.environ,"OMP_NUM_THREADS":"1","UCX_VFS_ENABLE":"n"}
         proc=subprocess.run([ccx,"-i",deck.stem],cwd=path,env=env,text=True,capture_output=True,timeout=240)
