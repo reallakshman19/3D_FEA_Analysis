@@ -1,10 +1,11 @@
 import {MeshZonesPanel} from "./MeshZonesPanel";
-import {lazy,Suspense} from "react";
+import {lazy,Suspense,useState} from "react";
 import {decodePvAttachments,meshZoneGeometryKey} from "@g3d/core-contracts";
 import type { FeaElementFormulation, FeaMeshPreset, FeaStudySpec, Generic3dDocument } from "@g3d/core-contracts";
 import { extractShellNozzleSettingsFromNode } from "./pvNozzleBuilder";
 import { applyFormulationChange, resolveStudyFormulation } from "./studioHelpers";
 
+const ReferenceComparisonPanel=lazy(()=>import("./ReferenceComparisonPanel"));
 const MeshRefinementAdvisor=lazy(()=>import("./MeshRefinementAdvisor").then(m=>({default:m.MeshRefinementAdvisor})));
 export interface MeshSolverSectionProps {
   doc: Generic3dDocument;
@@ -15,6 +16,7 @@ export interface MeshSolverSectionProps {
 }
 
 export function MeshSolverSection({ doc, study, onStudyChange,pickedPoint,mesh,result,errorText,busy }: MeshSolverSectionProps) {
+  const [showReferenceComparison,setShowReferenceComparison]=useState(false);
   const formulation = resolveStudyFormulation(study);
   const targetId = study.targetNodeIds[0] ?? doc.rootNodeIds[doc.rootNodeIds.length - 1];
   const targetNode = targetId ? doc.nodes[targetId] : undefined;
@@ -113,7 +115,7 @@ export function MeshSolverSection({ doc, study, onStudyChange,pickedPoint,mesh,r
       {!isWrcPolar&&study.meshSettings.preset==="custom"&&<div className="space-y-1 rounded border border-slate-700 p-2">
         <div className="grid grid-cols-3 gap-1 text-[10px]">{([["minElementSizeM","Min size (mm)"],["maxElementSizeM","Max size (mm)"],["localJunctionElementSizeM","Junction size (mm)"]] as const).map(([key,label])=><label key={key}>{label}<input aria-label={label} type="number" min={0} step={1} value={study.meshSettings[key]===undefined?"":study.meshSettings[key]!*1000} onChange={e=>onStudyChange({...study,meshSettings:{...study.meshSettings,[key]:Number(e.target.value)>0?Number(e.target.value)/1000:undefined}})} className="w-full rounded bg-slate-950 p-1"/></label>)}</div>
         <label className="text-[10px]"><input type="checkbox" checked={study.meshSettings.curvatureRefinement} onChange={e=>onStudyChange({...study,meshSettings:{...study.meshSettings,curvatureRefinement:e.target.checked}})}/> Curvature refinement</label>
-        {formulation==="tet10"&&(study.bearingStudy?.mode==="band"||study.bearingStudy?.mode==="paired")&&<div className="text-[10px]"><label><input type="checkbox" aria-label={study.bearingStudy?.mode==="band"?"Use conformal full band Tet10":"Use conformal bearing patch Tet10"} checked={study.meshSettings.bearingConformalSolid===true} onChange={e=>onStudyChange({...study,meshSettings:{...study.meshSettings,bearingConformalSolid:e.target.checked}})}/> Use conformal bearing Tet10 (verified annular CAD and exact load boundaries)</label>{study.meshSettings.bearingConformalSolid&&<label>Radial layers<input aria-label="Band radial layers" type="number" min={1} max={3} value={study.meshSettings.bearingSolidRadialLayers??1} onChange={e=>onStudyChange({...study,meshSettings:{...study.meshSettings,bearingSolidRadialLayers:Number(e.target.value)}})}/></label>}</div>}
+        {formulation==="tet10"&&study.bearingStudy&&study.bearingStudy.mode!=="pinch"&&<div className="text-[10px]"><label><input type="checkbox" aria-label={study.bearingStudy?.mode==="band"?"Use conformal full band Tet10":"Use conformal bearing patch Tet10"} checked={study.meshSettings.bearingConformalSolid===true} onChange={e=>onStudyChange({...study,meshSettings:{...study.meshSettings,bearingConformalSolid:e.target.checked}})}/> Use conformal bearing Tet10 (verified annular CAD and exact load boundaries)</label>{study.meshSettings.bearingConformalSolid&&<label>Radial layers<input aria-label="Band radial layers" type="number" min={1} max={3} value={study.meshSettings.bearingSolidRadialLayers??1} onChange={e=>onStudyChange({...study,meshSettings:{...study.meshSettings,bearingSolidRadialLayers:Number(e.target.value)}})}/></label>}</div>}
         {formulation==="tet10"&&<label className="block text-[10px]"><input type="checkbox" aria-label="Retain Tet10 curvature during healing" checked={study.meshSettings.retainTet10Curvature===true} onChange={e=>onStudyChange({...study,meshSettings:{...study.meshSettings,retainTet10Curvature:e.target.checked}})}/> Retain Tet10 curvature during healing (diagnostic; verify mesh)</label>}
         {formulation==="tet10"&&<label className="block text-[10px]"><input type="checkbox" aria-label="Minimize Tet10 boundary motion" checked={study.meshSettings.selectiveTet10Healing===true} onChange={e=>onStudyChange({...study,meshSettings:{...study.meshSettings,selectiveTet10Healing:e.target.checked}})}/> Minimize Tet10 boundary motion during healing (diagnostic)</label>}
         {(formulation==="shell_5dof"||formulation==="tet10")&&study.branchFlex?.connection==="branch"&&<label className="block text-[10px]"><input aria-label="Refine exact saddle ring" type="checkbox" checked={study.meshSettings.useSaddleRingRefinement===true} onChange={e=>onStudyChange({...study,meshSettings:{...study.meshSettings,useSaddleRingRefinement:e.target.checked}})}/> Refine exact saddle ring (local stress stations; diagnostic)</label>}
@@ -170,6 +172,8 @@ export function MeshSolverSection({ doc, study, onStudyChange,pickedPoint,mesh,r
           </div>
         )
       )}
+      <button type="button" className="rounded border border-slate-700 px-2 py-1" onClick={()=>setShowReferenceComparison(v=>!v)}>{showReferenceComparison?"Hide reference comparison":"Reference comparison"}</button>
+      {showReferenceComparison&&<Suspense fallback={<p>Loading reference comparison…</p>}><ReferenceComparisonPanel/></Suspense>}
     </>
   );
 }

@@ -10,7 +10,7 @@ export function centroidBracket(points:readonly InterpolationPoint[]){
  let best:{ids:number[];weights:number[];support:number}|null=null;
  for(let i=0;i<p.length;i++)for(let j=i+1;j<p.length;j++)for(let k=j+1;k<p.length;k++){
   const a=p[i],b=p[j],c=p[k],ux=b.x-a.x,uy=b.y-a.y,vx=c.x-a.x,vy=c.y-a.y,det=ux*vy-uy*vx;
-  if(Math.abs(det)<1e-20)continue;
+  if(Math.abs(det)<=1e-12*Math.hypot(ux,uy)*Math.hypot(vx,vy))continue;
   const t=(-a.x*vy+a.y*vx)/det,s=(-ux*a.y+uy*a.x)/det,w=1-t-s;
   if(Math.min(w,t,s)<-1e-8)continue;
   const support=Math.max(Math.hypot(a.x,a.y),Math.hypot(b.x,b.y),Math.hypot(c.x,c.y));
@@ -42,6 +42,6 @@ export function elementBranchRecovery(mesh:VolumeMeshPayload,result:FeaResultPay
    }
   }
  }
- const complete=stationCounts.run===64&&stationCounts.branch===64,C=complete?peak/(moment/(Math.PI*rt*rt*tw)):null;
+ const complete=stationCounts.run===64&&stationCounts.branch===64,nominal=Math.abs(moment)/(Math.PI*rt*rt*tw),C=complete&&nominal>0&&Number.isFinite(nominal)?peak/nominal:null;
  return {candidateC:C,candidateSif:C===null?null:Math.max(1,C/2),stationCounts,maxSupportDistanceM,qualified:false,reason:"Element centroid tensor interpolation within a local enclosing same-cylinder triangle; no extrapolation. Independent source and three-mesh convergence required; not code SIF."};
 }

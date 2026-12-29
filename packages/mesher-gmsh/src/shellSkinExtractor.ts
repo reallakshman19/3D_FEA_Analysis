@@ -1,5 +1,6 @@
-import {classifyExactBranchFaces,isExactOpenBranch} from "./exactBranchFaces";
-import {branchMidsurfacePoint} from "./branchMidsurface";
+import {externalPadSectionNote} from "./padReferenceSection";
+import {assignExactBranchFaceTopology,isExactOpenBranch} from "./exactBranchFaces";
+import {branchMidsurfaceLimits,createBranchMidsurfaceProjector} from "./branchMidsurface";
 import type { PhysicalGroupSet, Vec3, VolumeMeshPayload,CylindricalNozzleMeshProfile,CurvedAttachmentMeshProfile } from "@g3d/core-contracts";
 import { matchBoundaryFaceByGeometry, type ParsedFaceHint } from "./faceGeoMatch";
 import {classifyCurvedWall,inCurvedFootprint} from "./curvedShellProfile";
@@ -204,11 +205,7 @@ export function buildGeneralShellFromGmsh2D(
     if (outerFaces.size === 0) for (const [bTag] of faces) outerFaces.add(bTag);
   }
 
-  if(isExactOpenBranch(profile)){
-    const kinds=classifyExactBranchFaces(profile,[...faces].map(([tag,f])=>({tag,points:[...f.nodeTags].map(t=>posByTag.get(t)!),normals:f.normals})),requestedTargets.map(t=>t.hint));
-    outerFaces.clear();rimFaces.clear();innerToOuter.clear();
-    for(const [tag,k] of kinds){if(k==="rim")rimFaces.add(tag);else if(k==="hostOuter"||k==="neckOuter")outerFaces.add(tag);else innerToOuter.set(tag,[...kinds].filter(([,v])=>v===(k==="hostInner"?"hostOuter":"neckOuter")).map(([t])=>t));}
-  }
+  const branchSkinKinds=assignExactBranchFaceTopology(profile,faces,posByTag,requestedTargets.map(t=>t.hint),outerFaces,rimFaces,innerToOuter);
   const padBoreKinds=new Map<number,"host"|"neck">();
   const multi=profile?.additionalProfiles?.length?[profile,...profile.additionalProfiles]:undefined;
   const multiKinds=new Map<number,{host:boolean;thickness:number}>();
@@ -290,12 +287,17 @@ export function buildGeneralShellFromGmsh2D(
     faceToShellTriRange.set(oTag, { triStart, triCount: f.tris.length / 3, nodes: localNodes });
   }
 
+  const branchProjector=isExactOpenBranch(profile)?createBranchMidsurfaceProjector(profile,branchMidsurfaceLimits(
+    profile,
+    shellRawTags.filter(t=>branchSkinKinds.get(t)!=="neck").map(t=>posByTag.get(t)!),
+    shellRawTags.filter(t=>branchSkinKinds.get(t)!=="host").map(t=>posByTag.get(t)!),
+  )):undefined;
   const shellNodeCount = shellRawTags.length;
   const nodeCoordsF64 = new Float64Array(shellNodeCount * 3);
   for (let i = 0; i < shellNodeCount; i += 1) {
     const gt = shellRawTags[i];
     const p = posByTag.get(gt)!;
-    if(profile?.exactBranchMidsurface){nodeCoordsF64.set(branchMidsurfacePoint(profile,p),i*3);continue;}
+    if(branchProjector){nodeCoordsF64.set(branchProjector.project(p,branchSkinKinds.get(gt)),i*3);continue;}
     let ns = nodeNormals.get(gt) ?? [0, 1, 0];
     // Constrain offset at rim edges to stay parallel to rim end planes (preserve cylinder length)
     const rList = rimBoundNormals.get(gt);
@@ -436,6 +438,6 @@ export function buildGeneralShellFromGmsh2D(
     elementQuality,
     physicalGroups,
     qualityStats: { elementCount: elemCount, nodeCount: shellNodeCount, minScaledJacobian: topology.minShape, maxAspectRatio: topology.maxAspect, invertedElementCount: topology.degenerate },
-    shellMeta: { isShellMesh: true, defaultThicknessM,...(padBore?{pressureReferenceCoordsF64:Float64Array.from(shellRawTags.flatMap(t=>posByTag.get(t)!))}:{}),...((profile||curved)?{elementThicknessesM:Float64Array.from(elementThicknesses),...(multi?{approximationNotes:["Shared continuous bore-side shell; solid attachment footprints use explicit LAFEA-style stiff regions. Combined interaction is not source-qualified; consult physical Tet10."]}:curved?{approximationNotes:[curvedPlug?"Curved stiff footprint (10× thickness) is an unvalidated engineering surrogate; no spherical LAFEA witness.":"Curved CAD shell with separate nominal host/neck thickness; actual head wall uses concentric ellipsoidal surfaces."]}:rigid?{approximationNotes:[`General Tri3 equivalent stiff footprint (LAFEA thickness ×${rigid.plugFactor}); host-only surrogate, footprint edge is centroid-mapped, not physical attachment stress.`]}:profile?.padThicknessM?{approximationNotes:["Pad shell uses continuous bore-side mesh, region-specific shell+pad thickness and averaged midsurface transition. The pad edge is not conformally partitioned; local stress is provisional, compare with Tet10."]}:{})}:{}) },
+    shellMeta: { isShellMesh: true, defaultThicknessM,...(padBore?{pressureReferenceCoordsF64:Float64Array.from(shellRawTags.flatMap(t=>posByTag.get(t)!))}:{}),...((profile||curved)?{elementThicknessesM:Float64Array.from(elementThicknesses),...(multi?{approximationNotes:["Shared continuous bore-side shell; solid attachment footprints use explicit LAFEA-style stiff regions. Combined interaction is not source-qualified; consult physical Tet10."]}:curved?{approximationNotes:[curvedPlug?"Curved stiff footprint (10× thickness) is an unvalidated engineering surrogate; no spherical LAFEA witness.":"Curved CAD shell with separate nominal host/neck thickness; actual head wall uses concentric ellipsoidal surfaces."]}:rigid?{approximationNotes:[`General Tri3 equivalent stiff footprint (LAFEA thickness ×${rigid.plugFactor}); host-only surrogate, footprint edge is centroid-mapped, not physical attachment stress.`]}:branchProjector?{approximationNotes:[branchProjector.continuous?"Open branch uses continuous exact host/neck midsurface reparameterization with fixed physical end planes; assess actual mesh convergence.":"Open branch ends truncate the continuous saddle map; radial-offset shell is provisional. Compare the equivalent physical Tet10 geometry."]}:profile?.padThicknessM?{approximationNotes:["Pad shell uses continuous bore-side mesh, region-specific shell+pad thickness and averaged midsurface transition. The pad edge is not conformally partitioned; local stress is provisional, compare with Tet10.",externalPadSectionNote(profile.hostThicknessM,profile.padThicknessM)]}:{})}:{}) },
   };
 }
