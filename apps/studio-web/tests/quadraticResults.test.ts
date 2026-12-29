@@ -5,5 +5,6 @@ const make=():QuadraticRuntimeResult=>({summary:{nodes:20,elements:1,equations:5
 describe("quadratic result contract",()=>{
  it("keeps signed raw Gauss tensor and fixed reaction distinct",()=>{const r=make();for(let i=0;i<8;i++)r.gauss[i*12+6]=-2e6;r.internalForces[0]=-40;r.appliedForces[0]=10;r.internalForces[3]=1e6;validateQuadraticResult(r,mesh);expect(quadraticFaceScalars(mesh,r,"sxx")[0].value).toBe(-2);expect(quadraticFaceScalars(mesh,r,"rx")[0].value).toBe(-6.25);});
  it("rejects incorrect cell offsets, nonfinite result, and false thread provenance",()=>{const r=make();r.gaussOffsets[1]=7;expect(()=>validateQuadraticResult(r,mesh)).toThrow();r.gaussOffsets[1]=8;r.displacements[0]=NaN;expect(()=>validateQuadraticResult(r,mesh)).toThrow();r.displacements[0]=0;r.runtime="mt";expect(()=>validateQuadraticResult(r,mesh)).toThrow();});
+ it("rejects a linear-memory receipt beyond its declared cap",()=>{const r=make();r.linearMemoryBytes=2**30+65536;r.memoryLimitBytes=2**30;expect(()=>validateQuadraticResult(r,mesh)).toThrow(/memory/);});
  it("rejects malformed boundary owners",()=>expect(()=>validateQuadraticResult(make(),{...mesh,faces:{...mesh.faces,start:[{nodes:[0,1,2,3,8,9,10,11],owner:3}]}})).toThrow());
 });

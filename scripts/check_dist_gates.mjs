@@ -78,6 +78,7 @@ if(existsSync(runtimeManifest)){
    if(!/^[a-f0-9]{64}$/.test(v.sha256)||v.module!==dir+"/quadratic_kernel.js"||v.wasm!==dir+"/quadratic_kernel_bg.wasm")throw Error("Invalid "+mode+" descriptor");
    const bytes=readFileSync(join(root,v.wasm));if(bytes.length!==v.bytes||createHash("sha256").update(bytes).digest("hex")!==v.sha256||!existsSync(join(root,v.module)))throw Error(mode+" asset hash or glue mismatch");
    const imports=WebAssembly.Module.imports(new WebAssembly.Module(bytes)).filter(i=>i.kind==="memory");if(imports.length!==(mode==="mt"?1:0))throw Error(mode+" memory import mismatch");
+   if(mode==="mt"&&(v.memoryLimitBytes!==1717960704||!new RegExp("maximum\\s*:\\s*"+(v.memoryLimitBytes/65536)+"\\b").test(readFileSync(join(root,v.module),"utf8"))))throw Error("MT linear memory cap mismatch");
   }
   if(m.variants.st.sha256===m.variants.mt.sha256)throw Error("ST and MT are not distinct");
  }catch(e){failures.push(String(e));}
