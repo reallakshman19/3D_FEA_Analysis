@@ -79,7 +79,8 @@ export interface AsmeCheckResult {
 }
 
 /**
- * Computes ASME Section VIII Div. 1 (UG-27 / UG-32) and ASME B31.3 §304.1.2 wall thickness & MAWP checks.
+ * Legacy unqualified arithmetic regression fixture; do not use for a live code verdict.
+ * Source-gated straight-pipe arithmetic is in core-contracts/codeQualification.
  */
 export function computeAsmePvCheck(input: AsmeCheckInput): AsmeCheckResult {
   const P = Math.max(0, input.designPressurePa);

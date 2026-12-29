@@ -68,7 +68,7 @@ export function findMaterialPreset(id: string): MaterialSpec | undefined {
 }
 
 /**
- * Resolves conservative ASME Section VIII / B31.3 ambient design allowable stress (Pa).
+ * Legacy illustrative arithmetic fixture only; NOT a code allowable. No production UI uses this fallback.
  */
 export function resolveAllowableStressPa(mat: MaterialSpec | undefined): number {
   if (!mat) return 138e6;

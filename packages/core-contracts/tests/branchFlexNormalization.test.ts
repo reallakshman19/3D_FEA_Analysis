@@ -90,7 +90,7 @@ describe("Branch flex source/material normalization and applied-axis audit",()=>
    const q=crossVec3(theta,[p[0],p[1],0]);return q.map((x,k)=>x+shift[k]);
   }));
   const r=measureBranchFlex(s,{nodeCoordsF64:new Float64Array(cap.flat()),physicalGroups:[{name:"face_900003",nodeIndices:new Uint32Array(cap.map((_,i)=>i))}]},{nodalDisplacementF32});
-  close(r.rotationRad,theta[2],2e-9);close(r.beamAudit?.orthogonalRotationRad,theta[1],2e-9);
+  close(r.capNodeCentroidM?.[0],0);close(r.capNodeCentroidM?.[1],0);close(r.capNodeCentroidM?.[2],s.runOdM/2+s.projectionM); close(r.rotationRad,theta[2],2e-9);close(r.beamAudit?.orthogonalRotationRad,theta[1],2e-9);
   close(r.flexibilityK,(a.angle-a.sourceBeam)/a.scale,2e-6);assert.ok(r.rigidFitResidualM<1e-10);
   const reversed=measureBranchFlex(s,{nodeCoordsF64:new Float64Array(cap.flat()),physicalGroups:[{name:"face_900003",nodeIndices:new Uint32Array(cap.map((_,i)=>i))}]},{nodalDisplacementF32:nodalDisplacementF32.map(x=>-x)});
   close(reversed.rotationRad,-r.rotationRad,2e-9);close(reversed.flexibilityK,r.flexibilityK,2e-6);

@@ -36,7 +36,7 @@ export interface BranchFlexAudit extends BranchBeamReference {
  epriK?:number;
  materialK:number;
 }
-export interface BranchFlexResult{stressIndex?:BranchStressIndex;mode:BranchMode;rotationRad:number;beamRotationRad:number;flexibilityK:number;rigidFitResidualM:number;key:string;beamAudit?:BranchFlexAudit}
+export interface BranchFlexResult{stressIndex?:BranchStressIndex;mode:BranchMode;rotationRad:number;beamRotationRad:number;flexibilityK:number;rigidFitResidualM:number;capNodeCentroidM?:Vec3;key:string;beamAudit?:BranchFlexAudit}
 
 /** Subtract the straight branch and carrier elastic beam rotations separately.
  * EPRI LC1–3: carrier one end fixed (opposite ring free).
@@ -85,7 +85,7 @@ export function measureBranchFlex(s:BranchFlexSettings,mesh:{nodeCoordsF64:Float
  const orthogonalRotationRad=Math.hypot(...subVec3(theta,axis.map(v=>v*rotationRad) as Vec3));
  const beamAudit=branchRotationResidual(s,rotationRad,orthogonalRotationRad),beamRotationRad=beamAudit.selected.totalRotationRad;
  const flexibilityK=beamAudit.junctionRotationRad/beamAudit.normalizationRad;
- return {mode:s.mode,rotationRad,beamRotationRad,flexibilityK,rigidFitResidualM,key:JSON.stringify(s),beamAudit};
+ return {mode:s.mode,rotationRad,beamRotationRad,flexibilityK,rigidFitResidualM,capNodeCentroidM:c,key:JSON.stringify(s),beamAudit};
 }
 /** EPRI TR-110162 §7 regression, source WRC_EMP 9969499. Separate from FEA. */
 export function trunnionEmpiricalFlex(s:BranchFlexSettings){
