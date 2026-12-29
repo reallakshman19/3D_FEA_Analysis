@@ -1,0 +1,89 @@
+// Source-matched native-core replay, separate from the CAD/WASM route.
+// No expected answer is passed to any solver.
+use crate::shell_general::{solve_general_shell,GeneralShellConfig,GeneralShellLoad};
+use crate::types::{MaterialProps,BoundaryConstraint,HarmonicCylinderPressure};
+use crate::radial_thermal::{solve_radial_thermal,RadialThermalConfig};
+use crate::shell_buckling::{shell_buckling,BucklingConfig};
+use serde_json::{json,Value};
+use std::f64::consts::PI;
+const PIN:&str="9969499ef30a2cdacb72538f14665091cde3c36f";
+
+fn mesh(nt:usize,nx:usize,r:f64)->(Vec<f64>,Vec<u32>,Vec<BoundaryConstraint>){
+ let(mut c,mut tris,mut rims)=(Vec::new(),Vec::new(),Vec::new());
+ let id=|i:usize,j:usize|((i%nt)*(nx+1)+j) as u32;
+ for i in 0..nt{let a=2.*PI*i as f64/nt as f64;
+  for j in 0..=nx{c.extend([j as f64/nx as f64,r*a.sin(),r*a.cos()]);if j==0||j==nx{rims.push(id(i,j));}}
+ }
+ for i in 0..nt{for j in 0..nx{let(a,b,d,e)=(id(i,j),id(i+1,j),id(i,j+1),id(i+1,j+1));
+  if(i+j)%2==0{tris.extend([a,e,b,a,d,e]);}else{tris.extend([a,d,b,b,d,e]);}
+ }}
+ (c,tris,vec![BoundaryConstraint::SlidingPlane{node_indices:rims.clone(),normal:[0.,1.,0.]},
+ BoundaryConstraint::SlidingPlane{node_indices:rims,normal:[0.,0.,1.]},
+ BoundaryConstraint::SlidingPlane{node_indices:vec![0],normal:[1.,0.,0.]}])
+}
+fn config(constraints:Vec<BoundaryConstraint>,load:GeneralShellLoad)->GeneralShellConfig{
+ GeneralShellConfig{default_thickness_m:0.01,element_thicknesses_m:None,
+ material:MaterialProps{youngs_modulus_pa:200e9,poissons_ratio:0.3,density_kg_m3:7850.,yield_strength_pa:250e6,strength_knockdown:None},
+ constraints,loads:vec![load]}
+}
+fn change(a:f64,b:f64)->Option<f64>{if b!=0.&&a.is_finite()&&b.is_finite(){Some(100.*(a-b).abs()/b.abs())}else{None}}
+fn row(c:&str,r:&str,unit:&str,method:&str,result:Result<(f64,Option<f64>,String),String>)->Value{
+ let mut v=json!({"caseId":c,"rowId":r,"unit":unit,"basisKey":format!("{PIN}:{c}:{r}"),"method":method,"value":null});
+ match result{Ok((n,d,q))=>{v["value"]=json!(n);v["meshChangePct"]=json!(d);v["qualityNote"]=json!(q);},Err(e)=>v["reason"]=json!(e)}
+ v
+}
+fn cylinder(n:u32,r:f64)->Result<(f64,Option<f64>,String),String>{
+ let mut values=Vec::new();let mut note=String::new();
+ for(nt,nx)in[(33,8),(65,16),(129,32)]{
+  let(c,t,bc)=mesh(nt,nx,r);
+  let load=GeneralShellLoad::HarmonicCylinder(HarmonicCylinderPressure{surface_tris:t.clone(),nodes_per_tri:3,origin:[0.;3],axis:[1.,0.,0.],radial_reference:[0.,0.,1.],length_m:1.,waves:n,amplitude_pa:1e6,area_factor:1.});
+  let o=solve_general_shell(&c,&t,&config(bc,load))?;
+  let(mut a,mut b)=(0.,0.);for(i,p)in c.chunks_exact(3).enumerate(){let s=(n as f64*p[1].atan2(p[2])).cos()*(PI*p[0]).sin();a+=s*(o.nodal_disp_f32[3*i+1]as f64*p[1]+o.nodal_disp_f32[3*i+2]as f64*p[2])/r;b+=s*s;}
+  values.push(1000.*a/b);
+  note=format!("33×8/65×16/129×32 fundamental signed projection; force/moment relative residual {:.3e}/{:.3e}",o.audit.force_balance_rel_error,o.audit.moment_balance_rel_error);
+ }
+ Ok((values[2],change(values[1],values[2]),note))
+}
+fn thermal(a:f64,b:f64)->Result<([f64;2],[Option<f64>;2],String),String>{
+ let mut v=Vec::new();for layers in [16,32,64]{
+ let o=solve_radial_thermal(&RadialThermalConfig{inner_m:a,outer_m:b,length_m:0.05,k_w_mk:1000.,inside_c:100.,outside_c:0.,layers})?;
+ v.push([o.mid_c,o.heat_in_w]);
+ }
+ Ok((v[2],[change(v[1][0],v[2][0]),change(v[1][1],v[2][1])],"16/32/64 radial elements; source numeric k=1 W/(mm K) converted to 1000 W/(m K); full-ring heat flow".into()))
+}
+fn buckling()->Result<([f64;2],[Option<f64>;2],String),String>{
+ let mut v=Vec::new();let mut note=String::new();
+ for(nt,nx)in[(65,10),(97,16),(129,20)]{
+  let(c,t,bc)=mesh(nt,nx,1.);
+  let load=GeneralShellLoad::Pressure{surface_tris:t.clone(),pressure_pa:0.5e6,along_normal:false,reference_coords:None};
+  let o=shell_buckling(&c,&t,&BucklingConfig{shell:config(bc,load),num_modes:2,max_iterations:50,rel_tol:1e-7,follower_pressure:false})?;
+  let mut best=0.;let mut lobes=0;
+  for m in 1..=nt/2{let(mut re,mut im)=(0.,0.);for i in 0..nt{
+   let j=i*(nx+1)+nx/2;let p=&c[3*j..3*j+3];let u=o.mode_shapes[3*j+1]as f64*p[1]+o.mode_shapes[3*j+2]as f64*p[2];let a=2.*PI*(m*i)as f64/nt as f64;
+   re+=u*a.cos();im+=u*a.sin();}
+   let amp=re*re+im*im;if amp>best{best=amp;lobes=m;}
+  }
+  if best<=0.||!best.is_finite(){return Err("No finite circumferential buckling mode amplitude.".into())}
+  v.push([o.factors[0]*0.5,lobes as f64]);
+  note=format!("65×10/97×16/129×20; fixed direction open ends; first eigenmode residual {:.3e}, converged {}; linear elastic eigenvalue, not allowable pressure",o.residuals[0],o.converged);
+ }
+ Ok((v[2],[change(v[1][0],v[2][0]),change(v[1][1],v[2][1])],note))
+}
+#[test]
+#[ignore="explicit candidate reference replay, writes a receipt"]
+fn reference_candidate_replay(){
+ let path=std::env::var("G3D_REFERENCE_CANDIDATE_OUT").expect("receipt output path");
+ let sha=std::env::var("G3D_CANDIDATE_SHA").expect("candidate commit SHA");
+ let mut measurements=Vec::new();
+ for(n,r)in[(2,0.5),(4,1.),(8,1.)]{measurements.push(row("cylinder",&format!("n{n}"),"mm","native shell harmonic",cylinder(n,r)));}
+ for(a,b,tag)in[(0.5,0.52,"500"),(0.1,0.2,"100")]{
+  let result=thermal(a,b);
+  for(i,id,unit)in[(0,format!("T{tag}"),"°C"),(1,format!("Q{tag}"),"W")]{
+   measurements.push(row("skirt-t1",&id,unit,"native radial thermal FE",result.clone().map(|(v,d,n)|(v[i],d[i],n))));
+  }
+ }
+ let result=buckling();for(i,id,unit)in[(0,"pressure","MPa"),(1,"lobes","")]{
+  measurements.push(row("buckling-b2",id,unit,"native shell stability eigenpair",result.clone().map(|(v,d,n)|(v[i],d[i],n))));
+ }
+ std::fs::write(path,serde_json::to_string_pretty(&json!({"schema":"g3d-reference-candidate/1","candidateSha":sha,"sourceCommit":PIN,"route":"native-core structured source fixtures (not CAD/UI)","measurements":measurements})).unwrap()).unwrap();
+}

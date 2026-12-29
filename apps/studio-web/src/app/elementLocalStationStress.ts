@@ -15,14 +15,14 @@ export function tet10ShapeDerivatives(l:number[]):number[][]{
 }
 export function tet10LinearElasticStress(coords:Vec3[],displacement:Vec3[],l:number[],material:StationMaterial):number[]|null{
  const {elasticModulusPa:E,poissonsRatio:nu}=material;
- if(coords.length!==10||displacement.length!==10||l.length!==4||!l.every(Number.isFinite)||!(E>0&&nu>-.999&&nu<.5))return null;
+ if(coords.length!==10||displacement.length!==10||l.length!==4||!l.every(x=>Number.isFinite(x)&&x>=-1e-7&&x<=1+1e-7)||Math.abs(l.reduce((s,x)=>s+x,0)-1)>1e-7||[...coords,...displacement].some(a=>a.length!==3||!a.every(Number.isFinite))||!(Number.isFinite(E)&&E>0&&nu>-.999&&nu<.5))return null;
  const d=tet10ShapeDerivatives(l);
- const jac=[0,1,2].map(j=>[0,1,2].map(k=>coords.reduce((s,x,i)=>s+x[k]*d[i][j],0)));
+ const jac=[0,1,2].map(j=>[0,1,2].map(k=>coords.reduce((s,x,i)=>s+(x[k]-coords[0][k])*d[i][j],0)));
  const adj=[cross(jac[1],jac[2]),cross(jac[2],jac[0]),cross(jac[0],jac[1])];
  const det=dot(jac[0],adj[0]),scale=jac.reduce((s,a)=>s*Math.hypot(...a),1);
  if(!(det>1e-12*scale&&scale>0))return null;
  const grads=d.map(a=>[0,1,2].map(k=>a.reduce((s,x,j)=>s+x*adj[j][k]/det,0)));
- const grad=[0,1,2].map(i=>[0,1,2].map(j=>displacement.reduce((s,u,k)=>s+u[i]*grads[k][j],0)));
+ const grad=[0,1,2].map(i=>[0,1,2].map(j=>displacement.reduce((s,u,k)=>s+(u[i]-displacement[0][i])*grads[k][j],0)));
  const mu=E/(2*(1+nu)),lambda=E*nu/((1+nu)*(1-2*nu)),trace=grad[0][0]+grad[1][1]+grad[2][2];
  const tensor=[0,1,2].map(i=>lambda*trace+2*mu*grad[i][i]);
  for(const [i,j] of [[0,1],[1,2],[2,0]])tensor.push(mu*(grad[i][j]+grad[j][i]));
@@ -32,7 +32,7 @@ export function tet10StationStress(mesh:VolumeMeshPayload,displacement:Float32Ar
  const e=mesh.boundaryTriToElement[faceIndex];
  if(!Number.isInteger(e)||e<0||mesh.elementType!=="tet10"||displacement.length!==mesh.nodeCoordsF64.length)return null;
  const ids=Array.from(mesh.elementConn.slice(e*10,e*10+10)),l=[0,0,0,0];
- if(ids.length!==10||new Set(ids).size!==10)return null;
+ if(ids.length!==10||new Set(ids).size!==10||corners.length!==3||new Set(corners).size!==3||bary.length!==3)return null;
  for(let k=0;k<3;k++){const j=ids.slice(0,4).indexOf(corners[k]);if(j<0)return null;l[j]=bary[k];}
  const p=ids.map(i=>Array.from(mesh.nodeCoordsF64.slice(3*i,3*i+3)) as Vec3);
  const u=ids.map(i=>Array.from(displacement.slice(3*i,3*i+3)) as Vec3);

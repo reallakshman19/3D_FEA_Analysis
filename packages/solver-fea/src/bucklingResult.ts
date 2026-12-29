@@ -1,4 +1,4 @@
-import {dotVec3,subVec3,crossVec3,type FeaStudySpec,type VolumeMeshPayload,type ModalResultPayload,type Vec3} from "@g3d/core-contracts";
+import {dotVec3,subVec3,crossVec3,cylinderBucklingPressure,type FeaStudySpec,type VolumeMeshPayload,type ModalResultPayload,type Vec3} from "@g3d/core-contracts";
 import {cylinderBucklingEndLoads} from "./cylinderBucklingLoads";
 import {buildRustGeneralShellConfig,buildRustSolveConfig} from "./rustConfigAdapter";
 import {run_shell_buckling_wasm,run_solid_buckling_wasm} from "./wasmSolverWorker";
@@ -8,7 +8,7 @@ export function solveCylinderBuckling(doc:Generic3dDocument,study:FeaStudySpec,m
  const shell=Boolean(mesh.shellMeta?.isShellMesh),common={num_modes:Math.min(8,study.modalSettings?.numModes??4),max_iterations:60,rel_tol:1e-7};
  const follower=b.pressureDirection==="follower";
  if(follower&&!shell)throw Error("Follower pressure buckling of physical solids is not qualified. Select fixed-direction pressure or 5-DOF shell; no substitute result generated.");
- const endLoads=cylinderBucklingEndLoads(study,mesh);
+ const pressure=cylinderBucklingPressure(b),endLoads=cylinderBucklingEndLoads(study,mesh);
  const shellConfig=shell?buildRustGeneralShellConfig(doc,study,mesh):undefined;
  const solidConfig=!shell?buildRustSolveConfig(doc,study,mesh):undefined;
  const h=shellConfig?run_shell_buckling_wasm(mesh.nodeCoordsF64,mesh.boundaryTriIndices,{shell:{...shellConfig,loads:[...shellConfig.loads,...endLoads]},follower_pressure:follower,...common}):run_solid_buckling_wasm(mesh.nodeCoordsF64,new Uint32Array(mesh.elementConn.buffer,mesh.elementConn.byteOffset,mesh.elementConn.length),{solid:{...solidConfig!,loads:[...solidConfig!.loads,...endLoads]},...common});
@@ -25,6 +25,6 @@ export function solveCylinderBuckling(doc:Generic3dDocument,study:FeaStudySpec,m
    }
    let best=0;for(let k=1;k<21;k++)if(Math.hypot(re[k],im[k])>Math.hypot(re[best],im[best]))best=k;lobes.push(best);
   }
-  return {dofCount:dof,equationDofCount:s.equation_dofs,formulation:shell?"shell_cst_dkt":"solid",totalMassKg:0,iterations:s.iterations,converged:s.converged,modes:s.factors.map((_,i)=>({modeIndex:i+1,frequencyHz:0,omegaRadS:0,participationFactors:[0,0,0],effectiveMassKg:[0,0,0],effectiveMassRatio:[0,0,0]})),modeShapesF32,buckling:{factors:s.factors,pressuresMpa:s.factors.map(f=>f*b.amplitudePa/1e6),lobes,residuals:s.residuals,referencePressureMpa:b.amplitudePa/1e6,pressureDirection:follower?"follower":"fixed",closedEndThrustN:b.closedEndThrust?b.amplitudePa*Math.PI*b.meanRadiusM**2:0}};
+  return {dofCount:dof,equationDofCount:s.equation_dofs,formulation:shell?"shell_cst_dkt":"solid",totalMassKg:0,iterations:s.iterations,converged:s.converged,modes:s.factors.map((_,i)=>({modeIndex:i+1,frequencyHz:0,omegaRadS:0,participationFactors:[0,0,0],effectiveMassKg:[0,0,0],effectiveMassRatio:[0,0,0]})),modeShapesF32,buckling:{factors:s.factors,pressuresMpa:s.factors.map(f=>f*b.amplitudePa/1e6),lobes,residuals:s.residuals,referencePressureMpa:b.amplitudePa/1e6,pressureDirection:follower?"follower":"fixed",closedEndThrustN:pressure.endThrustN,pressureBasis:pressure.pressureBasis,barrelPressureMpa:(shell?pressure.shellPressurePa:pressure.solidPressurePa)/1e6}};
  }finally{h.free();}
 }

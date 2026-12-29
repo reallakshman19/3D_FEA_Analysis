@@ -34,3 +34,4 @@ export * from "./wrcRectangularFactors";
 export * from "./wrcPhysicalStations";
 
 export * from "./externalPressureCheck";
+export * from "./referenceComparison";
