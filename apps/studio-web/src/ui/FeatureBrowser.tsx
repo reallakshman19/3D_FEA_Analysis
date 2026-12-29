@@ -9,7 +9,7 @@ import {
   type VolumeMeshPayload,
 } from "@g3d/core-contracts";
 import { useState } from "react";
-import { resolveAllowableStressPa,studyTargetMaterial } from "./materialLibrary";
+
 
 export interface FeatureBrowserProps {
   workspace: "model" | "simulate";
@@ -130,9 +130,7 @@ export function FeatureBrowser({
 
   // Simulate Study Tree
   const thermalBcs = study.thermalSettings?.boundaries ?? [];
-  const mat = studyTargetMaterial(doc,study);
-  const sAllow = resolveAllowableStressPa(mat);
-  const codeUtilizationPct = activeResult ? (activeResult.maxVonMisesPa / Math.max(sAllow, 1e5)) * 100 : null;
+
 
   return (
     <div className="flex flex-1 flex-col space-y-3 overflow-y-auto p-2.5 text-xs">
@@ -230,12 +228,10 @@ export function FeatureBrowser({
       )}
 
       {activeResult && (
-        <section className={`space-y-0.5 rounded border p-2 font-mono text-[10px] ${
-          (codeUtilizationPct ?? 0) <= 100 ? "border-emerald-900/60 bg-emerald-950/30 text-emerald-200" : "border-rose-800 bg-rose-950/40 text-rose-200"
-        }`}>
+        <section className="space-y-0.5 rounded border border-slate-700 p-2 font-mono text-[10px] text-slate-200">
           <div className="flex items-center justify-between font-semibold">
-            <span>Elastic screening (not ASME acceptance)</span>
-            <span>{(codeUtilizationPct ?? 0) <= 100 ? "≤ S (screen)" : "> S (screen)"}</span>
+            <span>Elastic FEA results</span>
+            <span className="text-amber-300">Code UNVERIFIED</span>
           </div>
           <div className="text-slate-300">
             Solver: {activeResult.solverUsed === "rust_general_shell_cst_dkt"
@@ -260,7 +256,7 @@ export function FeatureBrowser({
           )}
           <div>Max Disp: {(activeResult.maxDisplacementM * 1000).toFixed(3)} mm</div>
           <div>Min SF (Yield): {activeResult.minSafetyFactor.toFixed(2)}×</div>
-          <div>S_allow Util: {codeUtilizationPct?.toFixed(1)}% (S={(sAllow / 1e6).toFixed(0)} MPa)</div>
+          <div>Code utilization unavailable without classified demand and qualified allowable.</div>
         </section>
       )}
     </div>

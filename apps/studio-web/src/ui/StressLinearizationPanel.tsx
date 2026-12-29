@@ -6,6 +6,7 @@ import type {
 } from "@g3d/core-contracts";
 import type { PinnedFeaProbe } from "@g3d/viewport-gpu";
 import { useState } from "react";
+import {TypedStressComparison} from "./CodeQualificationPanel";
 import { computeMeshBounds } from "./studioHelpers";
 import { displayToMeters, formatLength, metersToDisplay } from "./units";
 
@@ -70,6 +71,7 @@ export function StressLinearizationPanel({
   const [pointA, setPointA] = useState<Vec3>([0, 0, 0]);
   const [pointB, setPointB] = useState<Vec3>([0, 0.1, 0]);
   const [numSamples, setNumSamples] = useState(41);
+  const [codeDemand,Q]=useState<"manual"|"membrane"|"combined">("manual");
 
   if (!mesh) {
     return <div className="p-2 font-mono text-[11px] text-slate-500">Run a static solve to linearize stress along a wall thickness.</div>;
@@ -161,7 +163,7 @@ export function StressLinearizationPanel({
           onClick={() => onRunLinearization(pointA, pointB, numSamples)}
           className="flex-1 rounded bg-sky-600 py-1 text-[11px] font-medium text-white hover:bg-sky-500 disabled:opacity-40"
         >
-          {busy ? "Linearizing..." : "Linearize (ASME)"}
+          {busy ? "Linearizing..." : "Linearize elastic stress"}
         </button>
       </div>
 
@@ -169,7 +171,7 @@ export function StressLinearizationPanel({
 
       {linearization && (
         <div className="space-y-2">
-          <SclPathSvg data={linearization} />
+          <SclPathSvg data={linearization} /><p className="text-amber-300">Stress distribution is not a primary/secondary category assignment. ASME VIII-2 code status: UNVERIFIED.</p>
           <div className="flex items-center justify-between font-mono text-[9px] text-slate-400">
             <span className="text-sky-400">― Total VM</span>
             <span className="text-emerald-400">-- Membrane</span>
@@ -178,12 +180,18 @@ export function StressLinearizationPanel({
           </div>
 
           <div className="space-y-0.5 rounded border border-slate-800 bg-slate-950/75 p-2 font-mono text-[10px] text-slate-300">
-            <div className="flex justify-between"><span>Membrane (Pm):</span><span>{(linearization.membraneVonMisesPa / 1e6).toFixed(2)} MPa</span></div>
-            <div className="flex justify-between"><span>Bending (Pb):</span><span>{(linearization.bendingVonMisesPa / 1e6).toFixed(2)} MPa</span></div>
-            <div className="flex justify-between"><span>Pm+Pb @ A / B:</span><span>{(linearization.membranePlusBendingAVonMisesPa / 1e6).toFixed(1)} / {(linearization.membranePlusBendingBVonMisesPa / 1e6).toFixed(1)} MPa</span></div>
+            <div className="flex justify-between"><span>Membrane:</span><span>{(linearization.membraneVonMisesPa / 1e6).toFixed(2)} MPa</span></div>
+            <div className="flex justify-between"><span>Bending:</span><span>{(linearization.bendingVonMisesPa / 1e6).toFixed(2)} MPa</span></div>
+            <div className="flex justify-between"><span>M+B @ A / B:</span><span>{(linearization.membranePlusBendingAVonMisesPa / 1e6).toFixed(1)} / {(linearization.membranePlusBendingBVonMisesPa / 1e6).toFixed(1)} MPa</span></div>
             <div className="flex justify-between"><span>Peak @ A / B:</span><span>{(linearization.peakAVonMisesPa / 1e6).toFixed(1)} / {(linearization.peakBVonMisesPa / 1e6).toFixed(1)} MPa</span></div>
           </div>
 
+          <details className="rounded border border-amber-800 p-1"><summary>Compare typed classified demand with cited limit</summary><p>Choose the demand after engineering classification; a mesh or path sample does not establish code eligibility.</p>
+          {linearization.samples.length>=2&&linearization.samples.every(s=>s.insideSolid)&&pointA.every((x,i)=>Math.abs(x-linearization.pointA[i])<1e-9)&&pointB.every((x,i)=>Math.abs(x-linearization.pointB[i])<1e-9)?
+            <label>Demand source<select aria-label="SCL comparison demand source" value={codeDemand} onChange={e=>Q(e.target.value as typeof codeDemand)} className="w-full bg-slate-950"><option value="manual">Enter separately classified demand</option><option value="membrane">Current unclassified membrane VM</option><option value="combined">Current maximum M+B at A/B VM</option></select></label>:
+            <p className="text-amber-300">Current path changed or contains outside-solid samples. No automatic demand transfer.</p>}
+          {linearization.samples.length>=2&&linearization.samples.every(s=>s.insideSolid)&&pointA.every((x,i)=>Math.abs(x-linearization.pointA[i])<1e-9)&&pointB.every((x,i)=>Math.abs(x-linearization.pointB[i])<1e-9)&&
+          <TypedStressComparison key={JSON.stringify([linearization.pointA,linearization.pointB,linearization.membraneTensorPa,linearization.bendingTensorPa,codeDemand])} initialDemand={codeDemand==="membrane"?linearization.membraneVonMisesPa/1e6:codeDemand==="combined"?Math.max(linearization.membranePlusBendingAVonMisesPa,linearization.membranePlusBendingBVonMisesPa)/1e6:undefined} demandCitation={codeDemand==="manual"?undefined:"Current elastic SCL "+JSON.stringify([linearization.pointA,linearization.pointB])+"; unclassified "+codeDemand} caseLabel=""/>}</details>
           <button type="button" onClick={exportCsv} className="w-full rounded bg-slate-800 py-1 font-mono text-[10px] text-sky-300 hover:bg-slate-700">
             Export Path .CSV
           </button>

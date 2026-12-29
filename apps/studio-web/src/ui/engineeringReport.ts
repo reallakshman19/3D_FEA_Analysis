@@ -165,9 +165,9 @@ export function buildEngineeringReportHtml(input: EngineeringReportInput): strin
     </tr>
   </table>` : ""}
 
-  ${linearization ? `<h2>6. ASME Section VIII Div. 2 Stress Linearization</h2>
+  ${linearization ? `<h2>6. Elastic stress linearization (code classification unverified)</h2>
   <table>
-    <tr><th>Thickness</th><th>Membrane (Pm)</th><th>Bending (Pb)</th><th>Pm+Pb @ A / B</th><th>Peak @ A / B</th></tr>
+    <tr><th>Thickness</th><th>Membrane</th><th>Bending</th><th>M+B @ A / B</th><th>Peak @ A / B</th></tr>
     <tr class="mono">
       <td>${(linearization.thicknessM * 1000).toFixed(2)} mm</td>
       <td>${(linearization.membraneVonMisesPa / 1e6).toFixed(2)} MPa</td>

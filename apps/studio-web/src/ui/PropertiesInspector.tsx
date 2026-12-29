@@ -1,5 +1,5 @@
 import { IDENTITY_TRANSFORM, type DisplayUnit, type Generic3dDocument, type ModifierOp, type PrimitiveNode, type SolidNode, type Vec3 } from "@g3d/core-contracts";
-import { findMaterialPreset, MATERIAL_PRESETS, resolveAllowableStressPa } from "./materialLibrary";
+import { findMaterialPreset, MATERIAL_PRESETS } from "./materialLibrary";
 import { PvPipingInspectorSection } from "./PvPipingInspectorSection";
 import type { PvComponentSpec } from "./pvPipingBuilder";
 import { eulerDegToQuat, quatToEulerDeg } from "./pvPipingLibrary";
@@ -229,7 +229,7 @@ export function PropertiesInspector({
             <div className="grid grid-cols-3 gap-1 rounded bg-slate-900/80 px-2 py-1 font-mono text-[9px] text-slate-400">
               <span>E: {(mat.engineering.youngsModulusPa / 1e9).toFixed(0)} GPa</span>
               <span>Sy: {(mat.engineering.yieldStrengthPa / 1e6).toFixed(0)} MPa</span>
-              <span>S: {(resolveAllowableStressPa(mat) / 1e6).toFixed(0)} MPa</span>
+              <span>S: unverified</span>
             </div>
           )}
         </section>
