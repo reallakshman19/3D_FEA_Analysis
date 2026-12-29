@@ -1,13 +1,22 @@
 import {describe,it,expect} from "vitest";
 import {meshBondedBlocks} from "../../../packages/mesher-gmsh/src/bondedBlocks";
 import {bondedDeck} from "../../../packages/exporter-fea/src/bondedDeck";
-import {q8,type BondedRequest} from "@g3d/core-contracts";
+import {q8,bondedBoxIds,createDefaultDocument,DEFAULT_MATERIAL_ID,IDENTITY_TRANSFORM,type BondedRequest,type PrimitiveNode} from "@g3d/core-contracts";
 const input=():BondedRequest=>({
  left:{id:"L",center:[-.3,.2,-.1],size:[.6,.4,.3],material:{youngsModulusPa:200e9,poissonsRatio:0},axial:2,transverse:2},
  right:{id:"R",center:[.2,.2,-.1],size:[.4,.4,.3],material:{youngsModulusPa:70e9,poissonsRatio:0},axial:2,transverse:4},
  master:"left",forceN:[1000,-300,200],momentNm:[80,-130,70]
 });
 describe("NX06 bonded cut",()=>{
+ it("excludes boolean construction operands even when root-list members",()=>{
+  const doc=createDefaultDocument();
+  const box=(id:string):PrimitiveNode=>({id,type:"primitive",name:id,visible:true,materialId:DEFAULT_MATERIAL_ID,transform:IDENTITY_TRANSFORM,op:{kind:"box",size:[.6,.4,.3],centered:true},modifiers:[]});
+  doc.nodes.left=box("left");doc.nodes.right=box("right");doc.nodes.web=box("web");doc.nodes.gusset=box("gusset");
+  doc.nodes.assembly={id:"assembly",name:"Generated shoe union",type:"boolean",booleanOp:"union",operandIds:["web","gusset"],visible:true,materialId:DEFAULT_MATERIAL_ID,transform:IDENTITY_TRANSFORM,modifiers:[]};
+  doc.rootNodeIds=["web","gusset","assembly"];expect(bondedBoxIds(doc)).toEqual([]);
+  doc.rootNodeIds.push("left","right");expect(bondedBoxIds(doc)).toEqual(["left","right"]);
+ });
+
  it("preserves six signed resultants with translated origin and both master choices",()=>{
   for(const master of ["left","right"] as const){
    const r=input();r.master=master;if(master==="right"){r.left.transverse=4;r.right.transverse=2;}const m=meshBondedBlocks(r),d=bondedDeck(m);

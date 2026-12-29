@@ -28,7 +28,7 @@ def field(page,F,M,master="left",patch=False):
         page.get_by_label(label,exact=True).fill(str(value))
     for label,values in [("Cut force (N)",F),("Cut moment (Nm)",M)]:
         for i,k in enumerate("XYZ"):page.get_by_label(label+" "+k,exact=True).fill(str(values[i]))
-    page.get_by_label("Mathematical axial patch",exact=False).set_checked(patch)
+    page.get_by_label("Mathematical elastic patch",exact=False).set_checked(patch)
 
 def close(actual,target,abs_tol=1e-5):
     assert len(actual)==len(target)
@@ -72,12 +72,30 @@ def validate(p,F,M,patch,folder,ccx,root):
     ref=frd_displacements(d.with_suffix(".frd"));refv=[v for i in end for v in ref[i+1]];av=[u[3*i+k] for i in end for k in range(3)]
     error=parity(refv,av,3);assert error<=5,(error,refv,av)
     result=dict(force=F,moment=M,clamp_force=rf,clamp_moment=rm,interface_force=inf,interface_moment=inm,jump_m=jump,native_pct=diffs,calculix_tip_vector_pct=error,deck_sha256=r["deckSha256"],runtime=r["runtime"],threads=r["summary"]["threads"],master=q["master"],nodes=len(xyz),cells=len(mesh["cells"]))
-    if patch:
+    if patch and F[0]!=0:
         expected=F[0]/(.4*.3)*(.6/200e9+.6/68.9e9)
         tip=sum(u[3*i] for i in end)/len(end)
         stress=F[0]/(.4*.3);stress_error=max(abs(r["gauss"][i+6]/stress-1)*100 for i in range(0,len(r["gauss"]),12))
         result.update(expected_tip_m=expected,tip_m=tip,analytic_tip_pct=abs(tip/expected-1)*100,analytic_stress_max_pct=stress_error)
         assert result["analytic_tip_pct"]<=.1 and stress_error<=.1,result
+    elif patch:
+        # Independent exact small-strain ν=0 piecewise-quadratic bending patch.
+        # Coordinates measured from clamp and centroid; E changes at x=0.6 m.
+        assert F==[0,0,0] and M[0]==0 and M[1]!=0 and M[2]!=0
+        assert q["left"]["material"]["poissonsRatio"]==0 and q["right"]["material"]["poissonsRatio"]==0
+        Iy=.4*.3**3/12;Iz=.3*.4**3/12;E1=200e9;E2=68.9e9
+        expected=[]
+        for x,y,z in xyz:
+            s=x+.3;a=min(s,.6);b=max(0,s-.6)
+            phi=a/E1+b/E2;integral=a*a/(2*E1)+a*b/E1+b*b/(2*E2)
+            expected.extend([(z+.05)*M[1]/Iy*phi-(y-.1)*M[2]/Iz*phi,M[2]/Iz*integral,-M[1]/Iy*integral])
+        expected_stress=[M[1]*(r["gauss"][i+5]+.05)/Iy-M[2]*(r["gauss"][i+4]-.1)/Iz for i in range(0,len(r["gauss"]),12)]
+        smax=max(map(abs,expected_stress))
+        stress_pct=max(abs(r["gauss"][i*12+6]-v) for i,v in enumerate(expected_stress))/smax*100
+        offaxis_pct=max(abs(r["gauss"][i+j]) for i in range(0,len(r["gauss"]),12) for j in range(7,12))/smax*100
+        disp_pct=parity(expected,u,3)
+        result.update(bending_field_pct=disp_pct,bending_sxx_pct=stress_pct,bending_offaxis_pct=offaxis_pct,expected_end_uy_mm=expected[3*end[0]+1]*1000,expected_end_uz_mm=expected[3*end[0]+2]*1000,actual_end_uy_mm=u[3*end[0]+1]*1000,actual_end_uz_mm=u[3*end[0]+2]*1000)
+        assert max(disp_pct,stress_pct,offaxis_pct)<=.1,result
     (folder/"comparison.json").write_text(json.dumps(result,indent=2));print(result,flush=True);return result
 
 def main():
@@ -95,6 +113,7 @@ def main():
             if o.export_only:return
             cases=[("axial-patch-left",[1000,0,0],[0,0,0],"left",True),
                    ("axial-patch-right",[-1000,0,0],[0,0,0],"right",True),
+                   ("bending-patch",[0,0,0],[0,-100,70],"left",True),
                    ("Fy",[0,500,0],[0,0,0],"left",False),("Fz",[0,0,-500],[0,0,0],"left",False),
                    ("Mx",[0,0,0],[100,0,0],"left",False),("My",[0,0,0],[0,-100,0],"left",False),("Mz",[0,0,0],[0,0,100],"left",False),
                    ("six-resultants",[1000,-300,200],[80,-130,70],"left",False)]

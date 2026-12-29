@@ -1,8 +1,8 @@
 import {useState} from "react";
-import type {BondedExport,BondedOptions,Generic3dDocument,QuadraticSolvePort,Vec3} from "@g3d/core-contracts";
+import {bondedBoxIds,type BondedExport,type BondedOptions,type Generic3dDocument,type QuadraticSolvePort,type Vec3} from "@g3d/core-contracts";
 import {QuadraticSolveControls} from "./QuadraticSolveControls";
 export function BondedCutPanel({doc,build,solve,busy}:{doc:Generic3dDocument;build:(doc:Generic3dDocument,o:BondedOptions)=>Promise<BondedExport>;solve:QuadraticSolvePort;busy:boolean}){
- const boxes=doc.rootNodeIds.filter(id=>{const n=doc.nodes[id];return n?.type==="primitive"&&n.op.kind==="box";});
+ const boxes=bondedBoxIds(doc);
  const [exportStatus,S]=useState(""),[exporting,X]=useState(false);
  const [left,L]=useState(""),[right,R]=useState(""),[master,M]=useState<"left"|"right">("left"),[patch,P]=useState(false);
  const [dims,D]=useState([2,2,2,4]),[force,F]=useState<Vec3>([1000,0,0]),[moment,T]=useState<Vec3>([0,0,0]);
@@ -18,7 +18,7 @@ export function BondedCutPanel({doc,build,solve,busy}:{doc:Generic3dDocument;bui
  <label>Interface interpolation master<select aria-label="Bond master" className="w-full bg-slate-950" value={master} onChange={e=>M(e.target.value as typeof master)}><option value="left">Left</option><option value="right">Right</option></select></label>
  <div className="grid grid-cols-2 gap-1">{["Left axial divisions","Right axial divisions","Left transverse divisions","Right transverse divisions"].map((label,k)=><label key={label}>{label}<input aria-label={label} type="number" min={1} max={8} value={dims[k]} onChange={e=>D(dims.map((v,i)=>i===k?+e.target.value:v))} className="w-full bg-slate-950"/></label>)}</div>
  {vector("Cut force (N)",force,F)}{vector("Cut moment (Nm)",moment,T)}
- <label className="block"><input type="checkbox" checked={patch} onChange={e=>P(e.target.checked)}/> Mathematical axial patch (explicit ν = 0 override; no grade/design claim)</label>
+ <label className="block"><input type="checkbox" checked={patch} onChange={e=>P(e.target.checked)}/> Mathematical elastic patch (explicit ν = 0 override; no grade/design claim)</label>
  <p>Material E and ν from each CAD body unless the explicit reference patch is selected. Gap or overlap is refused, not snapped. Mesh ownership and all input values are retained in saved receipt.</p>
  <button disabled={busy||exporting||!leftId||!rightId} className="w-full bg-slate-700 p-1" onClick={async()=>{X(true);S("");try{const e=await build(doc,options);const url=URL.createObjectURL(new Blob([e.deck],{type:"text/plain"})),a=document.createElement("a");a.href=url;a.download="bonded-cut.inp";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);S("Exported actual CAD-derived bonded deck; not solved.");}catch(err){S(String(err));}finally{X(false);}}}>Export bonded CalculiX deck</button><p role="status">{exportStatus}</p>
  <QuadraticSolveControls identity={JSON.stringify([doc.nodes,doc.materials,doc.rootNodeIds,options])} build={()=>build(doc,options)} solve={solve} busy={busy||!leftId||!rightId}/>

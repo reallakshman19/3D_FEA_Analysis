@@ -1,9 +1,10 @@
-import {engineeringSha,type BondedExport,type BondedBody,type BondedRequest,type BondedOptions,type Generic3dDocument} from "@g3d/core-contracts";
+import {engineeringSha,bondedBoxIds,type BondedExport,type BondedBody,type BondedRequest,type BondedOptions,type Generic3dDocument} from "@g3d/core-contracts";
 export async function exportBonded(doc:Generic3dDocument,o:BondedOptions):Promise<BondedExport>{
+ const candidates=bondedBoxIds(doc);
  function body(id:string,axial:number,transverse:number):BondedBody{
   const n=doc.nodes[id];
-  if(!doc.rootNodeIds.includes(id)||n?.type!=="primitive"||n.op.kind!=="box"||!n.op.centered||n.modifiers.length||n.transform.rotation.some((a,i)=>Math.abs(a-[0,0,0,1][i])>1e-10)||n.transform.scale.some(x=>Math.abs(x-1)>1e-10))
-   throw Error("Select two distinct centred, unmodified, unrotated root CAD boxes.");
+  if(!candidates.includes(id)||n?.type!=="primitive"||n.op.kind!=="box")
+   throw Error("Select two distinct standalone centred, unmodified, unrotated CAD boxes; construction operands are excluded.");
   const mat=doc.materials[n.materialId]?.engineering;
   if(!mat||mat.isAnisotropicFdm)throw Error("Assign an isotropic engineering material to each body in the model inspector.");
   return {id,center:n.transform.position,size:n.op.size,axial,transverse,material:{youngsModulusPa:mat.youngsModulusPa,poissonsRatio:o.patch?0:mat.poissonsRatio}};
