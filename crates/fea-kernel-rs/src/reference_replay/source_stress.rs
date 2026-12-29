@@ -4,7 +4,7 @@
 // Source: LAFEA 9969499ef30a2cdacb72538f14665091cde3c36f
 // tools/calculix/cases/{nozzle,tee}.mjs, lib/read.mjs; src/app/lafea/nozzle-shell.js.
 use super::{change,row,source_deck::{Deck,SourceMesh}};
-use crate::shell_general::{solve_general_shell,GeneralShellOutput};
+use crate::shell_general::{solve_general_shell,solve_general_shell_with_formulation,ShellFormulation,GeneralShellOutput};
 use std::path::Path;
 
 #[derive(Clone)]
@@ -124,7 +124,7 @@ fn trunnion_stress(deck:&Deck,fine:bool)->Result<[Result<f64,String>;6],String>{
  // Actual source .inp steps ML, MC, MT, FA; governing axes A, D, C.
  for (step,axis,component) in [(3,'C',0),(0,'A',1),(1,'D',0)]{
   let pair=(||->Result<[f64;2],String>{
-   let result=solve_general_shell(&mesh.coords,&mesh.tris,&deck.config(&mesh,step)?)?;
+   let result=solve_general_shell_with_formulation(&mesh.coords,&mesh.tris,&deck.config(&mesh,step)?,ShellFormulation::MindlinEdge{shear_correction:5./6.})?;
    let start=if axis=='A'{rt}else{r*(rt/r).asin()};
    let mut points=Vec::new();
    for sample in super::source_gauss::samples(deck,&mesh,&result,n,tp)?{
@@ -168,7 +168,7 @@ pub(super) fn append_stress_measurements(root:&Path,measurements:&mut Vec<String
   }
  }
  let(c,f)=solve_pair(root,"trunnion-example",trunnion_stress);
- let note="Actual pinned trunnion EX corroded pipe + pad, exact WELD toe and 0.4/1.0(T+pad) source gauge distances; READ strip exact S8R in-plane Gauss coordinates using native affine DKT surface recovery. Source midsides vs isoparametric quarter-edge subdivision, source and candidate formulations differ.";
+ let note="Actual pinned trunnion EX corroded pipe + pad, exact WELD toe and 0.4/1.0(T+pad) source gauge distances; READ strip exact S8R in-plane Gauss coordinates using native quadrature surface recovery from the same explicitly selected MindlinEdge thick shell. Source midsides vs isoparametric quarter-edge subdivision, source and candidate formulations differ.";
  for(i,id)in["EX:FA:Cu","EX:FA:Cl","EX:ML:Au","EX:ML:Al","EX:MC:Du","EX:MC:Dl"].iter().enumerate(){
   measurements.push(row("trunnion",id,"MPa","native EX WELD source gauge",recovered(&c,&f,i,note)));
  }

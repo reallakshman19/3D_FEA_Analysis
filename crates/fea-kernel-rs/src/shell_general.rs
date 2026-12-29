@@ -8,6 +8,8 @@ use faer::sparse::{SparseColMat, Triplet};
 use faer::{Col, Side};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+#[path="shell_mindlin.rs"]
+mod shell_mindlin;
 
 pub(crate) fn recover_shell_surface_envelope(
     top_sum: [f64; 6], bottom_sum: [f64; 6], area: f64,
@@ -86,6 +88,24 @@ pub struct GeneralShellConfig {
     pub loads: Vec<GeneralShellLoad>,
 }
 
+/// An explicit opt-in: the legacy Kirchhoff CST-DKT solver is unchanged.
+#[derive(Debug,Clone,Copy,PartialEq)]
+pub enum ShellFormulation {
+    KirchhoffDkt,
+    /// Isotropic Reissner-Mindlin edge-projected transverse shear.
+    /// Caller supplies a physical shear correction for its section.
+    MindlinEdge { shear_correction:f64 },
+}
+impl ShellFormulation{
+    fn validate(self)->Result<(),String>{
+        match self{
+            Self::KirchhoffDkt=>Ok(()),
+            Self::MindlinEdge{shear_correction} if shear_correction.is_finite()&&shear_correction>0.&&shear_correction<=1.=>Ok(()),
+            _=>Err("Shear correction must be finite and in (0, 1] for this isotropic section".into()),
+        }
+    }
+}
+struct ShearRecovery {operators:[[[f64;9];2];3],scale:f64}
 #[derive(Debug, Clone, Serialize)]
 pub struct GeneralShellOutput {
     pub dof_count: usize,
@@ -100,6 +120,9 @@ pub struct GeneralShellOutput {
     pub nodal_stress_tensor_f32: Vec<f32>,
     pub layers_f32:[Vec<f32>;3],
     pub element_surface_tensors_f32:[Vec<f32>;2],
+    /// Optional signed global tangent shear resultant vector (N/m), element-major.
+    #[serde(skip_serializing_if="Option::is_none")]
+    pub element_shear_resultant_vectors_f32:Option<Vec<f32>>,
     // Diagnostic native DKT quadrature (top, bottom; element-major, 3 x 6).
     #[cfg(test)]
     #[serde(skip)]
@@ -121,6 +144,7 @@ pub(crate) struct GenShellElem {
     pub(crate) thickness: f64,
     pub(crate) b_mem: [[f64; 6]; 3],
     b_bend: [[[f64; 9]; 3]; 3],
+    shear: Option<Box<ShearRecovery>>,
     pub(crate) k_global: [[f64; 18]; 18],
     pub(crate) t_mat: [[f64; 18]; 18],
 }
@@ -132,6 +156,13 @@ pub(crate) fn build_general_element(
     e_mod: f64,
     d_ps: &[[f64; 3]; 3],
 ) -> Result<GenShellElem, String> {
+    build_general_element_with_formulation(tri,coords,thickness,e_mod,d_ps,ShellFormulation::KirchhoffDkt)
+}
+
+fn build_general_element_with_formulation(
+    tri:[usize;3],coords:&[f64],thickness:f64,e_mod:f64,
+    d_ps:&[[f64;3];3],formulation:ShellFormulation,
+)->Result<GenShellElem,String>{
     let p = [
         [coords[tri[0] * 3], coords[tri[0] * 3 + 1], coords[tri[0] * 3 + 2]],
         [coords[tri[1] * 3], coords[tri[1] * 3 + 1], coords[tri[1] * 3 + 2]],
@@ -188,11 +219,15 @@ pub(crate) fn build_general_element(
     }
 
     let interp = dkt_interpolation_map(c2d);
+    let mindlin_b = match formulation{
+        ShellFormulation::KirchhoffDkt=>None,
+        ShellFormulation::MindlinEdge{..}=>Some(shell_mindlin::bending_b(lin_d)),
+    };
     let bend_scale = area * (thickness.powi(3) / 12.0) / 3.0;
     let bend_map = [2usize, 3, 4, 8, 9, 10, 14, 15, 16];
     let mut b_bend = [[[0.0f64; 9]; 3]; 3];
     for (ip_idx, &bary) in DKT_IP.iter().enumerate() {
-        let bb = dkt_b_matrix(bary, lin_d, &interp);
+        let bb = mindlin_b.unwrap_or_else(||dkt_b_matrix(bary,lin_d,&interp));
         b_bend[ip_idx] = bb;
         let mut db_b = [[0.0f64; 9]; 3];
         for r in 0..3 {
@@ -208,6 +243,13 @@ pub(crate) fn build_general_element(
             }
         }
     }
+
+    let shear=if let ShellFormulation::MindlinEdge{shear_correction}=formulation{
+        let scale=shear_correction*d_ps[2][2]*thickness;
+        let(k,operators)=shell_mindlin::shear_stiffness(c2d,lin_d,scale*area);
+        for i in 0..9{for j in 0..9{k_local[bend_map[i]][bend_map[j]]+=k[i][j];}}
+        Some(Box::new(ShearRecovery{operators,scale}))
+    }else{None};
 
     // Rigid-rotation-exact relative drilling stabilizer (Hughes-Brezzi, alpha = 1e-3)
     let k_drill = 1e-3 * e_mod * thickness * area;
@@ -271,6 +313,7 @@ pub(crate) fn build_general_element(
         thickness,
         b_mem,
         b_bend,
+        shear,
         k_global,
         t_mat,
     })
@@ -435,15 +478,21 @@ fn integrate_shell_wrench_or_force(
 }
 
 pub fn solve_general_shell(node_coords:&[f64],tri_conn:&[u32],config:&GeneralShellConfig)->Result<GeneralShellOutput,String>{
+    solve_general_shell_with_formulation(node_coords,tri_conn,config,ShellFormulation::KirchhoffDkt)
+}
+/// Explicit native entry point; no existing static/buckling solver default changes.
+pub fn solve_general_shell_with_formulation(node_coords:&[f64],tri_conn:&[u32],config:&GeneralShellConfig,formulation:ShellFormulation)->Result<GeneralShellOutput,String>{
+    formulation.validate()?;
     let all=crate::compression_contact::springs(&config.constraints,node_coords.len()/3)?;
-    if all.is_empty(){return solve_general_shell_linear(node_coords,tri_conn,config)}
-    let (mut result,audit)=crate::compression_contact::resolve_contact(&all,&config.constraints,|constraints|{let mut c=config.clone();c.constraints=constraints;solve_general_shell_linear(node_coords,tri_conn,&c)},|o|&o.nodal_disp_f32)?;
+    if all.is_empty(){return solve_general_shell_linear(node_coords,tri_conn,config,formulation)}
+    let (mut result,audit)=crate::compression_contact::resolve_contact(&all,&config.constraints,|constraints|{let mut c=config.clone();c.constraints=constraints;solve_general_shell_linear(node_coords,tri_conn,&c,formulation)},|o|&o.nodal_disp_f32)?;
     result.contact=Some(audit);Ok(result)
 }
 fn solve_general_shell_linear(
     node_coords: &[f64],
     tri_conn: &[u32],
     config: &GeneralShellConfig,
+    formulation:ShellFormulation,
 ) -> Result<GeneralShellOutput, String> {
     if node_coords.len() % 3 != 0 || node_coords.is_empty() {
         return Err("node_coords must be a non-empty flat [x,y,z,...] f64 slice.".into());
@@ -470,7 +519,7 @@ fn solve_general_shell_linear(
                 .and_then(|v| v.get(e).copied())
                 .unwrap_or(t_default)
                 .max(1e-5);
-            build_general_element(tri, node_coords, th, config.material.youngs_modulus_pa, &d_ps)
+            build_general_element_with_formulation(tri,node_coords,th,config.material.youngs_modulus_pa,&d_ps,formulation)
         })
         .collect();
     let elems = elems?;
@@ -735,6 +784,7 @@ fn solve_general_shell_linear(
 
     struct ElementRecovery {
         top:[f64;6], bottom:[f64;6], tresca:f64,
+        mid_shear:[f64;6],shear_resultant:[f64;3],
         #[cfg(test)]
         quadrature:[[[f32;6];3];2],
     }
@@ -812,13 +862,24 @@ fn solve_general_shell_linear(
             // Recover both physical surfaces before smoothing. Choosing the
             // winning surface per element and then averaging can cancel
             // opposing signs at an otherwise continuous bending location.
-            ElementRecovery {top:global(top),bottom:global(bot),tresca:tr_t.max(tr_b),#[cfg(test)] quadrature}
+            let(t,b)=(global(top),global(bot));
+            let(mid_shear,shear_resultant)=if let Some(s)=&el.shear{
+                let q=shell_mindlin::mean_resultants(&s.operators,bnd_d,s.scale);
+                (shell_mindlin::shear_mid_tensor(q,el.thickness,el.ex,el.ey,cross3(el.ex,el.ey)),
+                 std::array::from_fn(|i|q[0]*el.ex[i]+q[1]*el.ey[i]))
+            }else{([0.;6],[0.;3])};
+            let tresca=if el.shear.is_some(){
+                let mid=std::array::from_fn(|i|0.5*(t[i]+b[i])+mid_shear[i]);
+                let mid_p=principal_stresses(mid);tr_t.max(tr_b).max(mid_p[0]-mid_p[2])
+            }else{tr_t.max(tr_b)};
+            ElementRecovery {top:t,bottom:b,tresca,mid_shear,shear_resultant,#[cfg(test)] quadrature}
         })
         .collect();
 
     let mut node_area = vec![0.0f64; node_count];
     let mut node_top_sum = vec![[0.0f64; 6]; node_count];
     let mut node_bottom_sum = vec![[0.0f64; 6]; node_count];
+    let mut node_mid_shear_sum=if matches!(formulation,ShellFormulation::MindlinEdge{..}){Some(vec![[0.;6];node_count])}else{None};
     for (eid, el) in elems.iter().enumerate() {
         let w = el.area.max(1e-18);
         for &nid in &el.nodes {
@@ -826,6 +887,7 @@ fn solve_general_shell_linear(
             for c in 0..6 {
                 node_top_sum[nid][c] += elem_res[eid].top[c] * w;
                 node_bottom_sum[nid][c] += elem_res[eid].bottom[c] * w;
+                if let Some(sum)=&mut node_mid_shear_sum{sum[nid][c]+=elem_res[eid].mid_shear[c]*w;}
             }
         }
     }
@@ -861,8 +923,18 @@ fn solve_general_shell_linear(
         nodal_disp_f32.push(u[2] as f32);
         max_disp = max_disp.max(norm3(u));
 
-        crate::shell_layers::push_layers(node_top_sum[n],node_bottom_sum[n],node_area[n],eff_yield,&mut layers_f32);
-        let s = recover_shell_surface_envelope(node_top_sum[n], node_bottom_sum[n], node_area[n]);
+        let mid_shear=node_mid_shear_sum.as_ref().map(|a|a[n]).unwrap_or([0.;6]);
+        if node_mid_shear_sum.is_some(){
+            crate::shell_layers::push_layers_with_mid(node_top_sum[n],node_bottom_sum[n],mid_shear,node_area[n],eff_yield,&mut layers_f32);
+        }else{
+            crate::shell_layers::push_layers(node_top_sum[n],node_bottom_sum[n],node_area[n],eff_yield,&mut layers_f32);
+        }
+        let mut s = recover_shell_surface_envelope(node_top_sum[n], node_bottom_sum[n], node_area[n]);
+        if node_mid_shear_sum.is_some()&&node_area[n]>0.{
+            let mid=std::array::from_fn(|i|(0.5*(node_top_sum[n][i]+node_bottom_sum[n][i])+mid_shear[i])/node_area[n]);
+            let p=principal_stresses(s);let pm=principal_stresses(mid);
+            if pm[0]-pm[2]>p[0]-p[2]{s=mid;}
+        }
         for c in 0..6 {
             nodal_stress_tensor_f32.push(s[c] as f32);
         }
@@ -948,6 +1020,7 @@ fn solve_general_shell_linear(
         nodal_stress_tensor_f32,
         layers_f32,
         element_surface_tensors_f32: [elem_res.iter().flat_map(|r|r.top.map(|v|v as f32)).collect(),elem_res.iter().flat_map(|r|r.bottom.map(|v|v as f32)).collect()],
+        element_shear_resultant_vectors_f32: if node_mid_shear_sum.is_some(){Some(elem_res.iter().flat_map(|r|r.shear_resultant.map(|v|v as f32)).collect())}else{None},
         #[cfg(test)]
         element_dkt_surface_tensors_f32: std::array::from_fn(|skin|elem_res.iter().flat_map(|r|r.quadrature[skin].into_iter().flatten()).collect()),
         nodal_principals_f32,

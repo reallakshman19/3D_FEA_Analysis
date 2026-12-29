@@ -4,6 +4,8 @@
 use super::super::source_deck::{cross,sub,Deck,SourceMesh};
 use crate::shell_general::GeneralShellOutput;
 use std::collections::BTreeSet;
+#[path="shoe_gauss.rs"]
+mod shoe_gauss;
 
 #[derive(Clone,Copy)]
 struct Spot {
@@ -98,6 +100,16 @@ impl ShoeGauges {
         }
         if bound!=ids{return Err("Source shoe gauges do not cover exactly the source READ element set.".into())}
         Ok(Self{radius,stations})
+    }
+    pub(super) fn gauss_values(&self,deck:&Deck,mesh:&SourceMesh,out:&GeneralShellOutput,step:usize)->Vec<(usize,Result<f64,String>)>{
+        READS.iter().enumerate().filter(|(_,r)|r.1==step).map(|(i,&(_,_,spot,face))|{
+            let measure=||{
+                let a=shoe_gauss::value_at(deck,mesh,out,&self.stations[spot][0],self.radius,face,SPOTS[spot].component)?;
+                let b=shoe_gauss::value_at(deck,mesh,out,&self.stations[spot][1],self.radius,face,SPOTS[spot].component)?;
+                Ok(hotspot(a,b))
+            };
+            (i,measure())
+        }).collect()
     }
     pub(super) fn values(&self,mesh:&SourceMesh,out:&GeneralShellOutput,step:usize)->Vec<(usize,Result<f64,String>)>{
         READS.iter().enumerate().filter(|(_,r)|r.1==step).map(|(i,&(_,_,spot,face))|{
