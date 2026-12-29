@@ -1,3 +1,4 @@
+import type {BranchSkinKind} from "./branchMidsurface";
 import {dotVec3,subVec3,type CylindricalNozzleMeshProfile,type Vec3} from "@g3d/core-contracts";
 import {cylinderRadius,sourceCylinderDeviation,type WettedCylinder} from "./wettedCylinder";
 import type {ParsedFaceHint} from "./faceGeoMatch";
@@ -46,4 +47,26 @@ export function classifyExactBranchFaces(p:CylindricalNozzleMeshProfile,faces:re
  }
  if(seen.size!==3||cylinders.some(([k])=>![...out.values()].includes(k)))throw Error("Exact branch is missing a cylinder skin or physical end rim.");
  return out;
+}
+
+/** Bind exact CAD face topology and distinguish the shared saddle by node identity. */
+export function assignExactBranchFaceTopology(
+ profile:CylindricalNozzleMeshProfile|undefined,
+ faces:ReadonlyMap<number,{nodeTags:ReadonlySet<number>;normals:readonly Vec3[]}>,
+ positions:ReadonlyMap<number,Vec3>,targets:readonly ParsedFaceHint[],
+ outerFaces:Set<number>,rimFaces:Set<number>,innerToOuter:Map<number,number[]>
+):Map<number,BranchSkinKind>{
+ const skin=new Map<number,BranchSkinKind>();
+ if(!isExactOpenBranch(profile))return skin;
+ const kinds=classifyExactBranchFaces(profile,[...faces].map(([tag,f])=>({tag,points:[...f.nodeTags].map(t=>positions.get(t)!),normals:f.normals})),targets);
+ outerFaces.clear();rimFaces.clear();innerToOuter.clear();
+ for(const [tag,k] of kinds){
+  if(k==="rim")rimFaces.add(tag);
+  else if(k==="hostOuter"||k==="neckOuter"){
+   outerFaces.add(tag);
+   const kind:BranchSkinKind=k==="hostOuter"?"host":"neck";
+   for(const node of faces.get(tag)!.nodeTags){const prev=skin.get(node);skin.set(node,prev&&prev!==kind?"shared":kind);}
+  }else innerToOuter.set(tag,[...kinds].filter(([,v])=>v===(k==="hostInner"?"hostOuter":"neckOuter")).map(([t])=>t));
+ }
+ return skin;
 }
