@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
@@ -20,9 +22,22 @@ const crossOriginIsolation: Plugin = {
   },
 };
 
+const gitIdentity = (ref: string) => {
+  try { return execFileSync("git", ["rev-parse", ref], {cwd: __dirname, encoding:"utf8"}).trim(); }
+  catch { return "unverified"; }
+};
+const sourceCommit = gitIdentity("HEAD"), sourceTree = gitIdentity("HEAD^{tree}");
+const versionedServiceWorker: Plugin = {
+  name:"g3d-versioned-service-worker", apply:"build",
+  closeBundle() {
+    const path = resolve(__dirname,"dist/sw.js");
+    writeFileSync(path,readFileSync(path,"utf8").replace("__G3D_BUILD_VERSION__",sourceCommit+"-"+sourceTree));
+  },
+};
 export default defineConfig({
   base: "./",
-  plugins: [react(), crossOriginIsolation],
+  plugins: [react(), crossOriginIsolation, versionedServiceWorker],
+  define: { "__G3D_SOURCE_COMMIT__": JSON.stringify(sourceCommit), "__G3D_SOURCE_TREE__": JSON.stringify(sourceTree) },
   resolve: {
     alias: {
       "@g3d/core-contracts": resolve(__dirname, "../../packages/core-contracts/src/index.ts"),

@@ -1,3 +1,4 @@
+import {nominalYieldPa,studyTargetMaterial} from "./materialLibrary";
 import {
   bucklingMethodLabel,
   type FeaResultPayload,
@@ -255,7 +256,7 @@ export function FeatureBrowser({
             </>
           )}
           <div>Max Disp: {(activeResult.maxDisplacementM * 1000).toFixed(3)} mm</div>
-          <div>Min SF (Yield): {activeResult.minSafetyFactor.toFixed(2)}×</div>
+          <div>Nominal yield ratio: {nominalYieldPa(studyTargetMaterial(doc,study))===null?"HELD — strength unavailable":activeResult.minSafetyFactor.toFixed(2)+"×"}</div>
           <div>Code utilization unavailable without classified demand and qualified allowable.</div>
         </section>
       )}

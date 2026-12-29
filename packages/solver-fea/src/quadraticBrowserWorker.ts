@@ -1,7 +1,6 @@
 import type {QuadraticRuntimeMode,QuadraticRuntimeResult} from "@g3d/core-contracts";
 type Request={deck:string;mode:QuadraticRuntimeMode;manifestUrl:string};
-type Variant={module:string;wasm:string;sha256:string;bytes:number;memoryLimitBytes?:number|null};
-const sha=async(b:ArrayBuffer)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",b)),v=>v.toString(16).padStart(2,"0")).join("");
+import {loadVerifiedRuntime,runtimeSha as sha} from "./verifiedRuntime";
 const stage=(s:string)=>self.postMessage({stage:s});
 self.onmessage=async(ev:MessageEvent<Request>)=>{
  try{
@@ -10,18 +9,7 @@ self.onmessage=async(ev:MessageEvent<Request>)=>{
   const isolated=globalThis.crossOriginIsolated&&typeof SharedArrayBuffer!=="undefined",runtime=mode==="auto"?(isolated?"mt":"st"):mode;
   if(runtime==="mt"&&!isolated)throw Error("Multi-thread runtime requires COOP/COEP; select single-thread.");
   stage("Loading and verifying "+runtime.toUpperCase()+" WASM");
-  const response=await fetch(manifestUrl,{cache:"no-store"});if(!response.ok)throw Error("Quadratic runtime not built; run build:quadratic-wasm before Vite.");
-  const manifest=await response.json();if(manifest.schema!=="g3d-quadratic-runtime/1")throw Error("Quadratic runtime manifest unavailable or invalid.");
-  const v=manifest.variants?.[runtime] as Variant;
-  const pattern=new RegExp("^"+runtime+"-[a-f0-9]{16}/quadratic_kernel(?:_bg\\.wasm|\\.js)$");
-  if(!v||!pattern.test(v.module)||!pattern.test(v.wasm)||! /^[a-f0-9]{64}$/.test(v.sha256)||v.bytes>16*1024*1024||v.bytes<1000||v.module.split("/")[0]!==v.wasm.split("/")[0]||!v.module.startsWith(runtime+"-"+v.sha256.slice(0,16)))throw Error("Invalid content-addressed WASM descriptor.");
-  const url=new URL(v.module,manifestUrl),wasmUrl=new URL(v.wasm,manifestUrl);
-  if(url.origin!==self.location.origin||wasmUrl.origin!==self.location.origin)throw Error("Cross-origin runtime is not permitted.");
-  const wasm=await fetch(wasmUrl);if(!wasm.ok)throw Error("WASM asset missing.");const bytes=await wasm.arrayBuffer();
-  const digest=await sha(bytes);if(bytes.byteLength!==v.bytes||digest!==v.sha256)throw Error("WASM asset hash mismatch.");
-  const mod=await import(/* @vite-ignore */url.href);const initialized=await mod.default({module_or_path:bytes});
-  const shared=typeof SharedArrayBuffer!=="undefined"&&initialized.memory?.buffer instanceof SharedArrayBuffer;
-  if(shared!==(runtime==="mt"))throw Error("Loaded WASM memory does not match requested threading mode.");
+  const {mod,initialized,digest,variant:v}=await loadVerifiedRuntime(manifestUrl,runtime);
   let threads=1;
   if(runtime==="mt"){threads=Math.max(2,Math.min(navigator.hardwareConcurrency||2,8));if(typeof mod.initThreadPool!=="function")throw Error("Thread pool export absent.");await mod.initThreadPool(threads);}
   if(typeof mod.run_quadratic_cad_wasm!=="function")throw Error("Fresh quadratic Rust entry point missing.");

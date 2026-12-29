@@ -1,3 +1,4 @@
+import {nominalYieldPa,studyTargetMaterial} from "./materialLibrary";
 import {ShellSectionPanel} from "./ShellSectionPanel";
 import type {
   FeaResultPayload,
@@ -113,7 +114,7 @@ export function PostProcessDrawer(props: PostProcessDrawerProps) {
           pins={props.pinnedProbes}
           pinModeEnabled={props.pinModeEnabled}
           deformScale={props.deformScale}
-          studyName={props.study.name}
+          studyName={props.study.name} strengthAvailable={nominalYieldPa(studyTargetMaterial(props.doc,props.study))!==null}
           onTogglePinMode={props.onTogglePinMode}
           onRenamePin={props.onRenamePin}
           onRemovePin={props.onRemovePin}

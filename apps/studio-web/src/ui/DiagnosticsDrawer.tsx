@@ -40,6 +40,11 @@ export function DiagnosticsDrawer({
         <div className="truncate text-[10px] text-slate-400" title={status}>Status: {status}</div>
       </div>
 
+      <div className="mt-2 rounded border border-amber-900 p-2 text-amber-200">
+        Legacy kernel: {new URLSearchParams(location.search).get("kernel")==="current-source"?"CURRENT-SOURCE ST CANDIDATE · unqualified":"Qualified snapshot (default)"}
+        <p>Candidate mode is opt-in for a separate tab. It is not a solver-default change.</p>
+        <a className="underline" target="_blank" rel="noopener" href={new URLSearchParams(location.search).get("kernel")==="current-source"?"./":"./?kernel=current-source"}>{new URLSearchParams(location.search).get("kernel")==="current-source"?"Open default solver":"Open current-source candidate"}</a>
+      </div>
       <div className="mt-3 flex gap-1.5 border-t border-slate-800 pt-2">
         <button
           type="button"

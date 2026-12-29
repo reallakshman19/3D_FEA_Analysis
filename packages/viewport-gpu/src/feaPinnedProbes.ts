@@ -130,7 +130,8 @@ function escapeCsvCell(value: string | number): string {
 export function exportPinnedProbesCsv(
   pins: readonly PinnedFeaProbe[],
   deformScale = 1,
-  studyName?: string
+  studyName?: string,
+  strengthAvailable = true
 ): string {
   const headers = [
     "PinID", "Label", "Study", "ElementID", "BoundaryTriID",
@@ -151,7 +152,7 @@ export function exportPinnedProbesCsv(
       pin.vonMisesPa.toFixed(2), (pin.vonMisesPa / 1e6).toFixed(4),
       (pin.displacementVecM[0] * 1000).toFixed(5), (pin.displacementVecM[1] * 1000).toFixed(5),
       (pin.displacementVecM[2] * 1000).toFixed(5), (pin.displacementMagM * 1000).toFixed(5),
-      pin.safetyFactor.toFixed(3), pin.elementQuality.toFixed(4),
+      strengthAvailable?pin.safetyFactor.toFixed(3):"HELD", pin.elementQuality.toFixed(4),
     ];
     rows.push(cells.map(escapeCsvCell).join(","));
   }

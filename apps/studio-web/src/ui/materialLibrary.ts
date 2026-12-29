@@ -80,7 +80,16 @@ export function resolveAllowableStressPa(mat: MaterialSpec | undefined): number 
   return sy * (2 / 3);
 }
 
-/** Use the actual analysis target, not the unrelated document default. */
+/** Match the solver's primary target; never select an unrelated material. */
 export function studyTargetMaterial(doc:Generic3dDocument|undefined,study:FeaStudySpec):MaterialSpec|undefined{
- if(!doc)return;for(const id of study.targetNodeIds){const n=doc.nodes[id];if(n&&"materialId" in n&&doc.materials[n.materialId]?.engineering)return doc.materials[n.materialId];}
+ if(!doc)return;
+ const id=study.targetNodeIds[0]??doc.rootNodeIds.at(-1),node=id?doc.nodes[id]:undefined;
+ return node&&"materialId" in node?doc.materials[node.materialId]:undefined;
+}
+/** Reference elastic constants do not establish a physical strength.
+ * For other materials the entered value is nominal, not a qualified code allowable. */
+export function nominalYieldPa(mat:MaterialSpec|undefined):number|null{
+ if(!mat?.engineering||/^(mat_(skirt_.+|ornl|barepipe|pinched|epri)_ref)$/.test(mat.id)||/elastic (reference|witness)|mathematical reference|no grade|no strength claim|not real material|sy placeholder/i.test(mat.name))return null;
+ const p=mat.engineering;
+ return Number.isFinite(p.yieldStrengthPa)&&p.yieldStrengthPa>0?p.yieldStrengthPa*(p.isAnisotropicFdm?(p.zAxisStrengthFactor??0.65):1):null;
 }

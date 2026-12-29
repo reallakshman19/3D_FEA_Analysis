@@ -1,3 +1,4 @@
+import {verifyRuntimeInventory} from "./verify_runtime_manifest.mjs";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {createHash} from "node:crypto";
@@ -72,6 +73,7 @@ if(process.env.G3D_REQUIRE_QUADRATIC==="1"&&!existsSync(runtimeManifest))failure
 if(existsSync(runtimeManifest)){
  try{
   const m=JSON.parse(readFileSync(runtimeManifest,"utf8")),root=join(distDir,"quadratic-runtime");
+  verifyRuntimeInventory(root,m,process.env.G3D_REQUIRE_QUADRATIC==="1",process.env.G3D_EXPECT_QUADRATIC_SHA,process.env.G3D_EXPECT_QUADRATIC_TREE);
   if(m.schema!=="g3d-quadratic-runtime/1"||(process.env.G3D_EXPECT_QUADRATIC_SHA&&m.sourceCommit!==process.env.G3D_EXPECT_QUADRATIC_SHA))throw Error("Quadratic runtime source identity mismatch");
   for(const mode of ["st","mt"]){
    const v=m.variants[mode],dir=mode+"-"+v.sha256.slice(0,16);

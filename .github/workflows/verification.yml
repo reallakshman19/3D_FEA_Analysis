@@ -22,6 +22,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run check:dist
+      - run: node scripts/verify_release_falsifiers.mjs
   native-rust:
     runs-on: ubuntu-latest
     permissions:
@@ -172,6 +173,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run check:dist
+      - run: node scripts/verify_release_falsifiers.mjs
       - name: Install actual browser and pinned CalculiX
         run: |
           python -m pip install playwright==1.56.0
@@ -203,6 +205,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run check:dist
+      - run: node scripts/verify_release_falsifiers.mjs
       - run: |
           python -m pip install playwright==1.56.0
           python -m playwright install --with-deps chromium
@@ -281,9 +284,15 @@ jobs:
           node-version: '22'
           cache: npm
       - name: Install pinned wasm-pack
-        run: cargo install wasm-pack --locked --version 0.13.1
-      - name: Build actual single and multithreaded Rust WASM
-        run: npm run build:quadratic-wasm
+        shell: bash
+        run: rustup toolchain install nightly-2026-12-29 --component rust-src --target wasm32-unknown-unknown && cargo +nightly-2026-12-29 install wasm-pack --locked --version 0.13.1
+      - run: npm ci
+      - name: Seal exact-source development candidate (no deployment)
+        run: npm run build:release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rr-sealed-development-dist
+          path: apps/studio-web/dist/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -311,10 +320,9 @@ jobs:
           python-version: '3.12'
       - uses: actions/download-artifact@v4
         with:
-          name: nx05-quadratic-runtime
-          path: apps/studio-web/public/quadratic-runtime/
+          name: rr-sealed-development-dist
+          path: apps/studio-web/dist/
       - run: npm ci
-      - run: npm run build
       - run: npm run check:dist
         env:
           G3D_REQUIRE_QUADRATIC: 1
@@ -348,10 +356,9 @@ jobs:
           python-version: '3.12'
       - uses: actions/download-artifact@v4
         with:
-          name: nx05-quadratic-runtime
-          path: apps/studio-web/public/quadratic-runtime/
+          name: rr-sealed-development-dist
+          path: apps/studio-web/dist/
       - run: npm ci
-      - run: npm run build
       - run: npm run check:dist
         env:
           G3D_REQUIRE_QUADRATIC: 1
@@ -390,6 +397,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run check:dist
+      - run: node scripts/verify_release_falsifiers.mjs
       - run: python -m pip install playwright==1.56.0 && python -m playwright install --with-deps chromium
       - run: python scripts/verify_nx07_browser.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/nx07"
       - uses: actions/upload-artifact@v4
@@ -419,6 +427,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run check:dist
+      - run: node scripts/verify_release_falsifiers.mjs
       - run: python -m pip install playwright==1.56.0 numpy && python -m playwright install --with-deps chromium
       - name: Actual Model 33 mesh study from blank
         env:
@@ -444,4 +453,30 @@ jobs:
             ${{ runner.temp }}/nx08/**/*.png
             ${{ runner.temp }}/nx08/**/*.inp
             ${{ runner.temp }}/nx08/**/*.log
+          if-no-files-found: warn
+
+
+  rr-legacy-candidate-parity:
+    needs: nx05-quadratic-wasm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: rr-sealed-development-dist
+          path: apps/studio-web/dist/
+      - run: python -m pip install playwright==1.56.0 && python -m playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y calculix-ccx=2.21-1
+      - run: python scripts/verify_rr_release.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/rr-parity" --ccx /usr/bin/ccx
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rr-legacy-candidate-parity
+          path: ${{ runner.temp }}/rr-parity
           if-no-files-found: warn

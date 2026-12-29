@@ -77,6 +77,7 @@ function cloneVolumeMeshForWorker(mesh: VolumeMeshPayload): { cloned: VolumeMesh
 }
 
 export class FeaSolverClient implements FeaSolverPort {
+  constructor(private readonly currentSourceManifest?:string){}
   private worker: Worker | null = null;
   private reqSeq = 0;
   private retireOnIdle = false;
@@ -92,7 +93,7 @@ export class FeaSolverClient implements FeaSolverPort {
 
   private ensureWorker(): Worker {
     if (this.worker) return this.worker;
-    const worker = new Worker(new URL("./solverWorker.ts", import.meta.url), { type: "module" });
+    const worker = new Worker(new URL("./solverWorker.ts", import.meta.url), { name:this.currentSourceManifest?"g3d-current-source:"+this.currentSourceManifest:"", type:"module" });
     worker.onmessage = (ev: MessageEvent<WorkerOutboundMessage>) => {
       if(this.worker!==worker)return;
       const msg = ev.data;

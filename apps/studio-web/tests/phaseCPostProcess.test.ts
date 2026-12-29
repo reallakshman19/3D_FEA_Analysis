@@ -1,7 +1,9 @@
+import {analysisInputSha,analysisMeshSha} from "@g3d/core-contracts";
+import {MATERIAL_PRESETS,nominalYieldPa,studyTargetMaterial} from "../src/ui/materialLibrary";
 import type { FeaResultPayload, StressLinearizationPayload, VolumeMeshPayload } from "@g3d/core-contracts";
 import { describe, expect, it } from "vitest";
 import { buildDemoPreset } from "../src/ui/demoModels";
-import { buildEngineeringReportHtml } from "../src/ui/engineeringReport";
+import { buildEngineeringReportHtml,reportInputWithIdentity } from "../src/ui/engineeringReport";
 import { computeMeshBounds, extractActiveScalarArray } from "../src/ui/studioHelpers";
 import { resolveSlicePlaneEquation } from "../src/ui/VolumetricSlicePanel";
 
@@ -92,5 +94,27 @@ describe("Phase C Interactive CAE Post-Processing & Engineering Report", () => {
     expect(html).toContain("Elastic stress linearization (code classification unverified)");
     expect(html).toContain("40.00 MPa");
     expect(html).toContain("120.00 MPa");
+  });
+  it("binds the report to the first solver target, not the first unrelated material",async()=>{
+    const d=buildDemoPreset("cantilever_beam"),doc=d.document,study=d.study;
+    const steel=MATERIAL_PRESETS.find(m=>m.id==="mat_steel_a36")!,al=MATERIAL_PRESETS.find(m=>m.id==="mat_al_6061_t6")!;
+    doc.materials={[al.id]:al,[steel.id]:steel};
+    const id=study.targetNodeIds[0],node=doc.nodes[id];
+    if(!("materialId" in node))throw Error("Expected solid");
+    node.materialId=steel.id;
+    const input={doc,study,mesh:{...mesh},staticResult:{...result,kernelWasmSha256:"a".repeat(64)},modalResult:null,thermalResult:null,linearization:null,pinnedProbes:[]};
+    input.mesh.engineeringReceipt={schema:"g3d-engineering-receipt/1",inputSha256:await analysisInputSha(doc,study),meshSha256:await analysisMeshSha(mesh),wasmSha256:"a".repeat(64),analysisType:study.analysisType,targetNodeIds:study.targetNodeIds,formulation:"tet4"};
+    const checked=await reportInputWithIdentity(input),html=buildEngineeringReportHtml(checked);
+    expect(checked.freshness).toBe("verified");expect(html).toContain("A36 Mild Steel");expect(html).toContain("200.00 GPa");expect(html).not.toContain("6061-T6 Aluminum");expect(html).toContain("DEVELOPMENT PREVIEW ONLY");
+    expect(studyTargetMaterial(doc,{...study,targetNodeIds:[]})?.id).toBe(steel.id);
+    node.materialId=al.id;
+    const stale=await reportInputWithIdentity(input);expect(stale.freshness).toBe("stale");expect(stale.staticResult).toBeNull();
+    expect(buildEngineeringReportHtml(stale)).not.toContain("150.000 MPa");
+  });
+  it("holds all six elastic-only reference strengths while retaining nominal values",()=>{
+    const refs=MATERIAL_PRESETS.filter(m=>m.id.endsWith("_ref"));
+    expect(refs).toHaveLength(6);for(const m of refs)expect(nominalYieldPa(m)).toBeNull();
+    expect(nominalYieldPa(MATERIAL_PRESETS.find(m=>m.id==="mat_steel_a36"))).toBe(250e6);
+    expect(nominalYieldPa(undefined)).toBeNull();
   });
 });
