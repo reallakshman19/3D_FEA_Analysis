@@ -331,3 +331,45 @@ jobs:
             ${{ runner.temp }}/nx05-${{ matrix.group }}/**/*.txt
             ${{ runner.temp }}/nx05-${{ matrix.group }}/**/*.log
           if-no-files-found: warn
+  nx06-bonded-browser:
+    needs: nx05-quadratic-wasm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: nx05-quadratic-runtime
+          path: apps/studio-web/public/quadratic-runtime/
+      - run: npm ci
+      - run: npm run build
+      - run: npm run check:dist
+        env:
+          G3D_REQUIRE_QUADRATIC: 1
+          G3D_EXPECT_QUADRATIC_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      - run: python -m pip install playwright==1.56.0 && python -m playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y calculix-ccx=2.21-1 && dpkg-query -W calculix-ccx
+      - run: python scripts/verify_nx06_browser.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/nx06" --ccx /usr/bin/ccx
+        env:
+          OMP_NUM_THREADS: '1'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nx06-bonded-evidence
+          path: |
+            ${{ runner.temp }}/nx06/**/*.json
+            ${{ runner.temp }}/nx06/**/*.png
+            ${{ runner.temp }}/nx06/**/*.inp
+            ${{ runner.temp }}/nx06/**/*.log
+            ${{ runner.temp }}/nx06/**/*.csv
+            ${{ runner.temp }}/nx06/**/*.txt
+          if-no-files-found: warn
