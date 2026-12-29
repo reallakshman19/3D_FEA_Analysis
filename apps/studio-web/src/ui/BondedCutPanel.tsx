@@ -10,6 +10,8 @@ export function BondedCutPanel({doc,build,solve,busy}:{doc:Generic3dDocument;bui
  const options:BondedOptions={leftId,rightId,master,patch,leftAxial:dims[0],rightAxial:dims[1],leftTransverse:dims[2],rightTransverse:dims[3],forceN:force,momentNm:moment};
  const select=(label:string,value:string,set:(x:string)=>void)=><label>{label}<select aria-label={label} value={value} onChange={e=>set(e.target.value)} className="w-full bg-slate-950"><option value="">Select a CAD box</option>{boxes.map(id=><option key={id} value={id}>{doc.nodes[id].name} · X {doc.nodes[id].transform.position[0].toPrecision(4)} m</option>)}</select></label>;
  const vector=(label:string,v:Vec3,set:(x:Vec3)=>void)=><div className="grid grid-cols-3 gap-1">{v.map((a,k)=><label key={k}>{label} {"XYZ"[k]}<input aria-label={label+" "+"XYZ"[k]} type="number" value={a} onChange={e=>set(v.map((x,i)=>i===k?+e.target.value:x) as Vec3)} className="w-full bg-slate-950"/></label>)}</div>;
+ // Do not mount an inapplicable solver or duplicate active calculation controls.
+ if(boxes.length<2)return null;
  return <details className="rounded border border-sky-800 p-2 text-[11px]"><summary className="font-semibold text-sky-300">Bonded beam cut · two solid bodies</summary>
  <p>Explicit linear-elastic Hex20R perfect bond on coincident planar X faces, with nested independent mesh divisions (slave must subdivide master). Left end clamped. Six signed global resultants applied to right end. One-way beam cut traction only; not coupled beam stiffness, contact or weld capacity.</p>
  {select("Left clamped CAD body",leftId,L)}{select("Right loaded CAD body",rightId,R)}
