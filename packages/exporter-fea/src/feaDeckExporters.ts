@@ -90,6 +90,7 @@ export function exportParaViewVtu(mesh: VolumeMeshPayload, result?: FeaResultPay
 
   const extraPointArrays = result
     ? [
+        result.nodalStressTensorPaF32?.length===nodeCount*6 ? `        <DataArray type="Float32" Name="CauchyStress_Pa_xx_yy_zz_xy_yz_zx" NumberOfComponents="6" format="ascii">${Array.from(result.nodalStressTensorPaF32).join(" ")}</DataArray>` : "",
         result.nodalTrescaPaF32 ? `        <DataArray type="Float32" Name="Tresca_Pa" format="ascii">${Array.from(result.nodalTrescaPaF32).join(" ")}</DataArray>` : "",
         result.nodalStressErrorPaF32 ? `        <DataArray type="Float32" Name="StressError_Pa" format="ascii">${Array.from(result.nodalStressErrorPaF32).join(" ")}</DataArray>` : "",
         result.nodalPrincipalsPaF32 ? `        <DataArray type="Float32" Name="Principals_Pa" NumberOfComponents="3" format="ascii">${Array.from(result.nodalPrincipalsPaF32).join(" ")}</DataArray>` : "",

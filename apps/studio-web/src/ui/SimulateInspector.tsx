@@ -6,7 +6,7 @@ import {AxisymmetricSectorPanel} from "./AxisymmetricSectorPanel";
 import {RadialThermalPanel} from "./RadialThermalPanel";
 import {HarmonicCylinderPanel} from "./HarmonicCylinderPanel";
 import type {
-  SphereWrcInput,SphereWrcEvaluation,FeaConstraint,
+  SolidKernelPort,SphereWrcInput,SphereWrcEvaluation,FeaConstraint,
   FeaLoad,
   FeaResultPayload,
   FeaStudySpec,
@@ -30,7 +30,7 @@ import { ShellNozzleStudyPanel } from "./ShellNozzleStudyPanel";
 import { MeshSolverSection } from "./MeshSolverSection";
 import { applyFormulationChange, resolveStudyFormulation } from "./studioHelpers";
 
-const ExternalPressurePanel=lazy(()=>import("./ExternalPressurePanel"));
+const ExternalPressurePanel=lazy(()=>import("./ExternalPressurePanel")),FacePickerPanel=lazy(()=>import("./FacePickerPanel"));
 const SkirtBenchmarkPanel=lazy(()=>import("./SkirtBenchmarkPanel").then(m=>({default:m.SkirtBenchmarkPanel})));
 export interface SimulationRunOutput {
   mesh: VolumeMeshPayload;
@@ -52,7 +52,7 @@ export interface SimulationActions {
 
 export interface SimulateInspectorProps {
   doc?: Generic3dDocument;
-  selectedHit: ViewportPickHit | null;
+  selectedHit: ViewportPickHit | null; kernel?:SolidKernelPort; onChooseFace?:(hit:ViewportPickHit)=>void;
   study: FeaStudySpec;
   progress: WorkerProgress | null;
   errorText: string | null;
@@ -67,7 +67,7 @@ export interface SimulateInspectorProps {
 }
 
 export function SimulateInspector({
-  doc, selectedHit, study, progress, errorText, activeResult,activeMesh,activeThermal, simRunning = false,
+  doc, selectedHit, kernel,onChooseFace,study, progress, errorText, activeResult,activeMesh,activeThermal, simRunning = false,
   onStudyChange, onAssignMaterial, onRunSimulation, onCancelSimulation,evaluateSphericalWrc,
 }: SimulateInspectorProps) {
   const pressureNodeId=study.targetNodeIds[0]??selectedHit?.nodeId??doc?.rootNodeIds.at(-1);
@@ -215,6 +215,7 @@ export function SimulateInspector({
       {/* 2 & 3: Shell FE + WRC Inputs OR 3D Solid Face Restraints & Loads */}
       {doc?.nodes[study.targetNodeIds[0]]?.metadata?.pvKind==="pipe_shoe"&&<ShoeStudyPanel node={doc.nodes[study.targetNodeIds[0]]} study={study} result={activeResult} onChange={onStudyChange}/>}
       {doc?.nodes[study.targetNodeIds[0]]?.metadata?.pvKind==="pipe_spool"&&<BucklingCylinderPanel node={doc.nodes[study.targetNodeIds[0]]} study={study} onChange={onStudyChange}/>}
+      {pressureNodeId&&doc?.nodes[pressureNodeId]&&kernel&&onChooseFace&&<Suspense fallback={null}><FacePickerPanel doc={doc} nodeId={pressureNodeId} kernel={kernel} onChoose={onChooseFace} selected={selectedHit}/></Suspense>}
       {pressureNodeId&&doc?.nodes[pressureNodeId]&&<details className="rounded border border-sky-800 p-2 text-xs"><summary className="font-semibold text-sky-300">External pressure code screening</summary><Suspense fallback={<p>Loading pressure checks...</p>}><ExternalPressurePanel node={doc.nodes[pressureNodeId]} study={study} onChange={onStudyChange}/></Suspense></details>}
       {doc?.nodes[study.targetNodeIds[0]]?.metadata?.pvKind==="pipe_spool"&&<SpoolRestraintPanel node={doc.nodes[study.targetNodeIds[0]]} study={study} onChange={onStudyChange}/>}
       {doc?.nodes[study.targetNodeIds[0]]?.metadata?.pvKind==="pipe_spool"&&<BearingStudyPanel node={doc.nodes[study.targetNodeIds[0]]} study={study} result={activeResult} onChange={onStudyChange}/>}

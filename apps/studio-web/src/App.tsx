@@ -412,7 +412,7 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
           ) : (
             <div className="flex flex-1 flex-col overflow-y-auto">
               <SimulateInspector
-                doc={doc} selectedHit={selectedHit} study={study} progress={simProgress} errorText={simError} activeMesh={activeMesh} activeResult={activeResult} activeThermal={activeThermal}
+                doc={doc} selectedHit={selectedHit} kernel={kernel} onChooseFace={hit=>{setSelectedHit(hit);viewportRef.current?.setSelection(hit.nodeId,hit.faceId);}} study={study} progress={simProgress} errorText={simError} activeMesh={activeMesh} activeResult={activeResult} activeThermal={activeThermal}
                 simRunning={simRunning} evaluateSphericalWrc={simulationActions?.evaluateSphericalWrc}
                 onStudyChange={setStudy}
                 onRunSimulation={() => void handleRunSimulation()}

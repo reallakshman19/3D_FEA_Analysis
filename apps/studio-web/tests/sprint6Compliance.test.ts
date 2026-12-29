@@ -61,5 +61,6 @@ describe("Licence Compliance, Material Library & Deck Exporters", () => {
     const vtu = exportParaViewVtu(mesh);
     expect(vtu).toContain('<VTKFile type="UnstructuredGrid"');
     expect(vtu).toContain("0 1 2 3 4 5 6 7 9 8");
+    const tensor=new Float32Array(60);tensor[1]=-37e6;const signed=exportParaViewVtu(mesh,{studyId:"s1",solverUsed:"rust_faer_cholesky",dofCount:30,solveTimeMs:1,nodalDisplacementF32:new Float32Array(30),nodalStressTensorPaF32:tensor,nodalVonMisesPaF32:new Float32Array(10),nodalSafetyFactorF32:new Float32Array(10),maxDisplacementM:0,maxVonMisesPa:37e6,minSafetyFactor:1,reactionForceN:[0,0,0],warnings:[]});expect(signed).toContain('Name="CauchyStress_Pa_xx_yy_zz_xy_yz_zx" NumberOfComponents="6" format="ascii">0 -37000000');
   });
 });
