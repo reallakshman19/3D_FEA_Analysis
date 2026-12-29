@@ -4,7 +4,11 @@ use crate::shell_general::{solve_general_shell,GeneralShellConfig,GeneralShellLo
 use crate::types::{MaterialProps,BoundaryConstraint,HarmonicCylinderPressure};
 use crate::radial_thermal::{solve_radial_thermal,RadialThermalConfig};
 use crate::shell_buckling::{shell_buckling,BucklingConfig};
-use std::f64::consts::PI;
+use std::{f64::consts::PI,path::PathBuf};
+mod source_deck;
+mod flexibility_replay;
+mod source_stress;
+mod shoe_replay;
 const PIN:&str="9969499ef30a2cdacb72538f14665091cde3c36f";
 
 fn mesh(nt:usize,nx:usize,r:f64)->(Vec<f64>,Vec<u32>,Vec<BoundaryConstraint>){
@@ -48,15 +52,18 @@ fn row(c:&str,r:&str,unit:&str,method:&str,result:Result<(f64,Option<f64>,String
 }
 fn cylinder(n:u32,r:f64)->Result<(f64,Option<f64>,String),String>{
  let mut values=Vec::new();let mut note=String::new();
- for(nt,nx)in[(33,8),(65,16),(129,32)]{
+ // n=8 had 4.91% last mesh change at the prior 129x32 checkpoint.
+ // Add a finer level, not an adjusted solver coefficient or reference.
+ let mut levels=vec![(33,8),(65,16),(129,32)];if n==8{levels.push((193,48));}
+ for(nt,nx)in levels.iter().copied(){
   let(c,t,bc)=mesh(nt,nx,r);
   let load=GeneralShellLoad::HarmonicCylinder(HarmonicCylinderPressure{surface_tris:t.clone(),nodes_per_tri:3,origin:[0.;3],axis:[1.,0.,0.],radial_reference:[0.,0.,1.],length_m:1.,waves:n,amplitude_pa:1e6,area_factor:1.});
   let o=solve_general_shell(&c,&t,&config(bc,load))?;
   let(mut a,mut b)=(0.,0.);for(i,p)in c.chunks_exact(3).enumerate(){let s=(n as f64*p[1].atan2(p[2])).cos()*(PI*p[0]).sin();a+=s*(o.nodal_disp_f32[3*i+1]as f64*p[1]+o.nodal_disp_f32[3*i+2]as f64*p[2])/r;b+=s*s;}
   values.push(1000.*a/b);
-  note=format!("33×8/65×16/129×32 fundamental signed projection; force/moment relative residual {:.3e}/{:.3e}",o.audit.force_balance_rel_error,o.audit.moment_balance_rel_error);
+  note=format!("{}x{} fine mesh, {} levels; fundamental signed projection; force/moment relative residual {:.3e}/{:.3e}",nt,nx,levels.len(),o.audit.force_balance_rel_error,o.audit.moment_balance_rel_error);
  }
- Ok((values[2],change(values[1],values[2]),note))
+ let last=values.len()-1;Ok((values[last],change(values[last-1],values[last]),note))
 }
 fn thermal(a:f64,b:f64)->Result<([f64;2],[Option<f64>;2],String),String>{
  let mut v=Vec::new();for layers in [16,32,64]{
@@ -99,6 +106,13 @@ fn reference_candidate_replay(){
  let result=buckling();for(i,id,unit)in[(0,"pressure","MPa"),(1,"lobes","")]{
   measurements.push(row("buckling-b2",id,unit,"native shell stability eigenpair",result.clone().map(|(v,d,n)|(v[i],d[i],n))));
  }
- let receipt=format!("{{\"schema\":\"g3d-reference-candidate/1\",\"candidateSha\":{},\"sourceCommit\":{},\"route\":\"native-core structured source fixtures (not CAD/UI)\",\"measurements\":[{}]}}\n",quote(&sha),quote(PIN),measurements.join(","));
+ let route=if let Some(root)=std::env::var_os("G3D_REFERENCE_SOURCE_DIR"){
+  let source_cases=PathBuf::from(root).join("cases");
+  measurements.extend(flexibility_replay::flexibility_rows(&source_cases));
+  source_stress::append_stress_measurements(&source_cases,&mut measurements);
+  measurements.extend(shoe_replay::shoe_rows(&source_cases));
+  "Native-core structured fixtures and original CalculiX S8R/S6 to candidate Tri3 source-deck replay (not CAD/UI)"
+ }else{"Native-core structured fixtures only; original verified source-deck artifact unavailable (not CAD/UI)"};
+ let receipt=format!("{{\"schema\":\"g3d-reference-candidate/1\",\"candidateSha\":{},\"sourceCommit\":{},\"route\":{},\"measurements\":[{}]}}\n",quote(&sha),quote(PIN),quote(route),measurements.join(","));
  std::fs::write(path,receipt).unwrap();
 }
