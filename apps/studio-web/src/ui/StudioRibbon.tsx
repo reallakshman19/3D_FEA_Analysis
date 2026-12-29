@@ -7,7 +7,7 @@ export type ModifierCreateKind = "fillet" | "chamfer" | "shell" | "mirror" | "li
 
 export interface StudioRibbonProps {
   appName: string;
-  workspace: "model" | "simulate";
+  workspace: "model" | "simulate" | "flange";
   displayUnit: DisplayUnit;
   dirty: boolean;
   canBoolean: boolean;
@@ -17,7 +17,7 @@ export interface StudioRibbonProps {
   simRunning: boolean;
   hasMesh: boolean;
   diagnosticsOpen: boolean;
-  onSwitchWorkspace: (next: "model" | "simulate") => void;
+  onSwitchWorkspace: (next: "model" | "simulate" | "flange") => void;
   onChangeUnit: (unit: DisplayUnit) => void;
   onCreatePrimitive: (kind: PrimitiveCreateKind) => void;
   onOpenEquipmentBuilder?: () => void;
@@ -65,6 +65,13 @@ export function StudioRibbon(props: StudioRibbonProps) {
             className={`rounded px-2.5 py-0.5 font-medium ${props.workspace === "simulate" ? "bg-emerald-600 text-white" : "text-slate-400 hover:text-slate-200"}`}
           >
             Simulate
+          </button>
+          <button
+            type="button"
+            onClick={() => props.onSwitchWorkspace("flange")}
+            className={`rounded px-2.5 py-0.5 font-medium ${props.workspace === "flange" ? "bg-violet-600 text-white" : "text-slate-400 hover:text-slate-200"}`}
+          >
+            Flange Analysis
           </button>
         </div>
 
@@ -150,6 +157,15 @@ export function StudioRibbon(props: StudioRibbonProps) {
               {m === "linearPattern" ? "Pattern" : m[0].toUpperCase() + m.slice(1)}
             </button>
           ))}
+        </div>
+      ) : props.workspace === "flange" ? (
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <span className="rounded bg-violet-950/80 px-2 py-0.5 font-medium text-violet-200">
+            Rust/WASM Flange Workbench
+          </span>
+          <span className="text-slate-400">
+            ASME B16.5/B16.47 · VIII-2 Para. 4.16 · 3D Tet10 Contact · Special MMC · LAFEA Benchmark
+          </span>
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-1.5">

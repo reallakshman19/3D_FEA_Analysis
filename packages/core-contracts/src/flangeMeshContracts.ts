@@ -1,0 +1,162 @@
+/**
+ * Core contracts for Module 2: Parametric Conformal Tet10 Meshing & OCCT/Gmsh B-Rep recipes.
+ */
+
+import type {
+  FlangeFacing,
+  FlangeGeometrySpec,
+  FlangeType,
+  GasketSpec416,
+} from "./flangeAnalysis";
+
+export interface FlangeLoadSymmetryHint {
+  internalPressurePa: number;
+  boltPreloadN: number;
+  axialForceN: number;
+  inPlaneBendingMyNm: number;
+  outOfPlaneBendingMzNm: number;
+  torsionTxNm: number;
+}
+
+export type FlangeSectorMode =
+  | "auto"
+  | "singleBoltHalfSector"
+  | "halfModel180"
+  | "fullModel360";
+
+export type ResolvedSectorMode =
+  | "singleBoltHalfSector"
+  | "halfModel180"
+  | "fullModel360";
+
+export type FlangeMeshDensity =
+  | { preset: "coarse" }
+  | { preset: "standard" }
+  | { preset: "fine" }
+  | {
+      preset: "custom";
+      radial_wall_layers: number;
+      ring_axial_layers: number;
+      hub_axial_layers: number;
+      angular_steps_per_half_bolt_pitch: number;
+      pipe_stub_axial_layers: number;
+    };
+
+export interface FlangeMeshConfig {
+  geometry: FlangeGeometrySpec;
+  gasket: GasketSpec416 | null;
+  sectorMode: FlangeSectorMode;
+  loadHint: FlangeLoadSymmetryHint;
+  density: FlangeMeshDensity;
+  pipeStubLengthM: number | null;
+  wasmMemoryBudgetBytes: number | null;
+}
+
+export type SclClassification = "primaryMembraneBending" | "localNotchPeakOnly";
+
+export interface Part5SclPath {
+  id: string;
+  description: string;
+  startXyzM: [number, number, number];
+  endXyzM: [number, number, number];
+  thicknessM: number;
+  classification: SclClassification;
+}
+
+export interface FlangeNamedRegion {
+  name: string;
+  nodeIndices: number[];
+  tri6Indices: number[];
+  faceCount: number;
+  areaM2: number;
+  outwardNormalHint: [number, number, number] | null;
+}
+
+export interface BeamToSolidCouplingSpec {
+  regionName: string;
+  referencePointXyzM: [number, number, number];
+  pipeAxisDir: [number, number, number];
+  pipeStubLengthM: number;
+  requiredDecayLengthM: number;
+  crossSectionAreaM2: number;
+  sectionIxIyM4: number;
+  polarJM4: number;
+  sectorFraction: number;
+  allowRadialPoissonExpansion: boolean;
+  nodeIndices: number[];
+}
+
+export type MemoryBudgetRecommendation =
+  | "runInBrowserWasm"
+  | "switchToSectorSymmetry"
+  | "exportNativeCalculix";
+
+export interface FlangeMeshMemoryEstimate {
+  resolvedSector: ResolvedSectorMode;
+  estimatedNodeCount: number;
+  estimatedTet10Count: number;
+  estimatedDofCount: number;
+  estimatedPeakRamBytes: number;
+  budgetBytes: number;
+  fitsBrowserWasmBudget: boolean;
+  recommendation: MemoryBudgetRecommendation;
+}
+
+export interface FlangeMeshQualityAudit {
+  nodeCount: number;
+  tet10Count: number;
+  dofCount: number;
+  boundaryTriCount: number;
+  minScaledJacobian: number;
+  invertedTetCount: number;
+  nonConformingInteriorFaceCount: number;
+  radialWallLayers: number;
+  ringAxialLayers: number;
+  swGapVerifiedUnfused: boolean | null;
+  swAxialGapMeasuredM: number | null;
+  allRequiredRegionsNonEmpty: boolean;
+}
+
+export interface FlangeTet10Mesh {
+  flangeType: FlangeType;
+  resolvedSector: ResolvedSectorMode;
+  sectorAngleRad: number;
+  nodeCoordsF64: number[];
+  tet10Conn: number[];
+  boundaryTriIndices: number[];
+  namedRegions: FlangeNamedRegion[];
+  part5Scls: Part5SclPath[];
+  beamToSolidCoupling: BeamToSolidCouplingSpec;
+  qualityAudit: FlangeMeshQualityAudit;
+  memoryEstimate: FlangeMeshMemoryEstimate;
+}
+
+export interface RevolveVertexRz {
+  rM: number;
+  zM: number;
+  cornerFilletM: number | null;
+}
+
+export interface BoltHoleCylinderSpec {
+  index: number;
+  centerXM: number;
+  centerYM: number;
+  zStartM: number;
+  zEndM: number;
+  holeRadiusM: number;
+}
+
+export interface FlangeOcctBrepRecipe {
+  flangeType: FlangeType;
+  facing: FlangeFacing;
+  resolvedSector: ResolvedSectorMode;
+  sectorAngleRad: number;
+  pipeStubLengthM: number;
+  flangeProfileRz: RevolveVertexRz[];
+  swPipeProfileRz: RevolveVertexRz[] | null;
+  swFilletProfileRz: RevolveVertexRz[] | null;
+  boltHoles: BoltHoleCylinderSpec[];
+  meshSizesM: [number, number, number];
+  gasketRadialBandM: [number, number];
+  requiredPhysicalSurfaces: string[];
+}

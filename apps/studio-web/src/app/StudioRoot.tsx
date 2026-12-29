@@ -1,6 +1,7 @@
 import { OcctKernelClient } from "@g3d/kernel-occt";
 import { useEffect, useMemo } from "react";
 import { App } from "../App";
+import { getFlangeUiActions } from "./lazyFlange";
 import { registerOfflineServiceWorker } from "./registerSw";
 import { createSimulationBridge } from "./simulationBridge";
 
@@ -13,5 +14,11 @@ export function StudioRoot() {
     return () => { void kernel.dispose(); };
   }, [kernel]);
 
-  return <App kernel={kernel} simulationActions={simulationActions} />;
+  return (
+    <App
+      kernel={kernel}
+      simulationActions={simulationActions}
+      loadFlangeActions={getFlangeUiActions}
+    />
+  );
 }

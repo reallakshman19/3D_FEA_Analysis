@@ -50,7 +50,7 @@ function readImportSpecifiers(absPath: string): Array<{ spec: string; line: numb
 function getLayer(relPath: string): number | null {
   if (relPath.startsWith("packages/core-contracts/src/")) return 0;
   if (relPath.startsWith("apps/studio-web/src/state/")) return 1;
-  if (relPath.startsWith("packages/kernel-") || relPath.startsWith("packages/mesher-") || relPath.startsWith("packages/solver-")) return 2;
+  if (relPath.startsWith("packages/kernel-") || relPath.startsWith("packages/mesher-") || relPath.startsWith("packages/solver-") || relPath.startsWith("packages/flange-")) return 2;
   if (relPath.startsWith("packages/exporter-")) return 3;
   if (relPath.startsWith("packages/viewport-gpu/src/") || relPath.startsWith("apps/studio-web/src/viewport/")) return 4;
   if (relPath.startsWith("apps/studio-web/src/ui/")) return 5;
@@ -102,7 +102,8 @@ describe("M38 Architecture & Governance Boundaries", () => {
         if (
           !rel.startsWith("apps/studio-web/src/app/") &&
           (spec.startsWith("@g3d/kernel-") || spec.startsWith("@g3d/exporter-") ||
-            spec.startsWith("@g3d/mesher-") || spec.startsWith("@g3d/solver-"))
+            spec.startsWith("@g3d/mesher-") || spec.startsWith("@g3d/solver-") ||
+            spec.startsWith("@g3d/flange-"))
         ) {
           violations.push(`${rel}:${line} violates Port Inversion by importing "${spec}"`);
         }

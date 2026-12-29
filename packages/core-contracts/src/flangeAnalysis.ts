@@ -1,0 +1,315 @@
+/**
+ * Core contracts for ASME B16.5 / B16.47 Catalog Flanges, ASME VIII-2 Part 4 Para. 4.16
+ * Design-by-Rule verification, Parametric Conformal Tet10 Meshing, and OCCT/Gmsh B-Rep recipes.
+ */
+
+export type AsmeViii2Edition = "ed2021" | "ed2023" | "ed2025";
+
+export type FlangeStandard =
+  | "asmeB165Ed2020"
+  | "asmeB1647SeriesAEd2020"
+  | "custom";
+
+export type FlangeType =
+  | "weldNeck"
+  | "socketWeld"
+  | "slipOn"
+  | "lapJoint"
+  | "integralBody";
+
+export type FlangeFacing = "raisedFace" | "flatFace" | "ringTypeJoint";
+
+export type PipeSchedule = "sch40Std" | "sch80Xs" | "sch160";
+
+export type FlangeDesignClass =
+  | "integral"
+  | "looseWithHub"
+  | "looseWithoutHub"
+  | "optionalAsIntegral"
+  | "optionalAsLoose";
+
+export type GasketFacingColumn =
+  | "columnIIFlatOrRf"
+  | "ringJointOctagonalOrOval"
+  | "customB0";
+
+export type ExternalMomentMethod =
+  | "viii2Eq41616TorsionalReduction"
+  | "conservativeFmUnity";
+
+export type FlangeRuleQuantity = "stressPa" | "areaM2" | "dimensionless";
+
+export interface CitedAllowableRecord {
+  materialSpec: string | null;
+  grade: string | null;
+  productForm: string | null;
+  temperatureC: number | null;
+  basicAllowablePa: number | null;
+  sourceCitation: string | null;
+}
+
+export interface RtjGrooveSpec {
+  ringNumber: string;
+  pitchDiameterPM: number;
+  grooveWidthFM: number;
+  grooveDepthEM: number;
+}
+
+export type CatalogProvenance =
+  | {
+      kind: "standardCatalog";
+      standard: FlangeStandard;
+      nps_label: string;
+      pressure_class: number;
+      citation: string;
+    }
+  | {
+      kind: "customModified";
+      base_standard: FlangeStandard;
+      base_nps_label: string;
+      base_class: number;
+      modified_fields: string[];
+    }
+  | {
+      kind: "fullyCustom";
+      drawing_or_spec_ref: string;
+    };
+
+export interface FlangeGeometrySpec {
+  flangeType: FlangeType;
+  facing: FlangeFacing;
+  provenance: CatalogProvenance;
+  outsideDiameterAM: number;
+  boreDiameterBM: number;
+  boltCircleCM: number;
+  ringThicknessTM: number;
+  raisedFaceOdM: number;
+  raisedFaceHeightM: number;
+  hubSmallG0M: number;
+  hubLargeG1M: number;
+  hubLengthHM: number;
+  pipeOdM: number;
+  hubFilletRadiusM: number;
+  boltCount: number;
+  boltNominalDiaM: number;
+  boltHoleDiaM: number;
+  singleBoltRootAreaM2: number;
+  rtjGroove: RtjGrooveSpec | null;
+  socketBoreDiaM: number | null;
+  socketDepthM: number | null;
+  socketAxialGapM: number | null;
+  socketFilletLegM: number | null;
+}
+
+export interface FlangeCustomOverrides {
+  facing?: FlangeFacing | null;
+  outsideDiameterAM?: number | null;
+  boreDiameterBM?: number | null;
+  boltCircleCM?: number | null;
+  ringThicknessTM?: number | null;
+  raisedFaceOdM?: number | null;
+  raisedFaceHeightM?: number | null;
+  hubSmallG0M?: number | null;
+  hubLargeG1M?: number | null;
+  hubLengthHM?: number | null;
+  hubFilletRadiusM?: number | null;
+  boltCount?: number | null;
+  boltNominalDiaM?: number | null;
+  boltHoleDiaM?: number | null;
+  singleBoltRootAreaM2?: number | null;
+  rtjGroove?: RtjGrooveSpec | null;
+  socketBoreDiaM?: number | null;
+  socketDepthM?: number | null;
+  socketAxialGapM?: number | null;
+  socketFilletLegM?: number | null;
+  corrosionAllowanceM?: number | null;
+}
+
+export interface ResolveCatalogFlangeRequest {
+  standard: FlangeStandard;
+  flangeType: FlangeType;
+  npsInch: string;
+  pressureClass: number;
+  pipeSchedule: PipeSchedule;
+  overrides: FlangeCustomOverrides | null;
+}
+
+export interface CatalogPresetEntry {
+  standard: FlangeStandard;
+  flangeType: FlangeType;
+  npsInch: string;
+  pressureClass: number;
+  boltCount: number;
+  boltSizeIn: string;
+}
+
+export interface Pcc1AssemblyPreload {
+  targetBoltStressPa: number;
+  nutFactorK: number;
+  perBoltPreloadN: number;
+  totalAssemblyBoltLoadN: number;
+  targetTorqueNm: number;
+}
+
+export type B165PtRatingCheck =
+  | {
+      status: "compliant";
+      citation: string;
+      pressure_class: number;
+      temperature_c: number;
+      rated_working_pressure_pa: number;
+      utilization_ratio: number;
+    }
+  | {
+      status: "exceedsClassRating";
+      citation: string;
+      pressure_class: number;
+      temperature_c: number;
+      rated_working_pressure_pa: number;
+      utilization_ratio: number;
+    }
+  | {
+      status: "notApplicableCustomProvenance";
+      reason: string;
+    }
+  | {
+      status: "outOfTemperatureRange";
+      temperature_c: number;
+    };
+
+export type FlangeRuleVerdict =
+  | {
+      status: "pass";
+      utilization_ratio: number;
+      margin_value: number;
+    }
+  | {
+      status: "fail";
+      utilization_ratio: number;
+      exceedance_value: number;
+    }
+  | {
+      status: "indeterminate";
+      missing_or_blocking_inputs: string[];
+    };
+
+export interface FlangeRuleCheckResult {
+  ruleId: string;
+  ruleCitation: string;
+  quantity: FlangeRuleQuantity;
+  calculatedValue: number | null;
+  allowableValue: number | null;
+  verdict: FlangeRuleVerdict;
+}
+
+export interface GasketSpec416 {
+  description: string;
+  gasketOdM: number;
+  gasketIdM: number;
+  facingColumn: GasketFacingColumn;
+  customB0M: number | null;
+  gasketFactorM: number;
+  seatingStressYPa: number;
+  selfEnergizing: boolean;
+}
+
+export interface FlangeDesignLoads416 {
+  designPressurePa: number;
+  designTemperatureC: number;
+  externalAxialForceN: number;
+  externalBendingMomentNm: number;
+  externalMomentMethod: ExternalMomentMethod;
+}
+
+export interface FlangeViii2416Input {
+  edition: AsmeViii2Edition | null;
+  designClass: FlangeDesignClass;
+  geometry: FlangeGeometrySpec;
+  gasket: GasketSpec416;
+  loads: FlangeDesignLoads416;
+  flangeAllowableOperating: CitedAllowableRecord;
+  flangeAllowableSeating: CitedAllowableRecord;
+  boltAllowableOperating: CitedAllowableRecord;
+  boltAllowableSeating: CitedAllowableRecord;
+  neckAllowableOperating: CitedAllowableRecord | null;
+  flangeModulusOperatingPa: number | null;
+  flangeModulusSeatingPa: number | null;
+  attachmentWeldQualified: boolean;
+  pcc1TargetBoltStressPa: number | null;
+  pcc1NutFactorK: number | null;
+}
+
+export interface FlangeShapeFactors416 {
+  kRatio: number;
+  factorT: number;
+  factorU: number;
+  factorY: number;
+  factorZ: number;
+  h0M: number;
+  g1OverG0: number;
+  hOverH0: number;
+  factorF: number;
+  factorV: number;
+  factorFHub: number;
+  factorEInvM: number;
+  factorDM3: number;
+  factorL: number;
+  ringInertiaIM4: number;
+  ringTorsionalIpM4: number;
+  externalMomentFm: number;
+}
+
+export interface BoltAndMomentSummary416 {
+  isExternalPressure: boolean;
+  gasketWidthNM: number;
+  basicSeatingWidthB0M: number;
+  effectiveSeatingWidthBM: number;
+  gasketReactionDiaGM: number;
+  endPressureForceHN: number;
+  gasketCompressionHpN: number;
+  operatingBoltLoadWoN: number;
+  externalEquivBoltLoadN: number;
+  seatingBoltLoadWgMinN: number;
+  requiredBoltAreaAmM2: number;
+  actualBoltAreaAbM2: number;
+  designSeatingBoltLoadWgsN: number;
+  leverArmsHdHtHgM: [number, number, number];
+  boltSpacingBsM: number;
+  boltSpacingFactorFs: number;
+  externalMomentMoeNm: number;
+  operatingMomentMoNm: number;
+  seatingMomentMgNm: number;
+}
+
+export interface FlangeStressState416 {
+  condition: string;
+  hubStressShPa: number;
+  radialStressSrPa: number;
+  tangentialStressStPa: number;
+  combinedShSrAvgPa: number;
+  combinedShStAvgPa: number;
+  rigidityIndexJ: number;
+  rules: FlangeRuleCheckResult[];
+}
+
+export interface Part5InteractionAdvisory {
+  part5VerificationRecommended: boolean;
+  triggers: string[];
+  recommendedSclHubJunctionRzM: [[number, number], [number, number]];
+  recommendedSclSmallEndRzM: [[number, number], [number, number]];
+}
+
+export interface FlangeViii2416Report {
+  codeEdition: string | null;
+  designClass: FlangeDesignClass;
+  b165PtRatingCheck: B165PtRatingCheck;
+  pcc1AssemblyPreload: Pcc1AssemblyPreload | null;
+  shapeFactors: FlangeShapeFactors416 | null;
+  loadsAndMoments: BoltAndMomentSummary416 | null;
+  operating: FlangeStressState416 | null;
+  seating: FlangeStressState416 | null;
+  part5Advisory: Part5InteractionAdvisory | null;
+  governingRuleId: string | null;
+  governingQuantity: FlangeRuleQuantity | null;
+  overallVerdict: FlangeRuleVerdict;
+}

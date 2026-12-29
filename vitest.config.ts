@@ -10,6 +10,7 @@ export default defineConfig({
       "@g3d/mesher-gmsh": resolve(__dirname, "packages/mesher-gmsh/src/index.ts"),
       "@g3d/solver-fea": resolve(__dirname, "packages/solver-fea/src/index.ts"),
       "@g3d/exporter-fea": resolve(__dirname, "packages/exporter-fea/src/index.ts"),
+      "@g3d/flange-analysis": resolve(__dirname, "packages/flange-analysis/src/index.ts"),
     },
   },
   test: {

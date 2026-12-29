@@ -1,0 +1,16 @@
+{
+  "name": "fea-kernel-rs",
+  "type": "module",
+  "version": "0.2.0",
+  "license": "GPL-3.0-or-later",
+  "files": [
+    "flange_kernel_rs_bg.wasm",
+    "flange_kernel_rs.js",
+    "flange_kernel_rs.d.ts"
+  ],
+  "main": "flange_kernel_rs.js",
+  "types": "flange_kernel_rs.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

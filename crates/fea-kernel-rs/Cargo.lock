@@ -274,6 +274,7 @@ dependencies = [
  "rayon",
  "serde",
  "serde-wasm-bindgen",
+ "thiserror",
  "wasm-bindgen",
  "wasm-bindgen-rayon",
 ]
