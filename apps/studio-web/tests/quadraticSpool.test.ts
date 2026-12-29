@@ -42,6 +42,8 @@ describe("NX04 explicit mixed quadratic CAD sweep",()=>{
  it("retains distinct all-hex and mixed counts and signed integrated cap torque",()=>{
   for(const mode of ["hex20","mixed"] as const){const m=buildQuadraticSpool({...r,mode},cad);const d=quadraticSpoolDeck(m,{youngsModulusPa:200e9,poissonsRatio:.3},1000);
    expect(d.receipt.torqueNm).toBeCloseTo(1000,8);expect(Math.hypot(...d.receipt.forceN)).toBeLessThan(1e-8);expect(Math.abs(d.receipt.capAreaM2/cad.volumeM3-1)).toBeLessThan(.001);expect(d.receipt.expectedTwistRad).toBeCloseTo(.000140177,9);
+   // CCX numeric card fields must fit even for near-zero curved coordinates.
+   let section="";for(const l of d.text.split("\n")){if(l.startsWith("*"))section=l;else if(l&&["*NODE","*CLOAD","*ELASTIC"].includes(section)){const values=l.split(",");const nums=section==="*NODE"?values.slice(1):section==="*CLOAD"?values.slice(2):values;expect(nums.every(v=>v.length<=20&&Number.isFinite(Number(v)))).toBe(true);}}
    expect(d.text).toContain("C3D20R");expect(d.text.includes("C3D15")).toBe(mode==="mixed");
   }
  });

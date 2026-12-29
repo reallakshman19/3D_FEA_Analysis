@@ -1,4 +1,6 @@
 import type {QuadraticSpoolMesh,Vec3} from "@g3d/core-contracts";
+// CalculiX 2.21 input fields accept bounded numeric card widths.
+const number=(n:number)=>{if(!Number.isFinite(n))throw Error("Nonfinite deck value");return n.toExponential(11);};
 const q=[[-Math.sqrt(3/5),5/9],[0,8/9],[Math.sqrt(3/5),5/9]];
 const shape=(n:number,r:number,s:number)=>n===8?[
  -(1-r)*(1-s)*(1+r+s)/4,-(1+r)*(1-s)*(1-r+s)/4,
@@ -36,16 +38,16 @@ export function quadraticSpoolDeck(mesh:QuadraticSpoolMesh,material:{youngsModul
  const E=material.youngsModulusPa,nu=material.poissonsRatio;if(!(E>0)||!Number.isFinite(E)||!Number.isFinite(nu)||nu<=-1||nu>=.5)throw Error("Assign valid elastic material.");
  const integrated=quadraticSpoolLoads(mesh,torqueNm),fixed=[...new Set(mesh.faces.start.flatMap(f=>f.nodes))].sort((a,b)=>a-b);
  const lines=["*HEADING","NX04 physical swept spool - SI units; separate external torsion benchmark","*NODE",
-  ...mesh.coordinates.map((p,i)=>[i+1,...p].join(","))];
+  ...mesh.coordinates.map((p,i)=>[i+1,...p.map(number)].join(","))];
  for(const [kind,type] of [["hex20","C3D20R"],["wedge15","C3D15"]] as const){
   const cells=mesh.cells.map((c,i)=>({c,i})).filter(({c})=>c.kind===kind);if(!cells.length)continue;
   lines.push("*ELEMENT, TYPE="+type+", ELSET="+type);
   for(const {c,i}of cells){const ids=c.nodes.map(n=>n+1);lines.push([i+1,...ids.slice(0,14)].join(",")+",",ids.slice(14).join(","));}
  }
- lines.push("*MATERIAL, NAME=MAT","*ELASTIC",E+","+nu);
+ lines.push("*MATERIAL, NAME=MAT","*ELASTIC",number(E)+","+number(nu));
  for(const [kind,type]of [["hex20","C3D20R"],["wedge15","C3D15"]] as const)if(mesh.cells.some(c=>c.kind===kind))lines.push("*SOLID SECTION, ELSET="+type+", MATERIAL=MAT");
  lines.push("*BOUNDARY",...fixed.map(i=>(i+1)+",1,3,0"),"*STEP","*STATIC","*CLOAD");
- integrated.loads.forEach((f,i)=>f.forEach((v,k)=>{if(v!==0)lines.push([i+1,k+1,v].join(","));}));
+ integrated.loads.forEach((f,i)=>f.forEach((v,k)=>{if(v!==0)lines.push([i+1,k+1,number(v)].join(","));}));
  lines.push("*NODE FILE","U,RF","*EL FILE","S","*END STEP");
  const {innerM:a,outerM:b,lengthM:L}=mesh.request,J=Math.PI/2*(b**4-a**4),G=E/(2*(1+nu));
  return {text:lines.join("\n")+"\n",receipt:{...integrated,loads:undefined,fixedNodes:fixed.length,expectedTwistRad:torqueNm*L/(G*J),expectedOuterDisplacementM:torqueNm*L*b/(G*J),analyticPolarMomentM4:J,material}};
