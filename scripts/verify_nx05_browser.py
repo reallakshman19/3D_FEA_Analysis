@@ -96,6 +96,12 @@ def run(browser,url,case,modes,folder,root,cache,isolated,cancel=False):
             receipt=d/"result.json";f.value.save_as(str(receipt));p=json.loads(receipt.read_text())["payload"];assert p["result"]["runtime"]==("mt" if mode=="mt" or mode=="auto" and isolated else "st")
             page.get_by_label("Quadratic overlay field").select_option("syz");page.get_by_label("Quadratic deformation factor").fill("10");page.screenshot(path=str(d/"overlay.png"))
             results.append(native_compare(p,d,root,cache,case))
+            # Verify visible source-linked values, not only downloaded numerical arrays.
+            for key,(value,_ref) in metrics(p,case).items():
+                label="Signed end twist" if key=="twist" else "Source-definition flexibility k" if key=="k" else key+" signed hot spot"
+                q=page.get_by_label("Quadratic quantity "+label,exact=True);expect(q).to_be_visible()
+                visible=float(q.inner_text().split(": ",1)[1].split()[0]);assert abs(visible-value)<=max(1e-12,abs(value)*1e-5),(label,visible,value)
+            page.get_by_role("button",name="Expand quadratic overlay").click();expect(page.get_by_role("button",name="Close expanded quadratic overlay")).to_be_visible();page.screenshot(path=str(d/"expanded.png"));page.get_by_role("button",name="Close expanded quadratic overlay").click()
             # Verify receipt reopen via the actual file input, even if it is historical.
             page.get_by_label("Reopen quadratic result").set_input_files(str(receipt));expect(page.get_by_text("Historical quadratic receipt reopened; not applied to current model.",exact=True)).to_be_visible(timeout=60000)
         if not isolated:

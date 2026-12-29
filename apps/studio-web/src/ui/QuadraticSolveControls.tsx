@@ -1,15 +1,17 @@
-import {useEffect,useRef,useState} from "react";
-import {engineeringSha,quadraticArrayKeys,validateQuadraticResult,type QuadraticExport,type QuadraticRuntimeMode,type QuadraticRuntimeResult,type QuadraticSolvePort} from "@g3d/core-contracts";
+import {useEffect,useMemo,useRef,useState} from "react";
+import {engineeringSha,quadraticBenchmarkQuantities,quadraticArrayKeys,validateQuadraticResult,type QuadraticExport,type QuadraticRuntimeMode,type QuadraticRuntimeResult,type QuadraticSolvePort} from "@g3d/core-contracts";
 import {QuadraticResultOverlay} from "./QuadraticResultOverlay";
 type Outcome={exported:QuadraticExport;result:QuadraticRuntimeResult;historical:boolean};
 const serialize=(r:QuadraticRuntimeResult)=>({...r,...Object.fromEntries(quadraticArrayKeys.map(k=>[k,Array.from(r[k])]))});
 async function dataHash(data:unknown){const s=await engineeringSha(data);if(!s)throw Error("Secure digest unavailable.");return s;}
 async function deckHash(deck:string){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(deck))),x=>x.toString(16).padStart(2,"0")).join("");}
 export function QuadraticSolveControls({identity,build,solve,busy}:{identity:string;build:()=>Promise<QuadraticExport>;solve:QuadraticSolvePort;busy:boolean}){
- const [mode,M]=useState<QuadraticRuntimeMode>("auto"),[status,S]=useState(""),[out,O]=useState<Outcome|null>(null),[running,R]=useState(false);
+ const [mode,M]=useState<QuadraticRuntimeMode>("auto"),[status,S]=useState(""),[out,O]=useState<Outcome|null>(null),[running,R]=useState(false),[elapsed,T]=useState(0);
+ const benchmark=useMemo(()=>{if(!out)return null;try{return quadraticBenchmarkQuantities(out.exported,out.result);}catch(e){return {basis:"Source quantity recovery NOT VERIFIED: "+String(e),quantities:[]};}},[out]);
  const task=useRef<AbortController|null>(null),current=useRef(identity);current.current=identity;
+ useEffect(()=>{if(!running)return;const t=performance.now();T(0);const id=setInterval(()=>T(performance.now()-t),250);return()=>clearInterval(id);},[running]);
  useEffect(()=>{task.current?.abort();task.current=null;O(null);R(false);S("");return()=>task.current?.abort();},[identity]);
- const start=async()=>{if(task.current)return;const key=identity,c=new AbortController();task.current=c;R(true);O(null);S("Checking actual CAD geometry and generating mesh…");
+ const start=async()=>{if(task.current)return;if(mode==="mt"&&!globalThis.crossOriginIsolated){O(null);S("Multi-thread runtime requires COOP/COEP; select single-thread.");return;}const key=identity,c=new AbortController();task.current=c;R(true);O(null);S("Checking actual CAD geometry and generating mesh…");
   try{const exported=await build();if(c.signal.aborted||current.current!==key)throw Error("Quadratic solve cancelled or stale geometry.");
    const result=await solve(exported.deck,mode,c.signal,stage=>{if(task.current===c)S(stage);});
    if(c.signal.aborted||current.current!==key)throw Error("Quadratic solve cancelled or stale geometry.");
@@ -26,8 +28,8 @@ export function QuadraticSolveControls({identity,build,solve,busy}:{identity:str
  }catch(e){S(String(e));}};
  return <section className="mt-2 space-y-1 border-t border-sky-800 pt-2"><label>Browser solver runtime<select aria-label="Quadratic browser runtime" className="w-full bg-slate-950" disabled={running} value={mode} onChange={e=>M(e.target.value as QuadraticRuntimeMode)}><option value="auto">Auto (isolated MT / otherwise ST)</option><option value="st">Single-thread WASM</option><option value="mt">Multi-thread WASM (requires isolation)</option></select></label>
  <button disabled={busy||running} onClick={()=>void start()} className="w-full bg-sky-700 p-1 disabled:opacity-40">Solve quadratic in browser</button>
- {running&&<button onClick={()=>{task.current?.abort();S("Quadratic solve cancelled.");}} className="w-full bg-red-800 p-1">Cancel quadratic solve</button>}<p role="status">{status}</p>
+ {running&&<button onClick={()=>{task.current?.abort();S("Quadratic solve cancelled.");}} className="w-full bg-red-800 p-1">Cancel quadratic solve</button>}<p role="status">{status}{running?` · ${(elapsed/1000).toFixed(1)} s elapsed`:""}</p>
  <label>Reopen quadratic result (read only)<input type="file" aria-label="Reopen quadratic result" accept=".json" disabled={running} onChange={e=>{const f=e.target.files?.[0];if(f)void reopen(f);e.target.value="";}}/></label>
- {out&&<><p>{out.historical?"Historical receipt":"Current result"} · {out.result.runtime.toUpperCase()} {out.result.summary.threads} thread(s) · {out.result.summary.nodes} nodes / {out.result.summary.elements} cells · residual {out.result.summary.residual.toExponential(3)} · sampled min J {out.result.summary.min_sampled_jacobian.toExponential(3)} · {out.result.solveTimeMs.toFixed(0)} ms</p><p>Kernel SHA: {out.result.wasmSha256.slice(0,16)}… · deck SHA: {out.result.deckSha256.slice(0,16)}…</p><button className="w-full bg-slate-700 p-1" onClick={()=>void save()}>Save quadratic result receipt</button><QuadraticResultOverlay mesh={out.exported.receipt.mesh} result={out.result}/></>}
+ {out&&<><p>{out.historical?"Historical receipt":"Current result"} · {out.result.runtime.toUpperCase()} {out.result.summary.threads} thread(s) · {out.result.summary.nodes} nodes / {out.result.summary.elements} cells · residual {out.result.summary.residual.toExponential(3)} · sampled min J {out.result.summary.min_sampled_jacobian.toExponential(3)} · {out.result.solveTimeMs.toFixed(0)} ms</p><p>Kernel SHA: {out.result.wasmSha256.slice(0,16)}… · deck SHA: {out.result.deckSha256.slice(0,16)}…</p><button className="w-full bg-slate-700 p-1" onClick={()=>void save()}>Save quadratic result receipt</button>{benchmark&&<div className="rounded border border-slate-700 p-1"><p className="font-semibold">{benchmark.basis}</p>{benchmark.quantities.map(q=><div key={q.label} aria-label={"Quadratic quantity "+q.label}>{q.label}: {q.value.toPrecision(6)} {q.unit} · {q.reference===null?"reference NOT VERIFIED":`reference ${q.reference.toPrecision(6)} · deviation ${q.errorPct?.toFixed(3)}%`}</div>)}<p>Numerical comparison only, not a design acceptance.</p></div>}<QuadraticResultOverlay mesh={out.exported.receipt.mesh} result={out.result}/></>}
  </section>;
 }
