@@ -40,11 +40,20 @@ def compare(folder,receipt,ccx,root):
             end.append(((z*u[0]-x*u[2])/b**2,(z*cc[i][0]-x*cc[i][2])/b**2))
     assert end
     native_twist=sum(a for a,b in end)/len(end);ccx_twist=sum(b for a,b in end)/len(end)
-    result=dict(exact_rad=exact,native_rad=native_twist,calculix_rad=ccx_twist,native_error_pct=abs(native_twist/exact-1)*100,calculix_error_pct=abs(ccx_twist/exact-1)*100,same_mesh_max_node_error_pct=node_err/max_u*100,reaction_force_N=react,reaction_torque_Nm=react_m,signed_deck=signed,elements=len(receipt["mesh"]["cells"]),nodes=len(rows))
+    meta={k:float(v) for k,v in (x.split("=") for x in deck.with_suffix(".native-metadata.txt").read_text().splitlines())}
+    J=math.pi/2*(b**4-a**4)
+    stress=[]
+    for q in csv.DictReader(deck.with_suffix(".gauss.csv").open()):
+        x,y,z=[float(q[k])-center[j] for j,k in enumerate(("x","y","z"))]
+        if abs(y)<=.25*L:
+            # Signed midspan surface-independent Gauss station; no raw peak extrapolation.
+            stress.append(math.hypot(float(q["sxy"])-1000*z/J,float(q["syz"])+1000*x/J)/(1000*b/J)*100)
+    assert stress and all(math.isfinite(x) for x in stress)
+    result=dict(sampled_volume_m3=meta["volume_m3"],volume_error_pct=abs(meta["volume_m3"]/receipt["mesh"]["cad"]["volumeM3"]-1)*100,min_sampled_jacobian=meta["min_sampled_jacobian"],native_equilibrium_residual=meta["residual"],midspan_gauss_shear_max_error_pct=max(stress),midspan_gauss_shear_rms_error_pct=math.sqrt(sum(x*x for x in stress)/len(stress)),exact_rad=exact,native_rad=native_twist,calculix_rad=ccx_twist,native_error_pct=abs(native_twist/exact-1)*100,calculix_error_pct=abs(ccx_twist/exact-1)*100,same_mesh_max_node_error_pct=node_err/max_u*100,reaction_force_N=react,reaction_torque_Nm=react_m,signed_deck=signed,elements=len(receipt["mesh"]["cells"]),nodes=len(rows))
     (folder/"comparison.json").write_text(json.dumps(result,indent=2))
     assert result["native_error_pct"]<=5 and result["calculix_error_pct"]<=5,result
     assert result["same_mesh_max_node_error_pct"]<=1,result
-    assert abs(react_m+1000)<.01,result
+    assert abs(react_m+1000)<.01 and result["volume_error_pct"]<1 and meta["min_sampled_jacobian"]>0,result
     return result
 
 def main():
@@ -68,7 +77,7 @@ def main():
         page.get_by_role("button",name="Create 3D Equipment").click()
         page.get_by_role("button",name="Simulate",exact=True).click()
         title=page.get_by_text("Quadratic spool mesh · external torsion benchmark",exact=True);expect(title).to_be_visible(timeout=60000);title.click()
-        for mode,n in [("hex20",16),("mixed",16),("mixed",24)]:
+        for mode,n in [("hex20",16),("mixed",12),("mixed",16),("mixed",24)]:
             folder=out/f"{mode}-{n}";folder.mkdir(exist_ok=True)
             downloads=[]
             def handler(d):
@@ -76,8 +85,8 @@ def main():
             page.on("download",handler)
             page.get_by_label("Quadratic cell arrangement").select_option(mode)
             page.get_by_label("Circumferential divisions").fill(str(n))
-            page.get_by_label("Axial divisions").fill(str(8 if n==16 else 12))
-            page.get_by_label("Radial layers").fill("1" if n==16 else "2")
+            page.get_by_label("Axial divisions").fill(str(n//2))
+            page.get_by_label("Radial layers").fill("1" if n<=16 else "2")
             page.get_by_role("button",name="Generate quadratic benchmark deck").click()
             try:expect(page.get_by_text(re.compile(r"Exported \d+ Hex20R"))).to_be_visible(timeout=90000)
             except Exception:
@@ -93,5 +102,7 @@ def main():
             results.append(dict(mode=mode,divisions=n,**compare(folder,receipt,args.ccx,root)))
         assert not errors,errors
         browser.close()
-    (out/"summary.json").write_text(json.dumps(results,indent=2));srv.shutdown()
+    mixed=[r for r in results if r["mode"]=="mixed"];mixed_changes=[abs(mixed[i]["native_rad"]/mixed[i-1]["native_rad"]-1)*100 for i in range(1,len(mixed))]
+    (out/"summary.json").write_text(json.dumps({"rows":results,"mixed_twist_level_changes_pct":mixed_changes},indent=2));srv.shutdown()
+    assert len(mixed)==3 and mixed_changes[-1]<=3,mixed_changes
 if __name__=="__main__":main()

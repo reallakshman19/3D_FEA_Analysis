@@ -35,6 +35,7 @@ pub struct QuadraticSolidOutput {
     pub physical_internal_forces:Vec<[f64;3]>,
     pub reduced_residual_rel:f64,
     pub strain_energy_j:f64,
+    pub quadrature_volume_m3:f64,
     pub min_quadrature_jacobian:f64,
     pub max_quadrature_jacobian:f64,
     pub nnz_lower:usize,
@@ -105,7 +106,7 @@ fn recover(m:&QuadraticSolidModel,c:&Elasticity,f:&[f64],u:Vec<f64>,nnz:usize)->
     let mut forces=vec![0.;phys.len()];
     let mut gauss_samples=Vec::with_capacity(m.elements.len());
     let(mut min_det,mut max_det)=(f64::INFINITY,0.0_f64);
-    let mut strain_energy_j=0.;
+    let mut strain_energy_j=0.;let mut quadrature_volume_m3=0.;
     for e in &m.elements{
         let ue:Vec<f64>=e.nodes().iter().flat_map(|&i|phys[3*i..3*i+3].iter().copied()).collect();
         let mut internal=vec![0.;ue.len()];let mut gp=Vec::new();
@@ -115,7 +116,7 @@ fn recover(m:&QuadraticSolidModel,c:&Elasticity,f:&[f64],u:Vec<f64>,nnz:usize)->
             let eps:[f64;6]=std::array::from_fn(|i|q.b.iter().zip(&ue).map(|(a,b)|a[i]*b).sum());
             let tensor=c.stress(eps);let dv=w*q.det;
             if tensor.iter().any(|v|!v.is_finite()){return Err("Nonfinite recovered solid-shell stress".into())}
-            strain_energy_j+=0.5*dot(tensor,eps)*dv;
+            strain_energy_j+=0.5*dot(tensor,eps)*dv;quadrature_volume_m3+=dv;
             for(i,col)in q.b.iter().enumerate(){internal[i]+=dot(*col,tensor)*dv;}
             gp.push(QuadratureStress{natural,position:q.position,tensor});
         }
@@ -127,10 +128,10 @@ fn recover(m:&QuadraticSolidModel,c:&Elasticity,f:&[f64],u:Vec<f64>,nnz:usize)->
     let norm=|x:&[f64]|x.iter().map(|v|v*v).sum::<f64>().sqrt();
     for(i,x)in reduced.iter_mut().enumerate(){*x-=f[i];}
     let reduced_residual_rel=norm(&reduced)/norm(f).max(f64::MIN_POSITIVE);
-    if !reduced_residual_rel.is_finite()||!strain_energy_j.is_finite(){return Err("Nonfinite solid-shell equilibrium or strain energy".into())}
+    if !reduced_residual_rel.is_finite()||!strain_energy_j.is_finite()||!quadrature_volume_m3.is_finite()||quadrature_volume_m3<=0.{return Err("Nonfinite solid-shell equilibrium or strain energy".into())}
     Ok(QuadraticSolidOutput{reduced_displacements:u,physical_displacements,gauss_samples,
         physical_internal_forces:forces.chunks_exact(3).map(|p|[p[0],p[1],p[2]]).collect(),
-        reduced_residual_rel,strain_energy_j,min_quadrature_jacobian:min_det,max_quadrature_jacobian:max_det,nnz_lower:nnz})
+        reduced_residual_rel,strain_energy_j,quadrature_volume_m3,min_quadrature_jacobian:min_det,max_quadrature_jacobian:max_det,nnz_lower:nnz})
 }
 /// Factor once for all independent source load cases. No source output reuse.
 pub fn solve_quadratic_solid_cases(m:&QuadraticSolidModel,loads:&[Vec<f64>])->Result<Vec<QuadraticSolidOutput>,String>{
