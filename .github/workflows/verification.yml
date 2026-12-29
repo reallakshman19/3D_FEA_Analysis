@@ -269,3 +269,24 @@ jobs:
             ${{ runner.temp }}/nx04-moments/blank.png
             ${{ runner.temp }}/nx04-moments/authored-parameters.png
           if-no-files-found: warn
+  nx05-quadratic-wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install pinned wasm-pack
+        run: cargo install wasm-pack --locked --version 0.13.1
+      - name: Build actual single and multithreaded Rust WASM
+        run: npm run build:quadratic-wasm
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nx05-quadratic-runtime
+          path: apps/studio-web/public/quadratic-runtime/
+          if-no-files-found: warn

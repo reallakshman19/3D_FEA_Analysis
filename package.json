@@ -20,7 +20,8 @@
     "typecheck:test": "tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check:dist": "node scripts/check_dist_gates.mjs"
+    "check:dist": "node scripts/check_dist_gates.mjs",
+    "build:quadratic-wasm": "node scripts/build_quadratic_wasm.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
