@@ -101,7 +101,7 @@ def max_frd_displacement(path):
     assert ds, "CCX FRD contains no readable displacement values"
     return max(ds)
 
-def run_case(browser,url,name,path,ccx,report_check=False):
+def run_case(browser,url,name,path,ccx,report_check=False,material_id="mat_steel_a36"):
     path.mkdir(parents=True,exist_ok=True)
     ctx=browser.new_context(viewport={"width":1600,"height":1000},accept_downloads=True)
     # Feature-unavailable path of the real Save button; no model or result injection.
@@ -135,7 +135,8 @@ def run_case(browser,url,name,path,ccx,report_check=False):
         page.get_by_label("Mesh density preset").select_option("draft")
         if name=="box_pressure":
             mat=page.locator("section").filter(has_text="1. Code Material")
-            mat.locator("select").select_option("mat_steel_a36")
+            mat.locator("select").select_option(material_id)
+            expect(mat.locator("select")).to_have_value(material_id)
         fs=faces(page)
         result["face_list"]=[{k:v for k,v in f.items()} for f in fs]
         if name=="box_pressure":
@@ -182,7 +183,14 @@ def run_case(browser,url,name,path,ccx,report_check=False):
             for field in ["inputSha256","meshSha256","wasmSha256"]:
                 assert receipt["receipt"][field] in html,field
             assert "DEVELOPMENT PREVIEW ONLY" in html and "Engineering approval and code compliance UNVERIFIED" in html
-            if name=="box_pressure":assert "A36 Mild Steel" in html and "200.00 GPa" in html
+            if name=="box_pressure":
+                expected_name="A36 Mild Steel" if material_id=="mat_steel_a36" else "EPRI reference elastic material"
+                assert expected_name in html and "200.00 GPa" in html and f"material identity: {material_id}" in html,expected_name
+                if material_id=="mat_epri_ref":
+                    assert "HELD — elastic only / unknown" in html and "<td>HELD</td>" in html
+                    expect(page.locator('option[value="safety_factor"]')).to_be_disabled()
+                    expect(page.get_by_role("checkbox",name="Nominal Yield Flag")).to_be_disabled()
+                    result["elastic_strength_hold_verified"]=True
             result["report_identity_verified"]=True
             page.screenshot(path=str(path/"03-report.png"))
 
@@ -237,6 +245,9 @@ def run_case(browser,url,name,path,ccx,report_check=False):
             result["stale_face_refused"]=True
 
         saved=json.loads(project.read_text())
+        if name=="box_pressure":
+            target_id=receipt["receipt"]["targetNodeIds"][0]
+            assert saved["nodes"][target_id]["materialId"]==material_id, "Authored material was not persisted"
         assert saved["studies"][next(iter(saved["studies"]))]["targetNodeIds"]==receipt["receipt"]["targetNodeIds"],"Save must persist the actual solved target IDs"
         # Wait for the real async file reader and its successful import status.
         page.get_by_role("button",name="Perf",exact=True).click()
@@ -307,7 +318,7 @@ def run_case(browser,url,name,path,ccx,report_check=False):
             assert last_pct<=3,f"Box pressure displacement refinement changed {last_pct:.4g}%"
         result["status"]="WITHIN"
     except Exception as exc:
-        result.update(status="HELD",error=str(exc))
+        result.update(status="HELD",error=str(exc) or type(exc).__name__)
         page.screenshot(path=str(path/"04-held.png"))
         (path/"visible-text.txt").write_text(page.locator("body").inner_text())
     finally:

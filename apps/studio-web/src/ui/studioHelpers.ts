@@ -1,5 +1,5 @@
 import {
-  IDENTITY_TRANSFORM,selectShellStressSurface,
+  IDENTITY_TRANSFORM,selectShellStressSurface,normalizeAnalysisStudy,
   type DeltaOp,
   type FeaAnalysisType,
   type FeaElementFormulation,
@@ -290,7 +290,7 @@ export function applyPvCreateToStudy(
 
 
 export function assignStudyMaterialCommand(doc:Generic3dDocument,study:FeaStudySpec,material:MaterialSpec){
- const targets=study.targetNodeIds.map(id=>doc.nodes[id]).filter((n):n is SolidNode=>!!n&&"materialId" in n);
+ const targets=normalizeAnalysisStudy(doc,study).targetNodeIds.map(id=>doc.nodes[id]).filter((n):n is SolidNode=>!!n&&"materialId" in n);
  const existing=doc.materials[material.id];
  const forwardOps:DeltaOp[]=[...(existing?[]:[{type:"setMaterial" as const,material}]),...targets.map(node=>({type:"setNode" as const,node:{...node,materialId:material.id}}))];
  const inverseOps:DeltaOp[]=targets.map(node=>({type:"setNode",node}));
