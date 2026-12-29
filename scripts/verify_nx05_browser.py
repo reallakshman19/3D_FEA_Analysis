@@ -1,6 +1,6 @@
 """Actual blank UI authoring and direct ST/MT solver; compare same deck to native.
 Four hosting profiles. No application state injection or archived answer reuse."""
-import argparse,csv,functools,http.server,json,math,os,pathlib,subprocess,threading,hashlib
+import argparse,csv,functools,http.server,json,math,os,pathlib,subprocess,threading,hashlib,re
 from collections import defaultdict
 from playwright.sync_api import sync_playwright,expect
 from verify_nx_browser import Handler
@@ -41,6 +41,51 @@ def parity(a,b,stride):
     diff=max(math.dist(a[i:i+stride],b[i:i+stride]) for i in range(0,len(a),stride))
     return diff/max(scale,1e-30)*100
 
+def signed_component_checks(a,b):
+    """Never report fictitious zero percent for a zero-scale signed component.
+    For near-zero channels the absolute tolerance is 0.01 Pa or 1e-10 of the
+    dominant native tensor, whichever is larger (roundoff, not a design limit)."""
+    assert len(a)==len(b) and len(a)%6==0 and a and all(map(math.isfinite,a)) and all(map(math.isfinite,b))
+    scale=max(map(abs,a));floor=max(.01,scale*1e-10);rows=[]
+    for k in range(6):
+        av=a[k::6];bv=b[k::6];amp=max(map(abs,av));absolute=max(abs(x-y) for x,y in zip(av,bv))
+        rel=absolute/amp*100 if amp>scale*1e-10 and amp>0 else None
+        rows.append(dict(native_max_pa=amp,max_abs_difference_pa=absolute,relative_pct=rel,absolute_tolerance_pa=floor if rel is None else None,within=absolute<=floor if rel is None else rel<=1))
+    return rows
+
+def component_falsifier():
+    a=[100e6,0.,0.,0.,0.,0.];b=a.copy();b[4]=.5e6
+    assert parity(a,b,6)<=1 and not signed_component_checks(a,b)[4]["within"]
+    assert signed_component_checks(a,a)[4]["relative_pct"] is None
+    return {"inserted_pa":.5e6,"global_percent":parity(a,b,6),"zero_channel":signed_component_checks(a,b)[4]}
+
+def spool_equilibrium(p):
+    r=p["result"];m=p["exported"]["receipt"]["mesh"];load=p["exported"]["receipt"]["load"];xyz=m["coordinates"];cx,_,cz=m["request"]["center"];fixed=set(r["fixedDofs"])
+    support=sorted({n for f in m["faces"]["start"] for n in f["nodes"]})
+    assert support and all(3*i+k in fixed for i in support for k in range(3))
+    a=r["appliedForces"];internal=r["internalForces"]
+    reaction={i:[internal[3*i+k]-a[3*i+k] for k in range(3)] for i in support}
+    def wrench(force):
+        F=[sum(v[k] for v in force.values()) for k in range(3)]
+        M=sum((xyz[i][2]-cz)*v[0]-(xyz[i][0]-cx)*v[2] for i,v in force.items())
+        return F,M
+    A,AM=wrench({i:a[3*i:3*i+3] for i in range(len(xyz))});R,RM=wrench(reaction);target=load["torqueNm"]
+    assert math.hypot(*A)<.01 and math.hypot(*R)<.01 and abs(AM-target)<.01 and abs(RM+target)<.01
+    return {"applied_force_N":A,"support_reaction_N":R,"applied_moment_Nm":AM,"support_reaction_moment_Nm":RM,"target_Nm":target,"support_nodes":len(support)},reaction
+
+def inspect_spool_reaction_ui(page,p):
+    eq,rs=spool_equilibrium(p)
+    n=max(rs,key=lambda i:math.hypot(*rs[i]));page.get_by_label("Quadratic physical node").fill(str(n))
+    text=page.get_by_text("Fixed reaction N:",exact=False).inner_text().split("Fixed reaction N:")[-1].strip()
+    values=[float(v.strip()) for v in text.split(",")]
+    assert len(values)==3 and all(abs(a-b)<=max(1e-8,abs(a)*1e-4) for a,b in zip(rs[n],values)),(n,rs[n],text)
+    free=next(i for i in range(len(p["exported"]["receipt"]["mesh"]["coordinates"])) if i not in rs)
+    page.get_by_label("Quadratic physical node").fill(str(free));text=page.get_by_text("Fixed reaction N:",exact=False).inner_text()
+    assert text.count("not fixed")==3,text
+    label=page.get_by_label("Quadratic quantity Clamp reaction torque",exact=True);expect(label).to_be_visible()
+    visible=float(label.inner_text().split(": ",1)[1].split()[0]);assert abs(visible-eq["support_reaction_moment_Nm"])<.01
+    return eq
+
 def metrics(p,case):
     r=p["result"];m=p["exported"]["receipt"]["mesh"];load=p["exported"]["receipt"]["load"];u=r["displacements"]
     if case=="spool":
@@ -77,10 +122,10 @@ def native_compare(p,folder,root,cache,case):
     disp=[float(q[k]) for q in rows for k in ("ux","uy","uz")];forces=[float(q[k]) for q in rows for k in ("fx","fy","fz")];tensor=[float(q[k]) for q in g for k in ("sxx","syy","szz","sxy","syz","szx")]
     rt=[r["gauss"][i+j] for i in range(0,len(r["gauss"]),12) for j in range(6,12)]
     # Independently compare every signed component as well as global vector norm.
-    summary={"displacement_pct":parity(disp,r["displacements"],3),"internal_force_pct":parity(forces,r["internalForces"],3),"signed_tensor_pct":parity(tensor,rt,6),"component_pct":[parity(tensor[k::6],rt[k::6],1) if max(map(abs,tensor[k::6]))>max(map(abs,tensor))*1e-10 else 0 for k in range(6)],"volume_pct":abs(r["summary"]["volume_m3"]/meta["volume_m3"]-1)*100,"residual":r["summary"]["residual"],"runtime":r["runtime"],"threads":r["summary"]["threads"],"wasmSha256":r["wasmSha256"],"deckSha256":digest,"solve_ms":r["solveTimeMs"],"linear_memory_bytes":r.get("linearMemoryBytes"),"memory_limit_bytes":r.get("memoryLimitBytes"),"nodes":r["summary"]["nodes"],"elements":r["summary"]["elements"]}
+    summary={"displacement_pct":parity(disp,r["displacements"],3),"internal_force_pct":parity(forces,r["internalForces"],3),"signed_tensor_pct":parity(tensor,rt,6),"component_pct":[q["relative_pct"] for q in signed_component_checks(tensor,rt)],"component_checks":signed_component_checks(tensor,rt),"volume_pct":abs(r["summary"]["volume_m3"]/meta["volume_m3"]-1)*100,"residual":r["summary"]["residual"],"runtime":r["runtime"],"threads":r["summary"]["threads"],"wasmSha256":r["wasmSha256"],"deckSha256":digest,"solve_ms":r["solveTimeMs"],"linear_memory_bytes":r.get("linearMemoryBytes"),"memory_limit_bytes":r.get("memoryLimitBytes"),"nodes":r["summary"]["nodes"],"elements":r["summary"]["elements"]}
     summary["physical"]= {k:{"wasm":a,"reference":b,"error_pct":abs(a/b-1)*100} for k,(a,b) in metrics(p,case).items()}
     print(case,summary,flush=True);(folder/"parity.json").write_text(json.dumps(summary,indent=2))
-    assert max(summary[k] for k in ("displacement_pct","internal_force_pct","signed_tensor_pct","volume_pct"))<=1 and max(summary["component_pct"])<=1 and summary["residual"]<=1e-7
+    assert max(summary[k] for k in ("displacement_pct","internal_force_pct","signed_tensor_pct","volume_pct"))<=1 and all(q["within"] for q in summary["component_checks"]) and summary["residual"]<=1e-7
     assert all(v["error_pct"]<=5 for v in summary["physical"].values()),summary
     return summary
 
@@ -96,6 +141,8 @@ def run(browser,url,case,modes,folder,root,cache,isolated,cancel=False):
             receipt=d/"result.json";f.value.save_as(str(receipt));p=json.loads(receipt.read_text())["payload"];assert p["result"]["runtime"]==("mt" if mode=="mt" or mode=="auto" and isolated else "st")
             page.get_by_label("Quadratic overlay field").select_option("syz");page.get_by_label("Quadratic deformation factor").fill("10");page.screenshot(path=str(d/"overlay.png"))
             results.append(native_compare(p,d,root,cache,case))
+            if case=="spool":
+                results[-1]["spool_equilibrium"]=inspect_spool_reaction_ui(page,p);(d/"parity.json").write_text(json.dumps(results[-1],indent=2))
             # Verify visible source-linked values, not only downloaded numerical arrays.
             for key,(value,_ref) in metrics(p,case).items():
                 label="Signed end twist" if key=="twist" else "Source-definition flexibility k" if key=="k" else key+" signed hot spot"
@@ -116,6 +163,31 @@ def run(browser,url,case,modes,folder,root,cache,isolated,cancel=False):
             page.get_by_label("Quadratic browser runtime").select_option("st");page.get_by_role("button",name="Solve quadratic in browser").click()
             expect(page.get_by_text("Solving physical quadratic system",exact=False)).to_be_visible(timeout=150000);expect(page.get_by_role("button",name="Cancel quadratic solve")).to_be_visible();page.get_by_role("button",name="Cancel quadratic solve").click()
             expect(page.get_by_text("Quadratic solve cancelled.",exact=False)).to_be_visible(timeout=60000);expect(page.get_by_role("button",name="Save quadratic result receipt")).to_have_count(0);page.screenshot(path=str(folder/"cancel.png"))
+            # MT pool is initialized before this stage. Terminate it and prove
+            # a subsequent same-tab run succeeds, with the opposite signed action.
+            expect(page.get_by_role("button",name="Solve quadratic in browser")).to_be_enabled(timeout=60000)
+            page.get_by_label("Quadratic browser runtime").select_option("mt")
+            page.get_by_role("button",name="Solve quadratic in browser").click()
+            stage=page.get_by_text(re.compile(r"Solving physical quadratic system · [2-9] thread"))
+            expect(stage).to_be_visible(timeout=150000);observed=stage.inner_text()
+            page.get_by_role("button",name="Cancel quadratic solve").click()
+            expect(page.get_by_text("Quadratic solve cancelled.",exact=False)).to_be_visible(timeout=60000)
+            expect(page.get_by_role("button",name="Save quadratic result receipt")).to_have_count(0)
+            expect(page.get_by_label("Quadratic physical mesh result overlay")).to_have_count(0)
+            expect(page.get_by_role("button",name="Solve quadratic in browser")).to_be_enabled(timeout=60000)
+            page.screenshot(path=str(folder/"mt-cancel.png"))
+            for k,v in [("Circumferential divisions",16),("Axial divisions",8),("Radial layers",1),("Signed torque (Nm)",-1000)]:page.get_by_label(k,exact=True).fill(str(v))
+            page.get_by_role("button",name="Solve quadratic in browser").click()
+            expect(page.get_by_text("Quadratic WASM solve complete",exact=True)).to_be_visible(timeout=240000)
+            d=folder/"mt-negative-retry";d.mkdir(exist_ok=True)
+            with page.expect_download(timeout=60000) as f:page.get_by_role("button",name="Save quadratic result receipt").click()
+            negative=d/"result.json";f.value.save_as(str(negative));p=json.loads(negative.read_text())["payload"]
+            result=native_compare(p,d,root,cache,case);eq=inspect_spool_reaction_ui(page,p)
+            assert p["result"]["runtime"]=="mt" and p["result"]["summary"]["threads"]>=2 and eq["target_Nm"]==-1000
+            positive=next(x for x in results if x["runtime"]=="mt")["physical"]["twist"]["wasm"];neg=result["physical"]["twist"]["wasm"]
+            assert positive>0 and neg<0 and abs(neg+positive)<=abs(positive)*1e-6
+            result.update(spool_equilibrium=eq,mt_cancel_stage=observed,positive_twist_rad=positive,negative_twist_rad=neg)
+            (d/"parity.json").write_text(json.dumps(result,indent=2));results.append(result);page.screenshot(path=str(d/"negative-retry.png"))
         assert not errors,errors
     except Exception:
         page.screenshot(path=str(folder/"failure.png"));(folder/"visible.txt").write_text(page.locator("body").inner_text());(folder/"pageerrors.json").write_text(json.dumps(errors));raise
@@ -123,7 +195,7 @@ def run(browser,url,case,modes,folder,root,cache,isolated,cancel=False):
     return results
 
 def main():
-    ap=argparse.ArgumentParser();ap.add_argument("--dist",type=pathlib.Path,required=True);ap.add_argument("--out",type=pathlib.Path,required=True);ap.add_argument("--group",choices=["spool","shoe","FA","ML","MC","MT"],required=True);a=ap.parse_args();root=pathlib.Path.cwd();out=a.out.resolve();out.mkdir(parents=True,exist_ok=True)
+    ap=argparse.ArgumentParser();ap.add_argument("--dist",type=pathlib.Path,required=True);ap.add_argument("--out",type=pathlib.Path,required=True);ap.add_argument("--group",choices=["spool","shoe","FA","ML","MC","MT"],required=True);a=ap.parse_args();root=pathlib.Path.cwd();out=a.out.resolve();out.mkdir(parents=True,exist_ok=True);(out/"component-falsifier.json").write_text(json.dumps(component_falsifier(),indent=2))
     class Plain(http.server.SimpleHTTPRequestHandler):
         def log_message(self,*a):pass
     import shutil
