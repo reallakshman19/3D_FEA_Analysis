@@ -4,7 +4,16 @@ export interface BearingStudy{
 }
 
 export interface BearingSurfaceStress {axialMpa:number;hoopMpa:number;offsetMm:number}
-export interface BearingSummary {loadDirectionAudit?:string;geometryAudit?:string;refinementAdvice?:string;surfaceRadiusErrorMm?:number;bandNetForceN?:number;key:string;inwardMm:number;stationOffsetMm:number;outer?:BearingSurfaceStress;inner?:BearingSurfaceStress;axialBendingMpa?:number;hoopBendingMpa?:number;stressAuthority:string}
+export interface BearingResultantAudit {expectedN:Vec3;actualN:Vec3;errorRelativeToScalarForce:number}
+export interface BearingSummary {pressureResultantAudit?:BearingResultantAudit;loadDirectionAudit?:string;geometryAudit?:string;refinementAdvice?:string;surfaceRadiusErrorMm?:number;bandNetForceN?:number;key:string;inwardMm:number;stationOffsetMm:number;outer?:BearingSurfaceStress;inner?:BearingSurfaceStress;axialBendingMpa?:number;hoopBendingMpa?:number;stressAuthority:string}
+/** Applied pressure's continuum vector resultant, distinct from scalar
+ * pressure times integrated surface area and from foundation reactions. */
+export function bearingExpectedPressureResultant(b:BearingStudy):Vec3{
+ if(b.mode==="band"||b.mode==="paired"||b.mode==="pinch")return [0,0,0];
+ const theta=b.footprintWidthM/(b.innerM+b.outerM);
+ const sinc=theta===0?1:Math.sin(theta)/theta;
+ return b.normal.map(v=>v*b.forceN*sinc*(b.mode==="compression"?1:-1)) as Vec3;
+}
 function project(t:Float32Array,i:number,d:Vec3){const [x,y,z]=d;return (t[i]*x*x+t[i+1]*y*y+t[i+2]*z*z+2*t[i+3]*x*y+2*t[i+4]*y*z+2*t[i+5]*z*x)/1e6;}
 export function measureBearing(b:BearingStudy,mesh:{nodeCoordsF64:Float64Array;boundaryTriIndices:Uint32Array;boundaryTriToElement?:Uint32Array;elementConn?:Int32Array;elementType?:"tet4"|"tet10";shellMeta?:{isShellMesh:boolean};qualityStats?:import("./simulationPort").ElementQualityStats},result:{equilibriumAudit?:{totalAppliedForceN:Vec3};nodalDisplacementF32:Float32Array;nodalStressTensorPaF32?:Float32Array;shellElementSurfaceTensors?:{top:Float32Array;bottom:Float32Array}}):BearingSummary{
  const isShell=Boolean(mesh.shellMeta?.isShellMesh),r=isShell?(b.innerM+b.outerM)/2:b.outerM;
@@ -24,9 +33,12 @@ export function measureBearing(b:BearingStudy,mesh:{nodeCoordsF64:Float64Array;b
  if(node<0)throw Error("Bearing centre is absent from solved mesh.");
  return {node,distance};};
  const {node,distance}=nearest(r),out:BearingSummary={key:JSON.stringify(b),inwardMm:-1000*dotVec3(Array.from(result.nodalDisplacementF32.slice(3*node,3*node+3)) as Vec3,b.normal),stationOffsetMm:distance*1000,stressAuthority:"Not evaluated"};
- if(b.mode==="band"&&result.equilibriumAudit){
-  out.bandNetForceN=Math.hypot(...result.equilibriumAudit.totalAppliedForceN);
-  out.loadDirectionAudit=out.bandNetForceN>0.005*b.forceN?"HELD: band traction loses circumferential symmetry; net force exceeds 0.5% of scalar radial force":"Band radial-load net resultant within 0.5% scalar force";
+ if(result.equilibriumAudit&&b.forceN>0){
+  const actualN=result.equilibriumAudit.totalAppliedForceN,expectedN=bearingExpectedPressureResultant(b);
+  const errorRelativeToScalarForce=Math.hypot(...subVec3(actualN,expectedN))/b.forceN;
+  out.pressureResultantAudit={expectedN,actualN,errorRelativeToScalarForce};
+  if(b.mode==="band")out.bandNetForceN=Math.hypot(...actualN);
+  out.loadDirectionAudit=!Number.isFinite(errorRelativeToScalarForce)||errorRelativeToScalarForce>.005?"HELD: applied load resultant deviates from the physical continuum vector by more than 0.5% of scalar force":"Applied load resultant within 0.5% of continuum reference";
  }
  if(!isShell){
   const wall=b.outerM-b.innerM;let max=0,count=0;
@@ -35,7 +47,7 @@ export function measureBearing(b:BearingStudy,mesh:{nodeCoordsF64:Float64Array;b
   if(count)out.surfaceRadiusErrorMm=max*1000;
   const motion=mesh.qualityStats?.boundaryGeometryMotionAudit;
   out.geometryAudit=!count||mesh.elementType==="tet10"&&(!mesh.boundaryTriToElement||!mesh.elementConn)||motion?.status!=="within_motion_screen"?"HELD: solid surface motion not qualified":max>wall*.05?"HELD: cylinder radius deviation exceeds 5% wall":"Radius and boundary motion screen within 5% wall";
-  if(max>wall*.05||mesh.qualityStats?.minScaledJacobian!==undefined&&mesh.qualityStats.minScaledJacobian<.1||out.loadDirectionAudit?.startsWith("HELD"))out.refinementAdvice=`Refine the physical loaded band/patch (not the whole model): start with local size ≤ ${(1000*Math.min(wall*.5,b.footprintLengthM/4,b.footprintWidthM/4)).toPrecision(3)} mm. ${b.mode==="band"||b.mode==="paired"?"Select conformal bearing Tet10 and compare radial layers. ":"Retain curvature or minimize boundary motion explicitly. "}Verify loaded area, radial net resultant and local element quality before claiming stress accuracy.`;
+  if(max>wall*.05||mesh.qualityStats?.minScaledJacobian!==undefined&&mesh.qualityStats.minScaledJacobian<.1||out.loadDirectionAudit?.startsWith("HELD"))out.refinementAdvice=`Refine the physical loaded band/patch (not the whole model): start with local size ≤ ${(1000*Math.min(wall*.5,b.footprintLengthM/4,b.footprintWidthM/4)).toPrecision(3)} mm. ${b.mode!=="pinch"?"Select conformal bearing Tet10 and compare radial layers. ":"Retain curvature or minimize boundary motion explicitly. "}Verify loaded area, radial net resultant and local element quality before claiming stress accuracy.`;
  }
  if(b.mode==="pinch"){out.stressAuthority="Ideal point-load stress singular; displacement only";return out;}
  const t=result.shellElementSurfaceTensors;

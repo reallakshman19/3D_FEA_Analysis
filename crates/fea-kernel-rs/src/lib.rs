@@ -9,6 +9,7 @@ pub mod shell_modal;
 pub mod shell_thermal;
 pub mod shell_buckling;
 pub mod solid_buckling;
+pub mod solid_shell_quadratic;
 pub mod post;
 pub mod shell;
 pub mod shell_general;
@@ -483,3 +484,7 @@ mod wave3_cylinder_tests;
 
 #[cfg(test)]
 mod wave11_balance_tests;
+#[cfg(test)]
+mod reference_replay;
+#[cfg(test)]
+mod shell_point_moment_tests;
