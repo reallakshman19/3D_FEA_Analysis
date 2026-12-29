@@ -2,7 +2,7 @@ import {
   createCancelToken,
   createReqId,
   toClonedTransferableBuffer,
-  type FeaMeshSettings,type QuadraticSpoolRequest,type QuadraticSpoolMesh,type QuadraticCadReport,
+  type FeaMeshSettings,type QuadraticSpoolRequest,type QuadraticSpoolMesh,type QuadraticCadReport,type QuadraticShoeRequest,type QuadraticShoeMesh,
   type MesherPort,
   type VolumeMeshPayload,
   type WorkerCancelToken,
@@ -77,6 +77,9 @@ export class GmshMesherClient implements MesherPort {
     );
   }
 
+  meshQuadraticShoe(brepBytes:Uint8Array,request:QuadraticShoeRequest):Promise<QuadraticShoeMesh>{
+    const buffer=toClonedTransferableBuffer(brepBytes);return this.dispatch("meshQuadraticShoe",{brepBytes:new Uint8Array(buffer),request},[buffer]);
+  }
   meshQuadraticCad(brepBytes:Uint8Array,divisions:number):Promise<QuadraticCadReport>{
     const buffer=toClonedTransferableBuffer(brepBytes);return this.dispatch("meshQuadraticCad",{brepBytes:new Uint8Array(buffer),divisions},[buffer]);
   }

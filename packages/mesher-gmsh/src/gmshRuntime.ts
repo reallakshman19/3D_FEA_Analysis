@@ -21,6 +21,7 @@ export interface GmshApi {
       oriented?: boolean,
       recursive?: boolean
     ): { outDimTags: number[] };
+    getClosestPoint(dim:number,tag:number,coord:number[]):{closestCoord:number[];parametricCoord:number[]}; isInside(dim:number,tag:number,coord:number[],parametric?:boolean):number;
     getValue(dim:number,tag:number,parametricCoord:number[]):{coord:number[]};
     getParametrizationBounds(dim:number,tag:number):{min:number[];max:number[]};
     getBoundingBox(

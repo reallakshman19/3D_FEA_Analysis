@@ -25,7 +25,7 @@ def main():
                 else:
                     page.get_by_label("Attachment Type",exact=True).select_option("trunnion");page.get_by_label("Trunnion construction",exact=True).select_option("HOLLOW")
                     for k,v in [("Inside Dia (mm)",173.1),("Wall Thick t (mm)",27.8),("Run / Shell L (mm)",1460),("Station x (mm)",730),("Angle (° around X)",0),("Att. OD (mm)",168.275),("Att. Wall (mm)",10.97),("Attachment projection H (mm)",300),("Unrolled pad extension (mm, 0=off)",88),("Pad t (mm)",13),("Pad CAD sections",32)]:enter(k,v)
-                page.get_by_label("ASME / Pipe Material",exact=True).select_option("mat_sa516_70");page.screenshot(path=str(folder/"authored-parameters.png"));page.get_by_role("button",name="Create 3D Equipment").click()
+                page.get_by_label("ASME / Pipe Material").select_option("mat_sa516_70");page.screenshot(path=str(folder/"authored-parameters.png"));page.get_by_role("button",name="Create 3D Equipment").click()
             page.get_by_role("button",name="Simulate",exact=True).click();title=page.get_by_text("Structured quadratic CAD preflight",exact=True);expect(title).to_be_visible(timeout=60000);title.click()
             page.get_by_label("CAD block divisions").fill("2");page.get_by_role("button",name="Check structured CAD blocks").click()
             try:expect(page.get_by_role("button",name="Download CAD topology receipt")).to_be_visible(timeout=90000)
