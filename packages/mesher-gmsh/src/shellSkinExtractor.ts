@@ -1,6 +1,6 @@
 import {externalPadSectionNote} from "./padReferenceSection";
-import {classifyExactBranchFaces,isExactOpenBranch} from "./exactBranchFaces";
-import {branchMidsurfaceLimits,createBranchMidsurfaceProjector,type BranchSkinKind} from "./branchMidsurface";
+import {assignExactBranchFaceTopology,isExactOpenBranch} from "./exactBranchFaces";
+import {branchMidsurfaceLimits,createBranchMidsurfaceProjector} from "./branchMidsurface";
 import type { PhysicalGroupSet, Vec3, VolumeMeshPayload,CylindricalNozzleMeshProfile,CurvedAttachmentMeshProfile } from "@g3d/core-contracts";
 import { matchBoundaryFaceByGeometry, type ParsedFaceHint } from "./faceGeoMatch";
 import {classifyCurvedWall,inCurvedFootprint} from "./curvedShellProfile";
@@ -205,22 +205,7 @@ export function buildGeneralShellFromGmsh2D(
     if (outerFaces.size === 0) for (const [bTag] of faces) outerFaces.add(bTag);
   }
 
-  const branchSkinKinds=new Map<number,BranchSkinKind>();
-  if(isExactOpenBranch(profile)){
-    const kinds=classifyExactBranchFaces(profile,[...faces].map(([tag,f])=>({tag,points:[...f.nodeTags].map(t=>posByTag.get(t)!),normals:f.normals})),requestedTargets.map(t=>t.hint));
-    outerFaces.clear();rimFaces.clear();innerToOuter.clear();
-    for(const [tag,k] of kinds){
-      if(k==="rim")rimFaces.add(tag);
-      else if(k==="hostOuter"||k==="neckOuter"){
-        outerFaces.add(tag);
-        const kind:BranchSkinKind=k==="hostOuter"?"host":"neck";
-        for(const node of faces.get(tag)!.nodeTags){
-          const prev=branchSkinKinds.get(node);
-          branchSkinKinds.set(node,prev&&prev!==kind?"shared":kind);
-        }
-      }else innerToOuter.set(tag,[...kinds].filter(([,v])=>v===(k==="hostInner"?"hostOuter":"neckOuter")).map(([t])=>t));
-    }
-  }
+  const branchSkinKinds=assignExactBranchFaceTopology(profile,faces,posByTag,requestedTargets.map(t=>t.hint),outerFaces,rimFaces,innerToOuter);
   const padBoreKinds=new Map<number,"host"|"neck">();
   const multi=profile?.additionalProfiles?.length?[profile,...profile.additionalProfiles]:undefined;
   const multiKinds=new Map<number,{host:boolean;thickness:number}>();

@@ -1,10 +1,11 @@
 import {MeshZonesPanel} from "./MeshZonesPanel";
-import {lazy,Suspense} from "react";
+import {lazy,Suspense,useState} from "react";
 import {decodePvAttachments,meshZoneGeometryKey} from "@g3d/core-contracts";
 import type { FeaElementFormulation, FeaMeshPreset, FeaStudySpec, Generic3dDocument } from "@g3d/core-contracts";
 import { extractShellNozzleSettingsFromNode } from "./pvNozzleBuilder";
 import { applyFormulationChange, resolveStudyFormulation } from "./studioHelpers";
 
+const ReferenceComparisonPanel=lazy(()=>import("./ReferenceComparisonPanel"));
 const MeshRefinementAdvisor=lazy(()=>import("./MeshRefinementAdvisor").then(m=>({default:m.MeshRefinementAdvisor})));
 export interface MeshSolverSectionProps {
   doc: Generic3dDocument;
@@ -15,6 +16,7 @@ export interface MeshSolverSectionProps {
 }
 
 export function MeshSolverSection({ doc, study, onStudyChange,pickedPoint,mesh,result,errorText,busy }: MeshSolverSectionProps) {
+  const [showReferenceComparison,setShowReferenceComparison]=useState(false);
   const formulation = resolveStudyFormulation(study);
   const targetId = study.targetNodeIds[0] ?? doc.rootNodeIds[doc.rootNodeIds.length - 1];
   const targetNode = targetId ? doc.nodes[targetId] : undefined;
@@ -170,6 +172,8 @@ export function MeshSolverSection({ doc, study, onStudyChange,pickedPoint,mesh,r
           </div>
         )
       )}
+      <button type="button" className="rounded border border-slate-700 px-2 py-1" onClick={()=>setShowReferenceComparison(v=>!v)}>{showReferenceComparison?"Hide reference comparison":"Reference comparison"}</button>
+      {showReferenceComparison&&<Suspense fallback={<p>Loading reference comparison…</p>}><ReferenceComparisonPanel/></Suspense>}
     </>
   );
 }
