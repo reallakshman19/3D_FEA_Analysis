@@ -1,3 +1,4 @@
+import {exportQuadraticSpool} from "./quadraticSpoolBridge";
 import {sampleTrunnionHotspots} from "./trunnionHotspotSampling";
 import {closedTrunnionProjection} from "./trunnionShellRoute";
 import {shoeMeshProfile} from "./shoeMeshProfile";
@@ -60,6 +61,7 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
   let activeCancelToken: WorkerCancelToken | null = null;
 
   const actions: SimulationActions = {
+    exportQuadraticSpool:(doc,id,options)=>exportQuadraticSpool(kernel,doc,id,options),
     async evaluateSphericalWrc(input){const {evaluateWrc537Spherical}=await import("@g3d/solver-fea");return evaluateWrc537Spherical(input);},
     async runStudy(
       doc: Generic3dDocument,

@@ -2,7 +2,7 @@ import {
   createCancelToken,
   createReqId,
   toClonedTransferableBuffer,
-  type FeaMeshSettings,
+  type FeaMeshSettings,type QuadraticSpoolRequest,type QuadraticSpoolMesh,
   type MesherPort,
   type VolumeMeshPayload,
   type WorkerCancelToken,
@@ -77,6 +77,9 @@ export class GmshMesherClient implements MesherPort {
     );
   }
 
+  meshQuadraticSpool(brepBytes:Uint8Array,request:QuadraticSpoolRequest):Promise<QuadraticSpoolMesh>{
+    const buffer=toClonedTransferableBuffer(brepBytes);return this.dispatch("meshQuadraticSpool",{brepBytes:new Uint8Array(buffer),request},[buffer]);
+  }
   async dispose(): Promise<void> {
     if (!this.worker) return;
     try { await this.dispatch<void>("dispose", null); } catch { /* ignore */ }

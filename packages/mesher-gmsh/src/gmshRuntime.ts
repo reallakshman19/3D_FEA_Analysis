@@ -44,6 +44,7 @@ export interface GmshApi {
     mesh: {
       field:{add(type:string,tag?:number):number;setNumber(tag:number,option:string,value:number):void;setNumbers(tag:number,option:string,values:number[]):void;setAsBackgroundMesh(tag:number):void};
       generate(dim: number): void;
+      getElementProperties(type:number):{dim:number;order:number;numNodes:number;numPrimaryNodes:number;localNodeCoord:number[]};
       getNodes(
         dim?: number,
         tag?: number,

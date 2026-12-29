@@ -1,0 +1,18 @@
+import {DEFAULT_WORKPLANE_XY_ID,engineeringSha,type Generic3dDocument,type SolidKernelPort,type SpoolMeshOptions,type QuadraticSpoolExport} from "@g3d/core-contracts";
+import {loadMesherOnDemand} from "./lazyMesher";
+export async function exportQuadraticSpool(kernel:SolidKernelPort,doc:Generic3dDocument,nodeId:string,options:SpoolMeshOptions):Promise<QuadraticSpoolExport>{
+ const node=doc.nodes[nodeId];
+ if(node?.type!=="primitive"||node.op.kind!=="revolve"||node.metadata?.pvKind!=="pipe_spool"||node.modifiers.length||node.op.physicalSectorDeg!==undefined||node.op.angleDeg!==360||node.op.workplaneId!==DEFAULT_WORKPLANE_XY_ID||node.transform.rotation.some((x,i)=>Math.abs(x-[0,0,0,1][i])>1e-10)||node.transform.scale.some(x=>Math.abs(x-1)>1e-10))throw Error("Select an unmodified, unrotated, full-circle pipe spool made in the default XY workplane.");
+ const wp=doc.workplanes[node.op.workplaneId];if(!wp||JSON.stringify([wp.origin,wp.normal,wp.xAxis])!==JSON.stringify([[0,0,0],[0,0,1],[1,0,0]]))throw Error("Modified workplane is not supported by this swept route.");
+ const a=Number(node.metadata.pvIdM)/2,b=a+Number(node.metadata.pvWtM),L=Number(node.metadata.pvLengthM),p=node.op.profile2d;
+ const expected=[[a,-L/2],[b,-L/2],[b,L/2],[a,L/2]];
+ if(p.length!==4||p.some((v,i)=>v.some((x,j)=>Math.abs(x-expected[i][j])>1e-10))||![a,b,L].every(Number.isFinite)||!(a>0&&b>a&&L>0))throw Error("The physical revolve profile does not match its spool dimensions.");
+ const material=doc.materials[node.materialId]?.engineering;if(!material)throw Error("Assign engineering elastic material first.");
+ if(!kernel.exportBRep)throw Error("Lossless CAD export unavailable.");
+ const mesher=await loadMesherOnDemand();if(!mesher.meshQuadraticSpool)throw Error("Quadratic CAD mesher unavailable.");
+ const {torqueNm,...divisions}=options;
+ const mesh=await mesher.meshQuadraticSpool(await kernel.exportBRep(doc,nodeId,"brep"),{innerM:a,outerM:b,lengthM:L,center:node.transform.position,...divisions});
+ const {quadraticSpoolDeck}=await import("@g3d/exporter-fea"),deck=quadraticSpoolDeck(mesh,material,torqueNm);
+ const receipt={schema:"g3d-quadratic-torsion-export/1",status:"mesh_and_external_deck_only",nodeId,inputSha256:await engineeringSha({node,wp,material,options}),meshSha256:await engineeringSha(mesh),mesh,load:deck.receipt};
+ return {receipt,deck:deck.text};
+}
