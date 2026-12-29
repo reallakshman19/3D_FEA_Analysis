@@ -46,3 +46,5 @@ export * from "./quadraticRigidCap";
 export * from "./quadraticResults";
 
 export * from "./quadraticPost";
+
+export * from "./quadraticBenchmarks";
