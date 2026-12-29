@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::code_checks::{AsmeViii2Edition, CitedAllowableRecord};
 use crate::flange_db::{
-    check_b165_group11_pt_rating, compute_pcc1_assembly_preload, validate_flange_geometry,
+    check_b165_pt_rating, compute_pcc1_assembly_preload, validate_flange_geometry,
     B165PtRatingCheck, FlangeFacing, FlangeGeometrySpec, FlangeType, Pcc1AssemblyPreload,
     SOCKET_WELD_MIN_FILLET_FLOOR_M,
 };
@@ -155,6 +155,9 @@ pub struct FlangeViii2416Input {
     pub pcc1_target_bolt_stress_pa: Option<f64>,
     /// Optional lubricated nut factor K for PCC-1 torque calculation (defaults to 0.17 when stress is given).
     pub pcc1_nut_factor_k: Option<f64>,
+    /// ASME B16.5 material group for the pressure-temperature rating (Group 1.1 when not given).
+    #[serde(default)]
+    pub pt_material_group: Option<String>,
 }
 
 // ---------- Output & Part 5 Interaction Contracts ----------
@@ -509,8 +512,9 @@ pub fn evaluate_flange_viii2_part4_416(input: &FlangeViii2416Input) -> FlangeVii
         blockers.push(e.to_string());
     }
 
-    let b165_pt_rating_check = check_b165_group11_pt_rating(
+    let b165_pt_rating_check = check_b165_pt_rating(
         &input.geometry,
+        input.pt_material_group.as_deref().unwrap_or("1.1"),
         input.loads.design_pressure_pa,
         input.loads.design_temperature_c,
     );
@@ -1196,6 +1200,7 @@ mod tests {
             attachment_weld_qualified: true,
             pcc1_target_bolt_stress_pa: Some(345.0e6),
             pcc1_nut_factor_k: Some(0.17),
+            pt_material_group: None,
         }
     }
 
@@ -1326,6 +1331,7 @@ mod tests {
             attachment_weld_qualified: false,
             pcc1_target_bolt_stress_pa: None,
             pcc1_nut_factor_k: None,
+            pt_material_group: None,
         };
 
         let ok_rep = evaluate_flange_viii2_part4_416(&input);

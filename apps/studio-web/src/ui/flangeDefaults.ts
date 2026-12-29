@@ -1,104 +1,8 @@
 import type {
-  Annex3dPlasticitySpec,
-  CitedAllowableRecord,
   FlangeMeshDensity,
   GasketContactLaw,
   GasketSpec416,
 } from "@g3d/core-contracts";
-import type { CatalogFormState } from "../state/useFlangeStore";
-
-export interface FlangeMaterialOption {
-  id: string;
-  label: string;
-  temperatureC: number;
-  youngsModulusOpPa: number;
-  youngsModulusAmbPa: number;
-  poissonsRatio: number;
-  allowableOp: CitedAllowableRecord;
-  allowableAmb: CitedAllowableRecord;
-  plasticity: Annex3dPlasticitySpec;
-  alphaPerC: number;
-}
-
-export const FLANGE_MATERIAL_OPTIONS: FlangeMaterialOption[] = [
-  {
-    id: "sa105_200c",
-    label: "SA-105 Carbon Forging @ 200 C",
-    temperatureC: 200,
-    youngsModulusOpPa: 191.0e9,
-    youngsModulusAmbPa: 202.0e9,
-    poissonsRatio: 0.30,
-    allowableOp: {
-      materialSpec: "SA-105",
-      grade: "Forging",
-      productForm: "Flange Forging",
-      temperatureC: 200,
-      basicAllowablePa: 138.0e6,
-      sourceCitation: "ASME BPVC Sec. II-D Table 2A (2023)",
-    },
-    allowableAmb: {
-      materialSpec: "SA-105",
-      grade: "Forging",
-      productForm: "Flange Forging",
-      temperatureC: 20,
-      basicAllowablePa: 138.0e6,
-      sourceCitation: "ASME BPVC Sec. II-D Table 2A (2023)",
-    },
-    plasticity: {
-      materialName: "SA-105",
-      youngsModulusPa: 191.0e9,
-      poissonsRatio: 0.30,
-      basicAllowableSmPa: 138.0e6,
-      yieldStrengthSyPa: 221.0e6,
-      ultimateTensileSuPa: 485.0e6,
-      sourceCitation: "ASME BPVC Sec. II-D Tables Y-1 & U (2023)",
-    },
-    alphaPerC: 12.1e-6,
-  },
-  {
-    id: "sa182_316l_200c",
-    label: "SA-182 F316L Stainless @ 200 C",
-    temperatureC: 200,
-    youngsModulusOpPa: 183.0e9,
-    youngsModulusAmbPa: 195.0e9,
-    poissonsRatio: 0.30,
-    allowableOp: {
-      materialSpec: "SA-182",
-      grade: "F316L",
-      productForm: "Forging",
-      temperatureC: 200,
-      basicAllowablePa: 115.0e6,
-      sourceCitation: "ASME BPVC Sec. II-D Table 2A (2023)",
-    },
-    allowableAmb: {
-      materialSpec: "SA-182",
-      grade: "F316L",
-      productForm: "Flange Forging",
-      temperatureC: 20,
-      basicAllowablePa: 115.0e6,
-      sourceCitation: "ASME BPVC Sec. II-D Table 2A (2023)",
-    },
-    plasticity: {
-      materialName: "SA-182 F316L",
-      youngsModulusPa: 183.0e9,
-      poissonsRatio: 0.30,
-      basicAllowableSmPa: 115.0e6,
-      yieldStrengthSyPa: 131.0e6,
-      ultimateTensileSuPa: 430.0e6,
-      sourceCitation: "ASME BPVC Sec. II-D Tables Y-1 & U (2023)",
-    },
-    alphaPerC: 16.5e-6,
-  },
-];
-
-export const BOLT_SA193_B7: CitedAllowableRecord = {
-  materialSpec: "SA-193",
-  grade: "B7",
-  productForm: "Bolting (<= 2.5 in)",
-  temperatureC: 200,
-  basicAllowablePa: 172.0e6,
-  sourceCitation: "ASME BPVC Sec. II-D Table 3 (2023)",
-};
 
 export interface GasketPresetOption {
   id: string;
@@ -143,7 +47,7 @@ export const GASKET_PRESET_OPTIONS: GasketPresetOption[] = [
   },
   {
     id: "rtj_soft_iron",
-    label: "RTJ Octagonal Ring (Soft Iron / SS)",
+    label: "RTJ ring factors on the raised face (no groove)",
     m: 5.5,
     yPa: 124.1e6,
     law: {
@@ -197,25 +101,3 @@ export function downloadTextFile(filename: string, content: string): void {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
-
-export const INITIAL_CATALOG_FORM: CatalogFormState = {
-  standard: "asmeB165Ed2020",
-  flangeType: "weldNeck",
-  npsInch: "12",
-  pressureClass: 300,
-  pipeSchedule: "sch40Std",
-  pressureMpa: 4.0,
-  temperatureC: 200,
-  axialForceKn: 10.0,
-  bendingMomentKnm: 0.0,
-  corrosionMm: 0.0,
-  gasketPresetId: "sw_graphite",
-  useCustomGasket: false,
-  customGasketIdMm: 339.7,
-  customGasketOdMm: 377.8,
-  boltPreloadPctSy: 50,
-  sectorMode: "singleBoltHalfSector",
-  density: "coarse",
-  materialId: "sa105_200c",
-  attachmentWeldQualified: true,
-};

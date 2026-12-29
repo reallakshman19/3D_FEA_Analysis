@@ -802,6 +802,25 @@ export function parse_calculix_flange_sta_wasm(sta_text, required_load_factor) {
 }
 
 /**
+ * ASME B16.5 working pressure in Pa.
+ * @param {number} pressure_class
+ * @param {string} material_group
+ * @param {number} temperature_c
+ * @returns {number}
+ */
+export function rated_working_pressure_wasm(pressure_class, material_group, temperature_c) {
+    const val2 = +pressure_class;
+    const val3 = +temperature_c;
+    const ptr0 = passStringToWasm0(material_group, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.rated_working_pressure_wasm(val2, ptr0, len0, val3);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return ret[0];
+}
+
+/**
  * @param {any} req_js
  * @returns {any}
  */

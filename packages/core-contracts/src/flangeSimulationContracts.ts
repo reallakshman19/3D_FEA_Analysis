@@ -362,11 +362,15 @@ export interface LafeaFlangeBenchmarkResult {
 export interface FlangeViewportArtifacts {
   mesh: VolumeMeshPayload;
   result: FeaResultPayload;
+  /** True when the mesh has not been solved: `result` is all zero and only the mesh is shown. */
+  meshOnly?: boolean;
 }
 
 export interface FlangeAnalysisPort {
   listCatalogFlanges(): Promise<CatalogPresetEntry[]>;
   resolveCatalogFlange(req: ResolveCatalogFlangeRequest): Promise<FlangeGeometrySpec>;
+  /** ASME B16.5 working pressure in Pa. Rejects outside the rated temperature range. */
+  ratedWorkingPressure(pressureClass: number, materialGroup: string, temperatureC: number): Promise<number>;
   evaluateViii2416(input: FlangeViii2416Input): Promise<FlangeViii2416Report>;
   estimateMeshMemory(cfg: FlangeMeshConfig): Promise<FlangeMeshMemoryEstimate>;
   generateTet10Mesh(cfg: FlangeMeshConfig): Promise<FlangeTet10Mesh>;
@@ -408,6 +412,7 @@ export interface FlangeAnalysisPort {
 }
 
 export interface FlangeUiActions extends FlangeAnalysisPort {
+  buildMeshOnlyArtifacts(mesh: FlangeTet10Mesh): FlangeViewportArtifacts;
   buildViewportArtifacts(
     mesh: FlangeTet10Mesh,
     step: FlangeContactStepResult,

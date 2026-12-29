@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+mod rows;
+use rows::{CATALOG_PRESETS, PT_RATINGS_BAR, RATING_CLASSES};
+
 /// Standard ASME B31.3 Para. 328.5.2 mandatory axial withdrawal gap for Socket Weld fit-up (1/16 in).
 pub const SOCKET_WELD_MANDATORY_GAP_M: f64 = 0.0016;
 
@@ -225,19 +228,41 @@ struct CatalogRowMm {
     nps: &'static str,
     class: u16,
     a_mm: f64,
-    /// Tabulated minimum flange thickness `tf`. For Class 150/300 the standards include the
-    /// raised face in `tf` and in the length through hub; for Class 400+ they exclude it from both.
+    /// Minimum flange thickness `tf` as in the 2009 and later editions, without the raised face.
     tf_mm: f64,
+    tf_blind_mm: f64,
     rf_od_mm: f64,
     rf_h_mm: f64,
     c_mm: f64,
     hub_base_x_mm: f64,
+    /// Length through hub `Y`, without the raised face.
     len_thru_hub_y_mm: f64,
     pipe_od_mm: f64,
     bolt_count: u32,
     bolt_size_in: &'static str,
     bolt_hole_mm: f64,
+    /// Sealing element inside and outside diameter of the ASME B16.20 spiral-wound gasket.
+    gasket_mm: (f64, f64),
+    /// Socket bore and depth.
     sw_socket: Option<(f64, f64)>,
+    source: RowSource,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum RowSource {
+    PipeComponentData,
+    PvElite,
+    Both,
+}
+
+impl RowSource {
+    fn label(self) -> &'static str {
+        match self {
+            Self::PipeComponentData => "PipeComponentData 7f40546",
+            Self::PvElite => "PV Elite ANSIFlangeDimensions.txt",
+            Self::Both => "PipeComponentData 7f40546; hub length and socket bore from PV Elite ANSIFlangeDimensions.txt",
+        }
+    }
 }
 
 /// ASME B1.1 standard stud bolt nominal diameter (m) and root area (m^2) (UNC <= 1", 8UN > 1").
@@ -261,9 +286,11 @@ pub fn lookup_asme_bolt_spec_si(bolt_size_in: &str) -> Option<(f64, f64)> {
         "2-1/4" => (57.15, 2208.38),
         "2-1/2" => (63.50, 2769.03),
         "2-3/4" => (69.85, 3392.90),
-        "3" => (76.20, 4083.86),
-        "3-1/4" => (82.55, 4838.70),
-        "3-1/2" => (88.90, 5658.05),
+        "3" => (76.20, 4079.99),
+        "3-1/4" => (82.55, 4830.31),
+        "3-1/2" => (88.90, 5644.51),
+        "3-3/4" => (95.25, 6521.28),
+        "4" => (101.60, 7461.92),
         _ => return None,
     };
     Some((dia_mm * MM, root_mm2 * MM2))
@@ -271,119 +298,41 @@ pub fn lookup_asme_bolt_spec_si(bolt_size_in: &str) -> Option<(f64, f64)> {
 
 /// ASME B36.10M pipe wall thickness (m) for matching Weld Neck and Socket Weld bores.
 pub fn lookup_pipe_wall_m(nps: &str, schedule: PipeSchedule) -> Result<f64, FlangeDbError> {
-    let wall_mm = match (nps, schedule) {
-        ("1/2", PipeSchedule::Sch40Std) => 2.77,
-        ("1/2", PipeSchedule::Sch80Xs) => 3.73,
-        ("1/2", PipeSchedule::Sch160) => 4.78,
-        ("3/4", PipeSchedule::Sch40Std) => 2.87,
-        ("3/4", PipeSchedule::Sch80Xs) => 3.91,
-        ("3/4", PipeSchedule::Sch160) => 5.56,
-        ("1", PipeSchedule::Sch40Std) => 3.38,
-        ("1", PipeSchedule::Sch80Xs) => 4.55,
-        ("1", PipeSchedule::Sch160) => 6.35,
-        ("1-1/2", PipeSchedule::Sch40Std) => 3.68,
-        ("1-1/2", PipeSchedule::Sch80Xs) => 5.08,
-        ("1-1/2", PipeSchedule::Sch160) => 7.14,
-        ("2", PipeSchedule::Sch40Std) => 3.91,
-        ("2", PipeSchedule::Sch80Xs) => 5.54,
-        ("2", PipeSchedule::Sch160) => 8.74,
-        ("3", PipeSchedule::Sch40Std) => 5.49,
-        ("3", PipeSchedule::Sch80Xs) => 7.62,
-        ("3", PipeSchedule::Sch160) => 11.13,
-        ("4", PipeSchedule::Sch40Std) => 6.02,
-        ("4", PipeSchedule::Sch80Xs) => 8.56,
-        ("4", PipeSchedule::Sch160) => 13.49,
-        ("6", PipeSchedule::Sch40Std) => 7.11,
-        ("6", PipeSchedule::Sch80Xs) => 10.97,
-        ("6", PipeSchedule::Sch160) => 18.26,
-        ("8", PipeSchedule::Sch40Std) => 8.18,
-        ("8", PipeSchedule::Sch80Xs) => 12.70,
-        ("8", PipeSchedule::Sch160) => 23.01,
-        ("10", PipeSchedule::Sch40Std) => 9.27,
-        ("10", PipeSchedule::Sch80Xs) => 15.09,
-        ("10", PipeSchedule::Sch160) => 28.58,
-        ("12", PipeSchedule::Sch40Std) => 9.53,
-        ("12", PipeSchedule::Sch80Xs) => 17.48,
-        ("12", PipeSchedule::Sch160) => 33.32,
-        ("16", PipeSchedule::Sch40Std) => 9.53,
-        ("16", PipeSchedule::Sch80Xs) => 12.70,
-        ("16", PipeSchedule::Sch160) => 40.49,
-        ("18", PipeSchedule::Sch40Std) => 9.53,
-        ("18", PipeSchedule::Sch80Xs) => 12.70,
-        ("18", PipeSchedule::Sch160) => 45.24,
-        ("20", PipeSchedule::Sch40Std) => 9.53,
-        ("20", PipeSchedule::Sch80Xs) => 12.70,
-        ("20", PipeSchedule::Sch160) => 50.01,
-        ("24", PipeSchedule::Sch40Std) => 9.53,
-        ("24", PipeSchedule::Sch80Xs) => 12.70,
-        ("24", PipeSchedule::Sch160) => 59.54,
-        ("26", PipeSchedule::Sch40Std) => 9.53,
-        ("26", PipeSchedule::Sch80Xs) => 12.70,
-        ("30", PipeSchedule::Sch40Std) => 9.53,
-        ("30", PipeSchedule::Sch80Xs) => 12.70,
-        ("36", PipeSchedule::Sch40Std) => 9.53,
-        ("36", PipeSchedule::Sch80Xs) => 12.70,
-        ("48", PipeSchedule::Sch40Std) => 9.53,
-        ("48", PipeSchedule::Sch80Xs) => 12.70,
-        ("60", PipeSchedule::Sch40Std) => 9.53,
-        ("60", PipeSchedule::Sch80Xs) => 12.70,
-        _ => {
-            return Err(FlangeDbError::ScheduleNotFound {
-                nps_inch: nps.to_string(),
-                schedule,
-            })
-        }
+    // Standard, extra strong and Schedule 160 walls. NPS 26 and larger have no Schedule 160.
+    let (std, xs, sch160) = match nps {
+        "1/2" => (2.77, 3.73, Some(4.78)),
+        "3/4" => (2.87, 3.91, Some(5.56)),
+        "1" => (3.38, 4.55, Some(6.35)),
+        "1-1/4" => (3.56, 4.85, Some(6.35)),
+        "1-1/2" => (3.68, 5.08, Some(7.14)),
+        "2" => (3.91, 5.54, Some(8.74)),
+        "2-1/2" => (5.16, 7.01, Some(9.53)),
+        "3" => (5.49, 7.62, Some(11.13)),
+        "4" => (6.02, 8.56, Some(13.49)),
+        "5" => (6.55, 9.53, Some(15.88)),
+        "6" => (7.11, 10.97, Some(18.26)),
+        "8" => (8.18, 12.70, Some(23.01)),
+        "10" => (9.27, 12.70, Some(28.58)),
+        "12" => (9.53, 12.70, Some(33.32)),
+        "14" => (9.53, 12.70, Some(35.71)),
+        "16" => (9.53, 12.70, Some(40.49)),
+        "18" => (9.53, 12.70, Some(45.24)),
+        "20" => (9.53, 12.70, Some(50.01)),
+        "24" => (9.53, 12.70, Some(59.54)),
+        "26" | "28" | "30" | "32" | "34" | "36" | "38" | "40" | "42" | "44" | "46" | "48" | "50"
+        | "52" | "54" | "56" | "58" | "60" => (9.53, 12.70, None),
+        _ => (0.0, 0.0, None),
     };
+    let wall_mm = match schedule {
+        PipeSchedule::Sch40Std => std,
+        PipeSchedule::Sch80Xs => xs,
+        PipeSchedule::Sch160 => sch160.unwrap_or(0.0),
+    };
+    if wall_mm <= 0.0 {
+        return Err(FlangeDbError::ScheduleNotFound { nps_inch: nps.to_string(), schedule });
+    }
     Ok(wall_mm * 1e-3)
 }
-
-/// Curated ASME B16.5-2020 (WN Cl 150–2500 & SW Cl 150–1500) and B16.47-2020 Series A (Cl 150–900).
-const CATALOG_PRESETS: &[CatalogRowMm] = &[
-    // --- ASME B16.5-2020 WELD NECK (Class 150) ---
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "2", class: 150, a_mm: 152.4, tf_mm: 17.5, rf_od_mm: 91.9, rf_h_mm: 1.6, c_mm: 120.7, hub_base_x_mm: 77.7, len_thru_hub_y_mm: 63.5, pipe_od_mm: 60.3, bolt_count: 4, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "4", class: 150, a_mm: 228.6, tf_mm: 22.3, rf_od_mm: 157.2, rf_h_mm: 1.6, c_mm: 190.5, hub_base_x_mm: 134.9, len_thru_hub_y_mm: 76.2, pipe_od_mm: 114.3, bolt_count: 8, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "6", class: 150, a_mm: 279.4, tf_mm: 23.8, rf_od_mm: 215.9, rf_h_mm: 1.6, c_mm: 241.3, hub_base_x_mm: 192.0, len_thru_hub_y_mm: 88.9, pipe_od_mm: 168.3, bolt_count: 8, bolt_size_in: "3/4", bolt_hole_mm: 22.4, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "8", class: 150, a_mm: 342.9, tf_mm: 26.8, rf_od_mm: 269.7, rf_h_mm: 1.6, c_mm: 298.5, hub_base_x_mm: 246.1, len_thru_hub_y_mm: 101.6, pipe_od_mm: 219.1, bolt_count: 8, bolt_size_in: "3/4", bolt_hole_mm: 22.4, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "12", class: 150, a_mm: 482.6, tf_mm: 30.2, rf_od_mm: 381.0, rf_h_mm: 1.6, c_mm: 431.8, hub_base_x_mm: 365.3, len_thru_hub_y_mm: 114.3, pipe_od_mm: 323.9, bolt_count: 12, bolt_size_in: "7/8", bolt_hole_mm: 25.4, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "16", class: 150, a_mm: 596.9, tf_mm: 35.0, rf_od_mm: 469.9, rf_h_mm: 1.6, c_mm: 539.8, hub_base_x_mm: 457.2, len_thru_hub_y_mm: 127.0, pipe_od_mm: 406.4, bolt_count: 16, bolt_size_in: "1", bolt_hole_mm: 28.4, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "18", class: 150, a_mm: 635.0, tf_mm: 38.1, rf_od_mm: 533.4, rf_h_mm: 1.6, c_mm: 577.9, hub_base_x_mm: 505.0, len_thru_hub_y_mm: 139.7, pipe_od_mm: 457.2, bolt_count: 16, bolt_size_in: "1-1/8", bolt_hole_mm: 31.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "24", class: 150, a_mm: 812.8, tf_mm: 46.0, rf_od_mm: 692.2, rf_h_mm: 1.6, c_mm: 749.3, hub_base_x_mm: 663.4, len_thru_hub_y_mm: 152.4, pipe_od_mm: 609.6, bolt_count: 20, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
-
-    // --- ASME B16.5-2020 WELD NECK (Class 300) ---
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "4", class: 300, a_mm: 254.0, tf_mm: 30.2, rf_od_mm: 157.2, rf_h_mm: 1.6, c_mm: 200.2, hub_base_x_mm: 146.1, len_thru_hub_y_mm: 85.9, pipe_od_mm: 114.3, bolt_count: 8, bolt_size_in: "3/4", bolt_hole_mm: 22.4, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "6", class: 300, a_mm: 317.5, tf_mm: 35.0, rf_od_mm: 215.9, rf_h_mm: 1.6, c_mm: 269.7, hub_base_x_mm: 206.2, len_thru_hub_y_mm: 98.6, pipe_od_mm: 168.3, bolt_count: 12, bolt_size_in: "3/4", bolt_hole_mm: 22.4, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "8", class: 300, a_mm: 381.0, tf_mm: 39.7, rf_od_mm: 269.7, rf_h_mm: 1.6, c_mm: 330.2, hub_base_x_mm: 260.4, len_thru_hub_y_mm: 111.3, pipe_od_mm: 219.1, bolt_count: 12, bolt_size_in: "7/8", bolt_hole_mm: 25.4, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "12", class: 300, a_mm: 520.7, tf_mm: 49.2, rf_od_mm: 381.0, rf_h_mm: 1.6, c_mm: 450.85, hub_base_x_mm: 374.65, len_thru_hub_y_mm: 130.2, pipe_od_mm: 323.85, bolt_count: 16, bolt_size_in: "1-1/8", bolt_hole_mm: 31.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "18", class: 300, a_mm: 711.2, tf_mm: 58.9, rf_od_mm: 533.4, rf_h_mm: 1.6, c_mm: 628.65, hub_base_x_mm: 533.4, len_thru_hub_y_mm: 158.8, pipe_od_mm: 457.2, bolt_count: 24, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "24", class: 300, a_mm: 914.4, tf_mm: 68.3, rf_od_mm: 692.2, rf_h_mm: 1.6, c_mm: 812.8, hub_base_x_mm: 701.5, len_thru_hub_y_mm: 168.1, pipe_od_mm: 609.6, bolt_count: 24, bolt_size_in: "1-1/2", bolt_hole_mm: 41.1, sw_socket: None },
-
-    // --- ASME B16.5-2020 WELD NECK (Class 600 / 900 / 1500 / 2500) ---
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "4", class: 600, a_mm: 273.1, tf_mm: 38.1, rf_od_mm: 157.2, rf_h_mm: 6.4, c_mm: 215.9, hub_base_x_mm: 152.4, len_thru_hub_y_mm: 101.6, pipe_od_mm: 114.3, bolt_count: 8, bolt_size_in: "7/8", bolt_hole_mm: 25.4, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "8", class: 600, a_mm: 419.1, tf_mm: 55.6, rf_od_mm: 269.7, rf_h_mm: 6.4, c_mm: 349.3, hub_base_x_mm: 273.1, len_thru_hub_y_mm: 133.4, pipe_od_mm: 219.1, bolt_count: 12, bolt_size_in: "1-1/8", bolt_hole_mm: 31.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "12", class: 600, a_mm: 558.8, tf_mm: 66.7, rf_od_mm: 381.0, rf_h_mm: 6.4, c_mm: 489.0, hub_base_x_mm: 400.1, len_thru_hub_y_mm: 155.6, pipe_od_mm: 323.9, bolt_count: 20, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "6", class: 900, a_mm: 381.0, tf_mm: 55.6, rf_od_mm: 215.9, rf_h_mm: 6.4, c_mm: 317.5, hub_base_x_mm: 235.0, len_thru_hub_y_mm: 139.7, pipe_od_mm: 168.3, bolt_count: 12, bolt_size_in: "1-1/8", bolt_hole_mm: 31.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "8", class: 900, a_mm: 469.9, tf_mm: 63.5, rf_od_mm: 269.7, rf_h_mm: 6.4, c_mm: 393.7, hub_base_x_mm: 298.5, len_thru_hub_y_mm: 162.1, pipe_od_mm: 219.1, bolt_count: 12, bolt_size_in: "1-3/8", bolt_hole_mm: 38.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "6", class: 1500, a_mm: 393.7, tf_mm: 82.6, rf_od_mm: 215.9, rf_h_mm: 6.4, c_mm: 317.5, hub_base_x_mm: 228.6, len_thru_hub_y_mm: 171.5, pipe_od_mm: 168.3, bolt_count: 12, bolt_size_in: "1-3/8", bolt_hole_mm: 38.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::WeldNeck, nps: "4", class: 2500, a_mm: 355.6, tf_mm: 76.2, rf_od_mm: 157.2, rf_h_mm: 6.4, c_mm: 273.1, hub_base_x_mm: 165.1, len_thru_hub_y_mm: 190.5, pipe_od_mm: 114.3, bolt_count: 8, bolt_size_in: "1-1/2", bolt_hole_mm: 41.1, sw_socket: None },
-
-    // --- ASME B16.5-2020 SOCKET WELD (NPS 1/2 to 3, Cl 150–1500) ---
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "1/2", class: 150, a_mm: 88.9, tf_mm: 9.6, rf_od_mm: 35.1, rf_h_mm: 1.6, c_mm: 60.5, hub_base_x_mm: 30.2, len_thru_hub_y_mm: 15.7, pipe_od_mm: 21.3, bolt_count: 4, bolt_size_in: "1/2", bolt_hole_mm: 15.7, sw_socket: Some((22.2, 10.0)) },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "1", class: 150, a_mm: 108.0, tf_mm: 12.6, rf_od_mm: 50.8, rf_h_mm: 1.6, c_mm: 79.2, hub_base_x_mm: 49.3, len_thru_hub_y_mm: 17.5, pipe_od_mm: 33.4, bolt_count: 4, bolt_size_in: "1/2", bolt_hole_mm: 15.7, sw_socket: Some((34.5, 13.0)) },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "2", class: 150, a_mm: 152.4, tf_mm: 17.5, rf_od_mm: 91.9, rf_h_mm: 1.6, c_mm: 120.7, hub_base_x_mm: 77.7, len_thru_hub_y_mm: 25.4, pipe_od_mm: 60.3, bolt_count: 4, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: Some((61.9, 17.0)) },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "3", class: 150, a_mm: 190.5, tf_mm: 22.3, rf_od_mm: 127.0, rf_h_mm: 1.6, c_mm: 152.4, hub_base_x_mm: 108.0, len_thru_hub_y_mm: 30.2, pipe_od_mm: 88.9, bolt_count: 4, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: Some((90.7, 21.0)) },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "1", class: 300, a_mm: 123.9, tf_mm: 15.9, rf_od_mm: 50.8, rf_h_mm: 1.6, c_mm: 88.9, hub_base_x_mm: 53.8, len_thru_hub_y_mm: 26.9, pipe_od_mm: 33.4, bolt_count: 4, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: Some((34.5, 13.0)) },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "2", class: 300, a_mm: 165.1, tf_mm: 20.7, rf_od_mm: 91.9, rf_h_mm: 1.6, c_mm: 127.0, hub_base_x_mm: 84.1, len_thru_hub_y_mm: 33.3, pipe_od_mm: 60.3, bolt_count: 8, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: Some((61.9, 17.0)) },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "2", class: 600, a_mm: 165.1, tf_mm: 25.4, rf_od_mm: 91.9, rf_h_mm: 6.4, c_mm: 127.0, hub_base_x_mm: 84.1, len_thru_hub_y_mm: 36.6, pipe_od_mm: 60.3, bolt_count: 8, bolt_size_in: "5/8", bolt_hole_mm: 19.1, sw_socket: Some((61.9, 17.0)) },
-    CatalogRowMm { standard: FlangeStandard::AsmeB165Ed2020, flange_type: FlangeType::SocketWeld, nps: "2", class: 1500, a_mm: 215.9, tf_mm: 38.1, rf_od_mm: 91.9, rf_h_mm: 6.4, c_mm: 165.1, hub_base_x_mm: 104.6, len_thru_hub_y_mm: 57.2, pipe_od_mm: 60.3, bolt_count: 8, bolt_size_in: "7/8", bolt_hole_mm: 25.4, sw_socket: Some((61.9, 17.0)) },
-
-    // --- ASME B16.47-2020 SERIES A WELD NECK (NPS 26–60, Cl 150–900) ---
-    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "26", class: 150, a_mm: 870.0, tf_mm: 66.7, rf_od_mm: 749.3, rf_h_mm: 1.6, c_mm: 806.5, hub_base_x_mm: 676.3, len_thru_hub_y_mm: 120.7, pipe_od_mm: 660.4, bolt_count: 24, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "30", class: 150, a_mm: 984.3, tf_mm: 73.0, rf_od_mm: 857.3, rf_h_mm: 1.6, c_mm: 914.4, hub_base_x_mm: 781.1, len_thru_hub_y_mm: 136.5, pipe_od_mm: 762.0, bolt_count: 28, bolt_size_in: "1-1/4", bolt_hole_mm: 35.1, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "36", class: 300, a_mm: 1270.0, tf_mm: 103.2, rf_od_mm: 1022.4, rf_h_mm: 1.6, c_mm: 1168.4, hub_base_x_mm: 990.6, len_thru_hub_y_mm: 241.3, pipe_od_mm: 914.4, bolt_count: 32, bolt_size_in: "2", bolt_hole_mm: 53.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "48", class: 300, a_mm: 1466.9, tf_mm: 131.8, rf_od_mm: 1301.8, rf_h_mm: 1.6, c_mm: 1371.6, hub_base_x_mm: 1254.3, len_thru_hub_y_mm: 223.8, pipe_od_mm: 1219.2, bolt_count: 32, bolt_size_in: "1-7/8", bolt_hole_mm: 50.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "36", class: 600, a_mm: 1314.5, tf_mm: 123.8, rf_od_mm: 1022.4, rf_h_mm: 6.4, c_mm: 1193.8, hub_base_x_mm: 1031.7, len_thru_hub_y_mm: 282.4, pipe_od_mm: 914.4, bolt_count: 28, bolt_size_in: "2-1/2", bolt_hole_mm: 66.8, sw_socket: None },
-    CatalogRowMm { standard: FlangeStandard::AsmeB1647SeriesAEd2020, flange_type: FlangeType::WeldNeck, nps: "36", class: 900, a_mm: 1460.5, tf_mm: 171.5, rf_od_mm: 1022.4, rf_h_mm: 6.4, c_mm: 1289.1, hub_base_x_mm: 1063.8, len_thru_hub_y_mm: 361.9, pipe_od_mm: 914.4, bolt_count: 20, bolt_size_in: "3-1/2", bolt_hole_mm: 91.9, sw_socket: None },
-];
 
 /// Hydrates a `FlangeGeometrySpec` from an ASME B16.5 / B16.47 Series A preset and applies any
 /// optional custom overrides while updating `CatalogProvenance` cleanly.
@@ -393,6 +342,20 @@ pub fn resolve_catalog_flange(
     nps_inch: &str,
     pressure_class: u16,
     pipe_schedule: PipeSchedule,
+    overrides: Option<&FlangeCustomOverrides>,
+) -> Result<FlangeGeometrySpec, FlangeDbError> {
+    let wall_m = lookup_pipe_wall_m(nps_inch, pipe_schedule)?;
+    resolve_catalog_flange_for_wall(standard, flange_type, nps_inch, pressure_class, wall_m, overrides)
+}
+
+/// As `resolve_catalog_flange`, bored to a given pipe wall. The standards leave the weld-neck bore to
+/// the purchaser, so the flange stays a standard one.
+pub fn resolve_catalog_flange_for_wall(
+    standard: FlangeStandard,
+    flange_type: FlangeType,
+    nps_inch: &str,
+    pressure_class: u16,
+    pipe_wall_m: f64,
     overrides: Option<&FlangeCustomOverrides>,
 ) -> Result<FlangeGeometrySpec, FlangeDbError> {
     let row = CATALOG_PRESETS
@@ -410,7 +373,6 @@ pub fn resolve_catalog_flange(
             pressure_class,
         })?;
 
-    let pipe_wall_m = lookup_pipe_wall_m(nps_inch, pipe_schedule)?;
     let (bolt_dia_m, bolt_root_m2) =
         lookup_asme_bolt_spec_si(row.bolt_size_in).ok_or_else(|| FlangeDbError::InvalidGeometry {
             reason: format!("Unknown bolt size '{}'", row.bolt_size_in),
@@ -418,15 +380,16 @@ pub fn resolve_catalog_flange(
 
     const MM: f64 = 1e-3;
     let pipe_od_m = row.pipe_od_mm * MM;
+    if !(pipe_wall_m > 0.0 && pipe_wall_m < 0.45 * pipe_od_m) {
+        return Err(FlangeDbError::InvalidGeometry {
+            reason: format!("Pipe wall {:.2} mm does not fit a {:.1} mm pipe.", pipe_wall_m * 1e3, row.pipe_od_mm),
+        });
+    }
     let bore_b_m = pipe_od_m - 2.0 * pipe_wall_m;
     let a_m = row.a_mm * MM;
-    // The rows hold `tf` as in the 2009 and later editions, which leave the raised face out for every
-    // class (the older Class 150/300 values are 0.06 in. larger because they include it).
     let t_m = row.tf_mm * MM;
     let hub_base_x_m = row.hub_base_x_mm * MM;
-    // The `Y` rows are the older inch values, which include the raised face for Class 150/300.
-    let rf_in_y_m = if pressure_class <= 300 { row.rf_h_mm * MM } else { 0.0 };
-    let len_y_m = row.len_thru_hub_y_mm * MM - rf_in_y_m;
+    let len_y_m = row.len_thru_hub_y_mm * MM;
 
     let (g0_m, g1_m, h_m, sw_bore, sw_depth, sw_gap, sw_leg) = match flange_type {
         FlangeType::SocketWeld => {
@@ -589,10 +552,43 @@ pub fn compute_pcc1_assembly_preload(
     })
 }
 
-/// Checks ASME B16.5-2020 Table 2-1.1 (Group 1.1: SA-105 / SA-216 WCB) working pressure rating.
+/// ASME B16.5 working pressure (Pa) of a class and material group, linear between temperatures.
+/// ASME B16.47 uses the same ratings.
+pub fn rated_working_pressure_pa(
+    pressure_class: u16,
+    material_group: &str,
+    temperature_c: f64,
+) -> Result<f64, String> {
+    let col = RATING_CLASSES
+        .iter()
+        .position(|c| *c == pressure_class)
+        .ok_or_else(|| format!("No pressure-temperature ratings for Class {pressure_class}."))?;
+    let rows = PT_RATINGS_BAR
+        .iter()
+        .find(|(g, _)| *g == material_group)
+        .map(|(_, rows)| *rows)
+        .ok_or_else(|| format!("No pressure-temperature ratings for material group {material_group}."))?;
+    // A zero entry means the class is not rated at that temperature.
+    let last = rows.iter().rposition(|(_, p)| p[col] > 0.0).unwrap_or(0);
+    if !(-29.0..=rows[last].0).contains(&temperature_c) {
+        return Err(format!(
+            "Design temperature {temperature_c:.1} C is outside the Group {material_group} Class {pressure_class} range [-29, {:.0}] C.",
+            rows[last].0
+        ));
+    }
+    let i = rows.partition_point(|(t, _)| *t < temperature_c);
+    if i == 0 {
+        return Ok(rows[0].1[col] * 1.0e5);
+    }
+    let ((t0, p0), (t1, p1)) = (rows[i - 1], rows[i]);
+    Ok((p0[col] + (temperature_c - t0) / (t1 - t0) * (p1[col] - p0[col])) * 1.0e5)
+}
+
+/// Checks the ASME B16.5 pressure-temperature rating for a material group (Table 2-<group>).
 /// Strictly refuses to claim standard compliance if `spec.provenance` is not `StandardCatalog`.
-pub fn check_b165_group11_pt_rating(
+pub fn check_b165_pt_rating(
     spec: &FlangeGeometrySpec,
+    material_group: &str,
     design_pressure_pa: f64,
     design_temperature_c: f64,
 ) -> B165PtRatingCheck {
@@ -619,49 +615,14 @@ pub fn check_b165_group11_pt_rating(
         }
     };
 
-    // ASME B16.5-2020 Table 2-1.1 Group 1.1 working pressures in bar (converted to Pa)
-    const TEMPS_C: [f64; 10] = [-29.0, 38.0, 50.0, 100.0, 150.0, 200.0, 250.0, 300.0, 350.0, 400.0];
-    let ratings_bar: &[f64; 10] = match pressure_class {
-        150 => &[19.6, 19.6, 19.2, 17.7, 15.8, 13.8, 12.1, 10.2, 8.4, 6.5],
-        300 => &[51.1, 51.1, 50.1, 46.6, 45.1, 43.8, 41.9, 39.8, 37.6, 34.7],
-        600 => &[102.1, 102.1, 100.2, 93.2, 90.2, 87.6, 83.9, 79.6, 75.1, 69.4],
-        900 => &[153.2, 153.2, 150.4, 139.8, 135.2, 131.4, 125.8, 119.5, 112.7, 104.2],
-        1500 => &[255.3, 255.3, 250.6, 233.0, 225.4, 219.0, 209.7, 199.1, 187.8, 173.6],
-        2500 => &[425.5, 425.5, 417.7, 388.3, 375.6, 365.0, 349.5, 331.8, 313.0, 289.3],
-        _ => {
-            return B165PtRatingCheck::OutOfTemperatureRange {
-                temperature_c: design_temperature_c,
-                reason: format!("Unsupported ASME pressure class {pressure_class} for Group 1.1 P-T table."),
-            };
+    let rated_pa = match rated_working_pressure_pa(pressure_class, material_group, design_temperature_c) {
+        Ok(p) => p,
+        Err(reason) => {
+            return B165PtRatingCheck::OutOfTemperatureRange { temperature_c: design_temperature_c, reason };
         }
     };
-
-    if !design_temperature_c.is_finite()
-        || design_temperature_c < TEMPS_C[0]
-        || design_temperature_c > TEMPS_C[TEMPS_C.len() - 1]
-    {
-        return B165PtRatingCheck::OutOfTemperatureRange {
-            temperature_c: design_temperature_c,
-            reason: format!(
-                "Design temperature {:.1} C is outside Group 1.1 table range [{:.1}, {:.1}] C.",
-                design_temperature_c,
-                TEMPS_C[0],
-                TEMPS_C[TEMPS_C.len() - 1]
-            ),
-        };
-    }
-
-    let mut rated_bar = ratings_bar[0];
-    for i in 0..(TEMPS_C.len() - 1) {
-        if design_temperature_c >= TEMPS_C[i] && design_temperature_c <= TEMPS_C[i + 1] {
-            let frac = (design_temperature_c - TEMPS_C[i]) / (TEMPS_C[i + 1] - TEMPS_C[i]);
-            rated_bar = ratings_bar[i] + frac * (ratings_bar[i + 1] - ratings_bar[i]);
-            break;
-        }
-    }
-    let rated_pa = rated_bar * 1.0e5;
     let util = design_pressure_pa.max(0.0) / rated_pa;
-    let table_cit = format!("{citation} / Table 2-1.1 (Group 1.1)");
+    let table_cit = format!("{citation} / Table 2-{material_group}");
 
     if design_pressure_pa <= rated_pa {
         B165PtRatingCheck::Compliant {
@@ -766,8 +727,8 @@ pub fn validate_flange_geometry(spec: &FlangeGeometrySpec) -> Result<(), FlangeD
     Ok(())
 }
 
-/// Summary descriptor for UI/WASM catalog discovery.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// One catalog flange as the UI lists it. Lengths in mm; `tf` and `Y` leave out the raised face.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogPresetEntry {
     pub standard: FlangeStandard,
@@ -776,9 +737,22 @@ pub struct CatalogPresetEntry {
     pub pressure_class: u16,
     pub bolt_count: u32,
     pub bolt_size_in: String,
+    pub outside_diameter_mm: f64,
+    pub flange_thickness_mm: f64,
+    pub blind_thickness_mm: f64,
+    pub raised_face_od_mm: f64,
+    pub raised_face_height_mm: f64,
+    pub bolt_circle_mm: f64,
+    pub hub_base_mm: f64,
+    pub length_through_hub_mm: f64,
+    pub pipe_od_mm: f64,
+    pub bolt_hole_mm: f64,
+    pub gasket_id_mm: f64,
+    pub gasket_od_mm: f64,
+    pub source: String,
 }
 
-/// Lists all curated ASME B16.5 / B16.47 Series A flange catalog presets.
+/// Lists every ASME B16.5 / B16.47 Series A flange in the catalog.
 pub fn list_catalog_presets() -> Vec<CatalogPresetEntry> {
     CATALOG_PRESETS
         .iter()
@@ -789,6 +763,19 @@ pub fn list_catalog_presets() -> Vec<CatalogPresetEntry> {
             pressure_class: r.class,
             bolt_count: r.bolt_count,
             bolt_size_in: r.bolt_size_in.to_string(),
+            outside_diameter_mm: r.a_mm,
+            flange_thickness_mm: r.tf_mm,
+            blind_thickness_mm: r.tf_blind_mm,
+            raised_face_od_mm: r.rf_od_mm,
+            raised_face_height_mm: r.rf_h_mm,
+            bolt_circle_mm: r.c_mm,
+            hub_base_mm: r.hub_base_x_mm,
+            length_through_hub_mm: r.len_thru_hub_y_mm,
+            pipe_od_mm: r.pipe_od_mm,
+            bolt_hole_mm: r.bolt_hole_mm,
+            gasket_id_mm: r.gasket_mm.0,
+            gasket_od_mm: r.gasket_mm.1,
+            source: r.source.label().to_string(),
         })
         .collect()
 }
@@ -806,10 +793,41 @@ mod tests {
                 FlangeStandard::AsmeB165Ed2020, FlangeType::WeldNeck, "4", class, PipeSchedule::Sch40Std, None,
             )
             .unwrap();
+            // The metric tables round the raised face to 2 mm and 7 mm and `Y` to 1 mm.
             let face_to_back = (spec.raised_face_height_m + spec.ring_thickness_t_m) * 1e3;
-            assert!((face_to_back - total_mm).abs() < 0.1, "class {class} ring {face_to_back}");
+            assert!((face_to_back - total_mm).abs() < 0.7, "class {class} ring {face_to_back}");
             let overall = face_to_back + spec.hub_length_h_m * 1e3;
-            assert!((overall - y_mm).abs() < 0.1, "class {class}: {overall} vs {y_mm}");
+            assert!((overall - y_mm).abs() < 1.2, "class {class}: {overall} vs {y_mm}");
         }
+    }
+
+    #[test]
+    fn every_catalog_flange_resolves_with_its_gasket_on_the_raised_face() {
+        for r in CATALOG_PRESETS {
+            for schedule in [PipeSchedule::Sch40Std, PipeSchedule::Sch80Xs, PipeSchedule::Sch160] {
+                let spec = match resolve_catalog_flange(r.standard, r.flange_type, r.nps, r.class, schedule, None) {
+                    Ok(spec) => spec,
+                    Err(FlangeDbError::ScheduleNotFound { .. }) if schedule == PipeSchedule::Sch160 => continue,
+                    Err(e) => panic!("NPS {} Class {}: {e}", r.nps, r.class),
+                };
+                assert!((spec.bore_diameter_b_m + 2.0 * spec.hub_small_g0_m - spec.pipe_od_m).abs() < 1e-9);
+                assert!(spec.hub_length_h_m > 0.0029, "NPS {} Class {}", r.nps, r.class);
+                assert!(r.gasket_mm.0 * 1e-3 > spec.bore_diameter_b_m && r.gasket_mm.1 <= r.rf_od_mm,
+                    "NPS {} Class {} gasket", r.nps, r.class);
+            }
+            assert!(rated_working_pressure_pa(r.class, "1.1", 200.0).is_ok());
+        }
+        assert_eq!(CATALOG_PRESETS.len(), 243);
+    }
+
+    #[test]
+    fn ratings_depend_on_material_group_and_stop_at_the_last_temperature() {
+        let bar = |class, group, t| rated_working_pressure_pa(class, group, t).unwrap() / 1e5;
+        assert!((bar(300, "1.1", 200.0) - 43.8).abs() < 1e-9);
+        assert!((bar(300, "2.3", 200.0) - 29.2).abs() < 1e-9);
+        assert!((bar(300, "1.1", 225.0) - 0.5 * (43.8 + 41.9)).abs() < 1e-9);
+        assert!((bar(300, "1.1", -29.0) - 51.1).abs() < 1e-9);
+        assert!(rated_working_pressure_pa(300, "1.1", 600.0).is_err());
+        assert!(rated_working_pressure_pa(300, "9.9", 100.0).is_err());
     }
 }

@@ -2548,6 +2548,7 @@ mod tests {
             attachment_weld_qualified: true,
             pcc1_target_bolt_stress_pa: None,
             pcc1_nut_factor_k: None,
+            pt_material_group: None,
         });
         let sh_416 = rep_416.operating.unwrap().hub_stress_sh_pa;
         let sh_fea_max = hub_scl.cyl_mb_start_rr_tt_zz_pa[2]
@@ -2646,6 +2647,7 @@ mod tests {
             attachment_weld_qualified: true,
             pcc1_target_bolt_stress_pa: None,
             pcc1_nut_factor_k: None,
+            pt_material_group: None,
         });
         assert!(matches!(rep_416.overall_verdict, crate::flange_viii2_416::FlangeRuleVerdict::Pass { .. }));
 

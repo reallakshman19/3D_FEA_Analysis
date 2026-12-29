@@ -43,6 +43,10 @@ export class FlangeKernelDirectApi {
     return wasm.resolve_catalog_flange_wasm(req) as FlangeGeometrySpec;
   }
 
+  ratedWorkingPressure(pressureClass: number, materialGroup: string, temperatureC: number): number {
+    return wasm.rated_working_pressure_wasm(pressureClass, materialGroup, temperatureC);
+  }
+
   evaluateViii2416(input: FlangeViii2416Input): FlangeViii2416Report {
     return wasm.evaluate_flange_viii2_416_wasm(input) as FlangeViii2416Report;
   }

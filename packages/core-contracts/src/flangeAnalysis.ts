@@ -131,6 +131,8 @@ export interface ResolveCatalogFlangeRequest {
   npsInch: string;
   pressureClass: number;
   pipeSchedule: PipeSchedule;
+  /** Pipe wall the flange is bored to; replaces the schedule when given. */
+  pipeWallM?: number | null;
   overrides: FlangeCustomOverrides | null;
 }
 
@@ -141,6 +143,22 @@ export interface CatalogPresetEntry {
   pressureClass: number;
   boltCount: number;
   boltSizeIn: string;
+  outsideDiameterMm: number;
+  /** Minimum thickness `tf`, without the raised face. */
+  flangeThicknessMm: number;
+  blindThicknessMm: number;
+  raisedFaceOdMm: number;
+  raisedFaceHeightMm: number;
+  boltCircleMm: number;
+  hubBaseMm: number;
+  /** Length through hub `Y`, without the raised face. */
+  lengthThroughHubMm: number;
+  pipeOdMm: number;
+  boltHoleMm: number;
+  /** Sealing element of the ASME B16.20 spiral-wound gasket. */
+  gasketIdMm: number;
+  gasketOdMm: number;
+  source: string;
 }
 
 export interface Pcc1AssemblyPreload {
@@ -175,6 +193,7 @@ export type B165PtRatingCheck =
   | {
       status: "outOfTemperatureRange";
       temperature_c: number;
+      reason: string;
     };
 
 export type FlangeRuleVerdict =
@@ -237,6 +256,8 @@ export interface FlangeViii2416Input {
   attachmentWeldQualified: boolean;
   pcc1TargetBoltStressPa: number | null;
   pcc1NutFactorK: number | null;
+  /** ASME B16.5 material group for the pressure-temperature rating (1.1 when not given). */
+  ptMaterialGroup?: string | null;
 }
 
 export interface FlangeShapeFactors416 {

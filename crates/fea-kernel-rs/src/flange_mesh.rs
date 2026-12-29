@@ -564,50 +564,60 @@ fn scaled_jacobian_tet(p0: [f64; 3], p1: [f64; 3], p2: [f64; 3], p3: [f64; 3]) -
     }
 }
 
-/// Inserts sorted unique radial stations with minimum spacing guard `min_sep`, always preserving
-/// `mandatory` anchor radii by snapping nearby points and keeping optional anchors clear of
-/// narrow slivers adjacent to mandatory geometric boundaries (RF / hub base / OD).
-fn build_sorted_stations(anchors: &[(f64, bool)], min_sep: f64) -> Vec<f64> {
-    let mandatory: Vec<f64> = anchors
-        .iter()
-        .filter(|(_, must_keep)| *must_keep)
-        .map(|&(v, _)| v)
-        .collect();
-    let opt_clear = min_sep.max(0.004);
-    let mut pts: Vec<(f64, bool)> = anchors
-        .iter()
-        .copied()
-        .filter(|&(val, must_keep)| {
-            must_keep || !mandatory.iter().any(|&m| (val - m).abs() < opt_clear)
-        })
-        .collect();
-    pts.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut out: Vec<(f64, bool)> = Vec::new();
-    for (val, must_keep) in pts {
-        if let Some(last) = out.last_mut() {
-            let sep = if must_keep && last.1 { min_sep } else { opt_clear };
-            if (val - last.0).abs() < sep {
-                if must_keep && !last.1 {
-                    *last = (val, true);
-                }
-                continue;
-            }
-        }
-        out.push((val, must_keep));
-    }
-    out.into_iter().map(|(v, _)| v).collect()
+/// What a radial mesh line stands for, in the order lines win when two lie too close together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum StationRank {
+    /// Only improves element shapes.
+    Filler,
+    /// Subdivides a wall, or marks an edge that may move a little (raised face, bolt circle).
+    Layer,
+    /// Ends a pressure, gasket or wall thickness, so moving it changes loads or stiffness.
+    Edge,
 }
 
-/// Radial gap below which a gasket edge shares an existing mesh line instead of getting its own.
-/// A thinner annulus would only add sliver elements.
-const GASKET_EDGE_SNAP_M: f64 = 0.002;
+/// Two edges closer than this share a line, because a thinner ring would only add sliver elements.
+pub(crate) const EDGE_MERGE_M: f64 = 0.0005;
 
-/// Makes a gasket edge a mesh line, because snapping it changes the contact area and lever arm.
-fn push_gasket_anchor(anchors: &mut Vec<(f64, bool)>, r: f64) {
-    let shares_line = anchors.iter().any(|&(v, keep)| keep && (v - r).abs() < GASKET_EDGE_SNAP_M);
-    if !shares_line {
-        anchors.push((r, true));
+/// `EDGE_MERGE_M`, raised to 5% of the element's arc length where that is coarse. The gasket edge
+/// error this allows vanishes as the mesh is refined.
+fn edge_merge_m(r: f64, angle_step_rad: f64) -> f64 {
+    (0.05 * r * angle_step_rad).clamp(EDGE_MERGE_M, 0.002)
+}
+
+/// Sorted radial mesh lines. Edges keep their exact radius unless `edge_merge` apart, layers stay `min_sep` away from edges and
+/// from each other, and fillers stay `filler_clear` away from both.
+pub(crate) fn build_sorted_stations(
+    anchors: &[(f64, StationRank)],
+    edge_merge: f64,
+    min_sep: f64,
+    filler_clear: f64,
+) -> Vec<f64> {
+    let mut by_rank = anchors.to_vec();
+    by_rank.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.total_cmp(&b.0)));
+    let mut out: Vec<f64> = Vec::new();
+    for (r, rank) in by_rank {
+        let sep = match rank {
+            StationRank::Edge => edge_merge,
+            StationRank::Layer => min_sep,
+            StationRank::Filler => filler_clear,
+        };
+        if out.iter().all(|&v| (v - r).abs() >= sep) {
+            out.push(r);
+        }
     }
+    out.sort_by(f64::total_cmp);
+    out
+}
+
+/// Mesh lines from `a` to `b`: both ends are edges, the lines between them layers.
+pub(crate) fn wall_stations(a: f64, b: f64, layers: usize) -> Vec<(f64, StationRank)> {
+    let radii = subdivide_span(a, b, layers);
+    let last = radii.len() - 1;
+    radii
+        .into_iter()
+        .enumerate()
+        .map(|(i, r)| (r, if i == 0 || i == last { StationRank::Edge } else { StationRank::Layer }))
+        .collect()
 }
 
 fn find_station_idx(stations: &[f64], target: f64) -> usize {
@@ -652,35 +662,33 @@ fn build_weld_neck_mesh(
     let h_hub = spec.hub_length_h_m;
 
     // 1. Build ring radial stations ensuring >= `rw` layers across [r_i, r_hub_base]
-    let mut r_anchors: Vec<(f64, bool)> = Vec::new();
-    for r in subdivide_span(r_i, r_hub_base, rw) {
-        r_anchors.push((r, true));
-    }
+    let mut r_anchors: Vec<(f64, StationRank)> = Vec::new();
+    r_anchors.extend(wall_stations(r_i, r_hub_base, rw));
     if h_rf > 1e-5 {
-        r_anchors.push((r_rf, true));
+        r_anchors.push((r_rf, StationRank::Layer));
     }
     if let Some(g) = gasket {
         let rg_in = 0.5 * g.gasket_id_m;
         let rg_out = 0.5 * g.gasket_od_m;
-        if rg_in > r_i + 1e-3 && rg_in < r_a - 1e-3 {
-            push_gasket_anchor(&mut r_anchors, rg_in);
+        if rg_in > r_i && rg_in < r_a - 1e-3 {
+            r_anchors.push((rg_in, StationRank::Edge));
         }
         if rg_out > r_i + 1e-3 && rg_out < r_a - 1e-3 {
-            push_gasket_anchor(&mut r_anchors, rg_out);
+            r_anchors.push((rg_out, StationRank::Edge));
         }
     }
     let bolt_half = (0.65 * spec.bolt_nominal_dia_m).max(0.5 * spec.bolt_hole_dia_m);
     if r_c - bolt_half > r_hub_base + 1e-3 {
-        r_anchors.push((r_c - bolt_half, false));
+        r_anchors.push((r_c - bolt_half, StationRank::Filler));
     }
-    r_anchors.push((r_c, false));
+    r_anchors.push((r_c, StationRank::Filler));
     if r_c + bolt_half < r_a - 1e-3 {
-        r_anchors.push((r_c + bolt_half, false));
+        r_anchors.push((r_c + bolt_half, StationRank::Filler));
     }
-    r_anchors.push((r_a, true));
+    r_anchors.push((r_a, StationRank::Edge));
 
     let min_r_sep = (0.0015_f64).min(0.25 * spec.hub_small_g0_m);
-    let r_ring = build_sorted_stations(&r_anchors, min_r_sep);
+    let r_ring = build_sorted_stations(&r_anchors, edge_merge_m(r_rf, sector_angle_rad / n_theta as f64), min_r_sep, 0.004);
     let idx_hub = find_station_idx(&r_ring, r_hub_base);
     if idx_hub < MIN_THROUGH_WALL_LAYERS {
         return Err(FlangeMeshError::BuildFailed(
@@ -872,43 +880,39 @@ fn build_socket_weld_mesh(
     // Radial stations of flange body:
     //   [r_i .. r_sw] (solid bore shoulder), [r_sw .. r_weld_od .. r_hub_od] (hub wall >= 2 layers),
     //   [r_hub_od .. r_a] (outer ring)
-    let mut r_anchors: Vec<(f64, bool)> = Vec::new();
-    for r in subdivide_span(r_i, r_sw, rw) {
-        r_anchors.push((r, true));
-    }
+    let mut r_anchors: Vec<(f64, StationRank)> = Vec::new();
+    r_anchors.extend(wall_stations(r_i, r_sw, rw));
     // Fillet-to-hub fusion zone [r_sw, r_weld_od]: 2 radial layers if hub allows, else 1
     let hub_weld_spans = if (r_weld_od - r_sw) >= 0.003 { 2 } else { 1 };
-    for r in subdivide_span(r_sw, r_weld_od, hub_weld_spans) {
-        r_anchors.push((r, true));
-    }
+    r_anchors.extend(wall_stations(r_sw, r_weld_od, hub_weld_spans));
     if r_hub_od > r_weld_od + 0.0015 {
-        r_anchors.push((r_hub_od, true));
+        r_anchors.push((r_hub_od, StationRank::Edge));
     }
     if h_rf > 1e-5 {
-        r_anchors.push((r_rf, true));
+        r_anchors.push((r_rf, StationRank::Layer));
     }
     if let Some(g) = gasket {
         let rg_in = 0.5 * g.gasket_id_m;
         let rg_out = 0.5 * g.gasket_od_m;
-        if rg_in > r_i + 1e-3 && rg_in < r_a - 1e-3 {
-            push_gasket_anchor(&mut r_anchors, rg_in);
+        if rg_in > r_i && rg_in < r_a - 1e-3 {
+            r_anchors.push((rg_in, StationRank::Edge));
         }
         if rg_out > r_i + 1e-3 && rg_out < r_a - 1e-3 {
-            push_gasket_anchor(&mut r_anchors, rg_out);
+            r_anchors.push((rg_out, StationRank::Edge));
         }
     }
     let bolt_half = (0.65 * spec.bolt_nominal_dia_m).max(0.5 * spec.bolt_hole_dia_m);
     if r_c - bolt_half > r_hub_od + 1e-3 {
-        r_anchors.push((r_c - bolt_half, false));
+        r_anchors.push((r_c - bolt_half, StationRank::Filler));
     }
-    r_anchors.push((r_c, false));
+    r_anchors.push((r_c, StationRank::Filler));
     if r_c + bolt_half < r_a - 1e-3 {
-        r_anchors.push((r_c + bolt_half, false));
+        r_anchors.push((r_c + bolt_half, StationRank::Filler));
     }
-    r_anchors.push((r_a, true));
+    r_anchors.push((r_a, StationRank::Edge));
 
     let min_r_sep = (0.0010_f64).min(0.25 * spec.hub_small_g0_m);
-    let r_flange = build_sorted_stations(&r_anchors, min_r_sep);
+    let r_flange = build_sorted_stations(&r_anchors, edge_merge_m(r_rf, sector_angle_rad / n_theta as f64), min_r_sep, 0.004);
     let idx_sw = find_station_idx(&r_flange, r_sw);
     let idx_weld_od = find_station_idx(&r_flange, r_weld_od);
     let idx_hub_od = find_station_idx(&r_flange, r_hub_od);
@@ -1513,15 +1517,14 @@ pub fn generate_flange_tet10_mesh(
         // 2. Gasket contact band: front face z == 0 within [gasket_r_min, gasket_r_max]
         if f.corner_xyz.iter().all(|p| p[2].abs() < tol_z)
             && f.normal[2] < -0.9
-            && f.centroid_r >= gasket_r_min - tol_r
-            && f.centroid_r <= gasket_r_max + tol_r
+            && f.corner_r.iter().all(|&r| r >= gasket_r_min - tol_r && r <= gasket_r_max + tol_r)
         {
             gasket_band.push(f);
         }
         // 2b. Pressurized front face between the bore and the gasket ID (hydrostatic force H_T)
         if f.corner_xyz.iter().all(|p| p[2].abs() < tol_z)
             && f.normal[2] < -0.9
-            && f.centroid_r < gasket_r_min - tol_r
+            && f.corner_r.iter().all(|&r| r <= gasket_r_min + tol_r)
         {
             wetted_face.push(f);
         }

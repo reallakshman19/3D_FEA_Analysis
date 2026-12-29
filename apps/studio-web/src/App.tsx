@@ -341,7 +341,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
       />
 
       <div className="flex min-h-0 flex-1">
-        <aside style={{ width: leftWidthPx }} className="flex shrink-0 flex-col border-r border-slate-800 bg-slate-900/80">
+        <aside style={{ width: workspace === "flange" ? Math.max(leftWidthPx, 300) : leftWidthPx }} className="flex shrink-0 flex-col border-r border-slate-800 bg-slate-900/80">
           {workspace === "flange" ? (
             <Suspense fallback={<p className="p-3 text-xs text-slate-400">Loading flange module...</p>}><FlangeLeftPanel loadFlangeActions={loadFlangeActions} /></Suspense>
           ) : (
@@ -380,7 +380,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
             }}
             onStatusMessage={setStatus}
           />
-          {(workspace === "simulate" || (workspace === "flange" && flangeViewport)) && (
+          {(workspace === "simulate" || (workspace === "flange" && flangeViewport && !flangeViewport.meshOnly)) && (
             <FeaLegendHud
               result={workspace === "flange" ? (flangeViewport?.result ?? null) : activeResult}
               mesh={workspace === "flange" ? (flangeViewport?.mesh ?? null) : activeMesh}
@@ -403,7 +403,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
         </main>
 
         <div onMouseDown={(e) => startResize("right", e.clientX)} className="w-1 cursor-col-resize bg-slate-900 hover:bg-sky-600/60" />
-        <aside style={{ width: rightWidthPx }} className="flex shrink-0 flex-col border-l border-slate-800 bg-slate-900/80">
+        <aside style={{ width: workspace === "flange" ? Math.max(rightWidthPx, 380) : rightWidthPx }} className="flex shrink-0 flex-col border-l border-slate-800 bg-slate-900/80">
           {workspace === "flange" ? (
             <Suspense fallback={<p className="p-3 text-xs text-slate-400">Loading flange results...</p>}><FlangeRightPanel loadFlangeActions={loadFlangeActions} /></Suspense>
           ) : workspace === "model" ? (
