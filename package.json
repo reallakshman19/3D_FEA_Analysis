@@ -10,6 +10,7 @@
     "packages/mesher-gmsh",
     "packages/solver-fea",
     "packages/exporter-fea",
+    "packages/flange-analysis",
     "apps/studio-web"
   ],
   "scripts": {

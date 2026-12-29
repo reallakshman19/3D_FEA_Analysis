@@ -18,7 +18,7 @@ import {nominalYieldPa,studyTargetMaterial} from "./ui/materialLibrary"; import 
   type WorkerProgress,
 } from "@g3d/core-contracts";
 import { createPinnedProbeFromHit, type FeaAnimationMode, type PinnedFeaProbe, type ViewportPickHit } from "@g3d/viewport-gpu";
-import { lazy,Suspense,useEffect,useMemo,useRef,useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { historyManager, PersistenceClient, useSceneStore } from "./state";
 import { importCadBytes } from "./ui/cadImporter";
 import {readBenchmarkProject,withActiveStudy} from "./ui/benchmarkProjectIo";
@@ -28,10 +28,10 @@ import { FeaLegendHud, type FeaDisplayControls } from "./ui/FeaLegendHud";
 import { FeatureBrowser } from "./ui/FeatureBrowser";
 import { LicenceNoticeModal } from "./ui/LicenceNoticeModal";
 import { MATERIAL_PRESETS } from "./ui/materialLibrary";
-import { PostProcessDrawer } from "./ui/PostProcessDrawer";
 import { PropertiesInspector } from "./ui/PropertiesInspector";
 import { buildPvScenarioPreset, makeDefaultPvSpec, type PvComponentKind, type PvComponentSpec, type PvScenarioId } from "./ui/pvPipingBuilder";
 import type { SimulationActions } from "./ui/SimulateInspector";
+import { SimulateRightPane } from "./ui/SimulateRightPane";
 import type { SketchCommitPayload } from "./ui/SketchEditorModal";
 import {
   applyFormulationChange, assignStudyMaterialCommand,
@@ -45,15 +45,19 @@ import {
 import { StudioRibbon, type ModifierCreateKind, type PrimitiveCreateKind } from "./ui/StudioRibbon";
 import { useStudioHotkeys } from "./ui/useStudioHotkeys";
 import { resolveSlicePlaneEquation, type SlicePlaneState } from "./ui/VolumetricSlicePanel";
+import { useFlangeViewportSync } from "./ui/useFlangeViewportSync";
 import { ViewportCanvas, type ViewportCanvasHandle } from "./viewport/ViewportCanvas";
 export interface AppProps {
   kernel?: SolidKernelPort;
   simulationActions?: SimulationActions;
+  loadFlangeActions?: () => Promise<import("@g3d/core-contracts").FlangeUiActions>;
 }
-const SimulateInspector=lazy(()=>import("./ui/SimulateInspector").then(m=>({default:m.SimulateInspector})));
 const SketchEditorModal=lazy(()=>import("./ui/SketchEditorModal").then(m=>({default:m.SketchEditorModal})));
 const EquipmentBuilderModal=lazy(()=>import("./ui/EquipmentBuilderModal").then(m=>({default:m.EquipmentBuilderModal})));
-export function App({ kernel, simulationActions }: AppProps = {}) {
+const FlangeLeftPanel=lazy(()=>import("./ui/FlangeLeftPanel").then(m=>({default:m.FlangeLeftPanel})));
+const FlangeRightPanel=lazy(()=>import("./ui/FlangeRightPanel").then(m=>({default:m.FlangeRightPanel})));
+const FALLBACK_FLANGE_LOADER=()=>Promise.reject(new Error("Flange runtime loader was not provided."));
+export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FLANGE_LOADER }: AppProps = {}) {
   const renderCountRef = useRef(0);
   renderCountRef.current += 1;
   const doc = useSceneStore((s) => s.document);
@@ -64,7 +68,7 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
   const viewportRef = useRef<ViewportCanvasHandle | null>(null);
   const pinCounterRef = useRef(0);
 
-  const [workspace, setWorkspace] = useState<"model" | "simulate">("model");
+  const [workspace, setWorkspace] = useState<"model" | "simulate" | "flange">("model");
   const [leftWidthPx, setLeftWidthPx] = useState(258);
   const [rightWidthPx, setRightWidthPx] = useState(296);
   const [licencesOpen, setLicencesOpen] = useState(false);
@@ -133,6 +137,7 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
   useEffect(() => {
     viewportRef.current?.setBoundaryConditionGlyphs(study.constraints, study.loads, workspace === "simulate");
   }, [study.constraints, study.loads, workspace]);
+  const flangeViewport = useFlangeViewportSync(workspace, viewportRef, doc, feaDisplay, study);
 
   useEffect(() => {
     if (!sliceState.enabled || !activeMesh || !activeResult || !simulationActions?.sliceVolumeMesh) {
@@ -315,7 +320,7 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
         onSwitchWorkspace={(next) => {
           setWorkspace(next);
           if (next === "model") { setAnimationMode("off"); viewportRef.current?.setFeaAnimationMode("off"); viewportRef.current?.clearFeaResult(); }
-          else if (activeMesh && activeResult) viewportRef.current?.setFeaResult(activeMesh, selectShellStressSurface(activeResult,feaDisplay.shellSurface), buildStaticViewportStyle(doc, feaDisplay, activeResult, activeMesh, study));
+          else if (next === "simulate" && activeMesh && activeResult) viewportRef.current?.setFeaResult(activeMesh, selectShellStressSurface(activeResult,feaDisplay.shellSurface), buildStaticViewportStyle(doc, feaDisplay, activeResult, activeMesh, study));
         }}
         onChangeUnit={(u: DisplayUnit) => historyManager.execute({ id: `unit_${Date.now().toString(36)}`, label: `Units ${u}`, forwardOps: [{ type: "setDocMeta", patch: { displayUnit: u } }], inverseOps: [{ type: "setDocMeta", patch: { displayUnit: doc.displayUnit } }] })}
         onCreatePrimitive={handleCreatePrimitive}
@@ -337,21 +342,25 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
 
       <div className="flex min-h-0 flex-1">
         <aside style={{ width: leftWidthPx }} className="flex shrink-0 flex-col border-r border-slate-800 bg-slate-900/80">
-          <FeatureBrowser
-            workspace={workspace} doc={doc} selectedNodeIds={selectedNodeIds} study={study}
-            activeMesh={activeMesh} activeResult={activeResult} activeModal={activeModal} activeThermal={activeThermal}
-            activeModeIndex={activeModeIndex} modalPlaying={animationMode==="modal_harmonic"} onToggleModalPlayback={()=>{const next=animationMode==="modal_harmonic"?"off":"modal_harmonic";setAnimationMode(next);viewportRef.current?.setFeaAnimationMode(next);}}
-            onSelectNode={(id, add) => {
-              const next = add ? (selectedNodeIds.includes(id) ? selectedNodeIds.filter((x) => x !== id) : [...selectedNodeIds, id]) : [id];
-              setSelectedNodeIds(next); setSelectedHit({ nodeId: id, faceId: 0 }); viewportRef.current?.setSelection(id, 0);
-            }}
-            onToggleVisibility={(id) => { const n = doc.nodes[id]; if (n) handleUpdateNode({ ...n, visible: !n.visible }, `Toggle ${n.name}`); }}
-            onDeleteNode={handleDeleteNode}
-            onRemoveConstraint={(id) => setStudy({ ...study, constraints: study.constraints.filter((c) => c.id !== id) })}
-            onRemoveLoad={(id) => setStudy({ ...study, loads: study.loads.filter((l) => l.id !== id) })}
-            onRemoveThermalBc={(id) => setStudy({ ...study, thermalSettings: { ...(study.thermalSettings ?? { referenceTempC: 20, boundaries: [] }), boundaries: (study.thermalSettings?.boundaries ?? []).filter((b) => b.id !== id) } })}
-            onSelectModeIndex={(idx) => { setActiveModeIndex(idx); if (activeMesh && activeModal) showModalMode(activeMesh, activeModal, idx); }}
-          />
+          {workspace === "flange" ? (
+            <Suspense fallback={<p className="p-3 text-xs text-slate-400">Loading flange module...</p>}><FlangeLeftPanel loadFlangeActions={loadFlangeActions} /></Suspense>
+          ) : (
+            <FeatureBrowser
+              workspace={workspace} doc={doc} selectedNodeIds={selectedNodeIds} study={study}
+              activeMesh={activeMesh} activeResult={activeResult} activeModal={activeModal} activeThermal={activeThermal}
+              activeModeIndex={activeModeIndex} modalPlaying={animationMode==="modal_harmonic"} onToggleModalPlayback={()=>{const next=animationMode==="modal_harmonic"?"off":"modal_harmonic";setAnimationMode(next);viewportRef.current?.setFeaAnimationMode(next);}}
+              onSelectNode={(id, add) => {
+                const next = add ? (selectedNodeIds.includes(id) ? selectedNodeIds.filter((x) => x !== id) : [...selectedNodeIds, id]) : [id];
+                setSelectedNodeIds(next); setSelectedHit({ nodeId: id, faceId: 0 }); viewportRef.current?.setSelection(id, 0);
+              }}
+              onToggleVisibility={(id) => { const n = doc.nodes[id]; if (n) handleUpdateNode({ ...n, visible: !n.visible }, `Toggle ${n.name}`); }}
+              onDeleteNode={handleDeleteNode}
+              onRemoveConstraint={(id) => setStudy({ ...study, constraints: study.constraints.filter((c) => c.id !== id) })}
+              onRemoveLoad={(id) => setStudy({ ...study, loads: study.loads.filter((l) => l.id !== id) })}
+              onRemoveThermalBc={(id) => setStudy({ ...study, thermalSettings: { ...(study.thermalSettings ?? { referenceTempC: 20, boundaries: [] }), boundaries: (study.thermalSettings?.boundaries ?? []).filter((b) => b.id !== id) } })}
+              onSelectModeIndex={(idx) => { setActiveModeIndex(idx); if (activeMesh && activeModal) showModalMode(activeMesh, activeModal, idx); }}
+            />
+          )}
         </aside>
         <div onMouseDown={(e) => startResize("left", e.clientX)} className="w-1 cursor-col-resize bg-slate-900 hover:bg-sky-600/60" />
 
@@ -371,10 +380,13 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
             }}
             onStatusMessage={setStatus}
           />
-          {workspace === "simulate" && (
+          {(workspace === "simulate" || (workspace === "flange" && flangeViewport)) && (
             <FeaLegendHud
-              result={activeResult} mesh={activeMesh} strengthAvailable={nominalYieldPa(studyTargetMaterial(doc,study))!==null} controls={feaDisplay} animationMode={animationMode}
-              onChange={(next) => { setFeaDisplay(next); if (activeResult && activeMesh) {const style=buildStaticViewportStyle(doc,next,activeResult,activeMesh,study);if(next.shellSurface!==feaDisplay.shellSurface){syncPins([]);viewportRef.current?.setFeaResult(activeMesh,selectShellStressSurface(activeResult,next.shellSurface),style);}else viewportRef.current?.updateFeaStyle(style);} }}
+              result={workspace === "flange" ? (flangeViewport?.result ?? null) : activeResult}
+              mesh={workspace === "flange" ? (flangeViewport?.mesh ?? null) : activeMesh}
+              strengthAvailable={workspace === "flange" ? true : nominalYieldPa(studyTargetMaterial(doc,study))!==null}
+              controls={feaDisplay} animationMode={animationMode}
+              onChange={(next) => { setFeaDisplay(next); const m = workspace === "flange" ? flangeViewport?.mesh : activeMesh; const r = workspace === "flange" ? flangeViewport?.result : activeResult; if (r && m) { const style = buildStaticViewportStyle(doc,next,r,m,study); if (next.shellSurface!==feaDisplay.shellSurface) { syncPins([]); viewportRef.current?.setFeaResult(m,selectShellStressSurface(r,next.shellSurface),style); } else viewportRef.current?.updateFeaStyle(style); } }}
               onChangeAnimation={(m) => { setAnimationMode(m); viewportRef.current?.setFeaAnimationMode(m); }}
             />
           )}
@@ -392,50 +404,35 @@ export function App({ kernel, simulationActions }: AppProps = {}) {
 
         <div onMouseDown={(e) => startResize("right", e.clientX)} className="w-1 cursor-col-resize bg-slate-900 hover:bg-sky-600/60" />
         <aside style={{ width: rightWidthPx }} className="flex shrink-0 flex-col border-l border-slate-800 bg-slate-900/80">
-          {workspace === "model" ? (
+          {workspace === "flange" ? (
+            <Suspense fallback={<p className="p-3 text-xs text-slate-400">Loading flange results...</p>}><FlangeRightPanel loadFlangeActions={loadFlangeActions} /></Suspense>
+          ) : workspace === "model" ? (
             <PropertiesInspector
-              doc={doc} selectedNodeId={selectedNodeIds[0] ?? selectedHit?.nodeId ?? null}
-              selectedFaceId={selectedHit?.faceId ?? 0} selectedEdgeId={selectedHit?.edgeId ?? 0}
-              onUpdateNode={handleUpdateNode}
-              onRebuildPvSpec={handleRebuildPvSpec}
-              onOpenEquipmentBuilder={() => setEquipmentOpen(true)}
+              doc={doc} selectedNodeId={selectedNodeIds[0] ?? selectedHit?.nodeId ?? null} selectedFaceId={selectedHit?.faceId ?? 0} selectedEdgeId={selectedHit?.edgeId ?? 0}
+              onUpdateNode={handleUpdateNode} onRebuildPvSpec={handleRebuildPvSpec} onOpenEquipmentBuilder={() => setEquipmentOpen(true)}
               onAssignMaterialToNode={(nodeId, matId) => {
-                const node = doc.nodes[nodeId];
-                if (!node || !("materialId" in node)) return;
+                const node = doc.nodes[nodeId]; if (!node || !("materialId" in node)) return;
                 const preset = MATERIAL_PRESETS.find((m) => m.id === matId);
-                const forwardOps = [
-                  ...(preset && !(matId in doc.materials) ? [{ type: "setMaterial" as const, material: preset }] : []),
-                  { type: "setNode" as const, node: { ...node, materialId: matId } },
-                ];
-                historyManager.execute({ id: `mat_${Date.now().toString(36)}`, label: "Assign Material", forwardOps, inverseOps: [{ type: "setNode", node }] });
+                historyManager.execute({ id: `mat_${Date.now().toString(36)}`, label: "Assign Material", forwardOps: [...(preset && !(matId in doc.materials) ? [{ type: "setMaterial" as const, material: preset }] : []), { type: "setNode" as const, node: { ...node, materialId: matId } }], inverseOps: [{ type: "setNode", node }] });
               }}
             />
           ) : (
-            <div className="flex flex-1 flex-col overflow-y-auto">
-              <Suspense fallback={<p>Loading analysis inspector...</p>}><SimulateInspector
-                doc={doc} selectedHit={selectedHit} kernel={kernel} onChooseFace={hit=>{setSelectedHit(hit);viewportRef.current?.setSelection(hit.nodeId,hit.faceId);}} study={study} progress={simProgress} errorText={simError} activeMesh={activeMesh} activeResult={activeResult} activeThermal={activeThermal}
-                simRunning={simRunning} evaluateSphericalWrc={simulationActions?.evaluateSphericalWrc} exportQuadraticSpool={simulationActions?.exportQuadraticSpool} inspectQuadraticCad={simulationActions?.inspectQuadraticCad} exportQuadraticShoe={simulationActions?.exportQuadraticShoe} exportQuadraticTrunnion={simulationActions?.exportQuadraticTrunnion} solveQuadratic={simulationActions?.solveQuadratic} exportBonded={simulationActions?.exportBonded}
-                onStudyChange={setStudy}
-                onRunSimulation={() => void handleRunSimulation()}
-                onCancelSimulation={() => simulationActions?.cancelActiveJob()}
-                onAssignMaterial={(material: MaterialSpec) => {
-                  historyManager.execute(assignStudyMaterialCommand(doc,study,material));
-                }}
-              /></Suspense>
-              {activeMesh && (
-                <PostProcessDrawer
-                  doc={doc} study={study} mesh={activeMesh} staticResult={activeResult} modalResult={activeModal}
-                  thermalResult={activeThermal} deformScale={feaDisplay.deformScale}
-                  sliceState={sliceState} activeSlice={activeSlice} sliceBusy={sliceBusy} onSliceChange={setSliceState}
-                  linearization={linearization} linBusy={linBusy} linError={linError}
-                  onRunLinearization={(a, b, n) => void handleRunLinearization(a, b, n)}
-                  pinnedProbes={pinnedProbes} pinModeEnabled={pinModeEnabled} onTogglePinMode={setPinModeEnabled}
-                  onRenamePin={(id, label) => syncPins(pinnedProbes.map((p) => (p.id === id ? { ...p, label } : p)))}
-                  onRemovePin={(id) => syncPins(pinnedProbes.filter((p) => p.id !== id))}
-                  onClearPins={() => syncPins([])}
-                />
-              )}
-            </div>
+            <SimulateRightPane
+              doc={doc} selectedHit={selectedHit} kernel={kernel} study={study} progress={simProgress} errorText={simError}
+              activeMesh={activeMesh} activeResult={activeResult} activeModal={activeModal} activeThermal={activeThermal}
+              deformScale={feaDisplay.deformScale} simRunning={simRunning} simulationActions={simulationActions}
+              sliceState={sliceState} activeSlice={activeSlice} sliceBusy={sliceBusy} linearization={linearization}
+              linBusy={linBusy} linError={linError} pinnedProbes={pinnedProbes} pinModeEnabled={pinModeEnabled}
+              onChooseFace={(hit) => { setSelectedHit(hit); viewportRef.current?.setSelection(hit.nodeId, hit.faceId); }}
+              onStudyChange={setStudy} onRunSimulation={() => void handleRunSimulation()}
+              onCancelSimulation={() => simulationActions?.cancelActiveJob()}
+              onAssignMaterial={(material: MaterialSpec) => historyManager.execute(assignStudyMaterialCommand(doc, study, material))}
+              onSliceChange={setSliceState} onRunLinearization={(a, b, n) => void handleRunLinearization(a, b, n)}
+              onTogglePinMode={setPinModeEnabled}
+              onRenamePin={(id, label) => syncPins(pinnedProbes.map((p) => (p.id === id ? { ...p, label } : p)))}
+              onRemovePin={(id) => syncPins(pinnedProbes.filter((p) => p.id !== id))}
+              onClearPins={() => syncPins([])}
+            />
           )}
         </aside>
       </div>

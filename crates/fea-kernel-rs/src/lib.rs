@@ -1,4 +1,15 @@
 pub mod support_reaction_audit;
+pub mod code_checks;
+pub mod flange_db;
+pub mod flange_viii2_416;
+pub mod flange_mesh;
+pub mod flange_occt_spec;
+pub mod flange_contact;
+pub mod flange_ccx_export;
+pub mod flange_special_profile;
+pub mod flange_special_assembly;
+#[cfg(feature = "wasm")]
+pub mod flange_wasm;
 pub mod elements;
 pub mod frames;
 mod rigid_ring;

@@ -21,7 +21,8 @@
       "@g3d/kernel-occt": ["./packages/kernel-occt/src/index.ts"],
       "@g3d/mesher-gmsh": ["./packages/mesher-gmsh/src/index.ts"],
       "@g3d/solver-fea": ["./packages/solver-fea/src/index.ts"],
-      "@g3d/exporter-fea": ["./packages/exporter-fea/src/index.ts"]
+      "@g3d/exporter-fea": ["./packages/exporter-fea/src/index.ts"],
+      "@g3d/flange-analysis": ["./packages/flange-analysis/src/index.ts"]
     }
   }
 }
