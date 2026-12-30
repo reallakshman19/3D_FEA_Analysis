@@ -10,6 +10,7 @@ export function shoeError(s:PvComponentSpec):string|null{
 function shapeError(s:PvComponentSpec):string|null{
  if(s.kind!=="pipe_shoe")return null;
  const d=s.shoe,r=s.innerDiameterM/2+s.wallThicknessM;
+ if(!(s.innerDiameterM>0&&s.wallThicknessM>0&&s.lengthM>0))return "The pipe needs a positive length, and a wall thinner than half its outside diameter.";
  if(d?.arrangement==="PARTS")return shoePartsError(d,carrierOf(s));
  if(d?.arrangement){
   if(!Number.isFinite(r)||r<=0||s.wallThicknessM<=0||!Number.isFinite(d.heightM)||d.heightM<=0||!Number.isFinite(d.weldLegM)||d.weldLegM<0)return "Invalid shoe or carrier dimensions.";

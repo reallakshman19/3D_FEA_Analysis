@@ -1,8 +1,7 @@
 import {VesselSkirtFields} from "./VesselSkirtFields";
-import {ShoeFields} from "./ShoeFields";
 import {ShoeMismatchNotice} from "./ShoeMismatchNotice";
 import type { DisplayUnit, Generic3dDocument, MaterialSpec, SolidNode } from "@g3d/core-contracts";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { NozzleOnShellFields } from "./NozzleOnShellFields";
 import { PvCodeSummaryCard } from "./PvCodeSummaryCard";
 import { readPvSpecFromNode, type PvComponentSpec } from "./pvPipingBuilder";
@@ -16,6 +15,8 @@ import {
   type PressureUnit,
 } from "./pvPipingLibrary";
 import { displayToMeters, metersToDisplay } from "./units";
+
+const ShoeFields=lazy(()=>import("./ShoeFields").then(m=>({default:m.ShoeFields})));
 
 export interface PvPipingInspectorSectionProps {
   doc: Generic3dDocument;
@@ -80,7 +81,7 @@ export function PvPipingInspectorSection({
         </div>
       )}
 
-      <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+      {spec.kind!=="pipe_shoe"&&<div className="grid grid-cols-3 gap-1.5 text-[10px]">
         <label className="flex flex-col gap-0.5">
           <span className="text-slate-400">ID ({displayUnit})</span>
           <input type="number" step={step} value={toLen(spec.innerDiameterM)}
@@ -99,7 +100,7 @@ export function PvPipingInspectorSection({
             onChange={(e) => Number(e.target.value) > 0 && commit({ ...spec, lengthM: fromLen(Number(e.target.value)) })}
             className="rounded border border-slate-700 bg-slate-950 px-1.5 py-1 font-mono text-[11px] text-slate-100" />
         </label>
-      </div>
+      </div>}
 
       {spec.kind === "pressure_vessel" && (
         <div className="grid grid-cols-2 gap-1.5 text-[10px]">
@@ -124,12 +125,12 @@ export function PvPipingInspectorSection({
 
       {spec.kind==="vessel_skirt"&&<VesselSkirtFields spec={spec} displayUnit={displayUnit} onChange={commit}/>}
       {spec.kind==="pipe_shoe"&&<ShoeMismatchNotice doc={doc} node={node} onRebuild={()=>commit(spec)}/>}
-      {spec.kind==="pipe_shoe"&&<ShoeFields key={node.id} spec={spec} displayUnit={displayUnit} onChange={commit}/>}
+      {spec.kind==="pipe_shoe"&&<Suspense fallback={<p>Loading shoe form…</p>}><ShoeFields key={node.id} spec={spec} displayUnit={displayUnit} onChange={commit}/></Suspense>}
       {spec.kind === "nozzle_on_shell" && (
         <NozzleOnShellFields spec={spec} displayUnit={displayUnit} onChange={commit} />
       )}
 
-      <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+      {spec.kind!=="pipe_shoe"&&<div className="grid grid-cols-3 gap-1.5 text-[10px]">
         <div className="flex flex-col gap-0.5">
           <div className="flex items-center justify-between text-slate-400">
             <span>P<sub>des</sub></span>
@@ -161,7 +162,7 @@ export function PvPipingInspectorSection({
             <option value={0.70}>0.70</option>
           </select>
         </label>
-      </div>
+      </div>}
 
       {spec.kind==="vessel_skirt"?<p>Thermal junction geometry; no pressure-code acceptance implied.</p>:<PvCodeSummaryCard spec={spec} material={material} displayUnit={displayUnit} pressureUnit={pUnit} />}
     </section>

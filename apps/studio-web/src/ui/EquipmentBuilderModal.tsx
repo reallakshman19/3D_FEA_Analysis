@@ -216,7 +216,7 @@ export function EquipmentBuilderModal({
                 </div>
               )}
 
-              <div className="grid grid-cols-3 gap-2">
+              {spec.kind!=="pipe_shoe"&&<div className="grid grid-cols-3 gap-2">
                 <label className="flex flex-col gap-1">
                   <span className="text-[10px] text-slate-400">Inside Dia ({displayUnit})</span>
                   <input type="number" step={step} value={toLen(spec.innerDiameterM)}
@@ -235,7 +235,7 @@ export function EquipmentBuilderModal({
                     onChange={(e) => setSpec({ ...spec, lengthM: fromLen(Number(e.target.value)) })}
                     className="rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-xs text-slate-100" />
                 </label>}
-              </div>
+              </div>}
 
               {spec.kind==="vessel_skirt"&&<VesselSkirtFields spec={spec} displayUnit={displayUnit} onChange={setSpec}/>}
               {spec.kind==="pipe_spool"&&<label className="flex flex-col gap-1 text-[11px]">Physical axisymmetric analysis sector
@@ -286,7 +286,7 @@ export function EquipmentBuilderModal({
                 </label>
               )}
 
-              <div className="grid grid-cols-3 gap-2">
+              {spec.kind!=="pipe_shoe"&&<div className="grid grid-cols-3 gap-2">
                 <div className="flex flex-col gap-1">
                   <div className="flex items-center justify-between text-[10px] text-slate-400">
                     <span>Design Pressure</span>
@@ -317,7 +317,7 @@ export function EquipmentBuilderModal({
                     <option value={0.70}>0.70 (No RT)</option>
                   </select>
                 </label>
-              </div>
+              </div>}
 
               {spec.kind==="nozzle_on_shell"&&<label className="flex flex-col gap-1 text-[10px]">Source and modelling assumptions<textarea aria-label="Source and modelling assumptions" value={spec.sourceBasis??""} onChange={e=>setSpec({...spec,sourceBasis:e.target.value})} className="rounded bg-slate-950 p-1" placeholder="Source dimensions, any missing values and explicit assumptions"/></label>}
               {spec.kind==="vessel_skirt"?<p>Vessel-skirt geometry; thermal secondary-stress benchmark only, not a vessel pressure-code check.</p>:spec.hostShape&&spec.hostShape!=="CYLINDER"?<p className="rounded border border-amber-800 p-2 text-amber-200">Curved shell: cylindrical UG-27 screen is not applicable. Use spherical WRC empirical and separately qualified physical FEA.</p>:<PvCodeSummaryCard spec={spec} material={selectedMat} displayUnit={displayUnit} pressureUnit={pUnit} />}

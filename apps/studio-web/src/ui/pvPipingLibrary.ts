@@ -1,6 +1,6 @@
 import type { Quat, Vec3 } from "@g3d/core-contracts";
 
-export type PipeScheduleName = "Sch 10S" | "Sch 40" | "Sch 80" | "Sch 160";
+export type PipeScheduleName = "Sch 10S" | "STD" | "Sch 40" | "XS" | "Sch 80" | "Sch 160";
 export type PressureUnit = "MPa" | "bar" | "psi" | "kPa";
 
 export interface PipeScheduleSpec {
@@ -14,19 +14,21 @@ export interface PipeScheduleSpec {
  * Standard ASME B36.10M / B36.19M Pipe Dimensions (OD & Wall Thickness in mm).
  */
 export const PIPE_SCHEDULE_TABLE: ReadonlyArray<PipeScheduleSpec> = [
-  { nps: "2\"", dnMm: 50, odMm: 60.3, schedules: { "Sch 10S": 2.77, "Sch 40": 3.91, "Sch 80": 5.54, "Sch 160": 8.74 } },
-  { nps: "3\"", dnMm: 80, odMm: 88.9, schedules: { "Sch 10S": 3.05, "Sch 40": 5.49, "Sch 80": 7.62, "Sch 160": 11.13 } },
-  { nps: "4\"", dnMm: 100, odMm: 114.3, schedules: { "Sch 10S": 3.05, "Sch 40": 6.02, "Sch 80": 8.56, "Sch 160": 13.49 } },
-  { nps: "6\"", dnMm: 150, odMm: 168.3, schedules: { "Sch 10S": 3.40, "Sch 40": 7.11, "Sch 80": 10.97, "Sch 160": 18.26 } },
-  { nps: "8\"", dnMm: 200, odMm: 219.1, schedules: { "Sch 10S": 3.76, "Sch 40": 8.18, "Sch 80": 12.70, "Sch 160": 23.01 } },
-  { nps: "10\"", dnMm: 250, odMm: 273.1, schedules: { "Sch 10S": 4.19, "Sch 40": 9.27, "Sch 80": 15.09, "Sch 160": 28.58 } },
-  { nps: "12\"", dnMm: 300, odMm: 323.9, schedules: { "Sch 10S": 4.57, "Sch 40": 10.31, "Sch 80": 17.48, "Sch 160": 33.32 } },
-  { nps: "16\"", dnMm: 400, odMm: 406.4, schedules: { "Sch 10S": 4.78, "Sch 40": 12.70, "Sch 80": 21.44, "Sch 160": 40.49 } },
-  { nps: "20\"", dnMm: 500, odMm: 508.0, schedules: { "Sch 10S": 5.54, "Sch 40": 15.09, "Sch 80": 26.19, "Sch 160": 50.01 } },
-  { nps: "24\"", dnMm: 600, odMm: 609.6, schedules: { "Sch 10S": 6.35, "Sch 40": 17.48, "Sch 80": 30.96, "Sch 160": 59.54 } },
+  { nps: "2\"", dnMm: 50, odMm: 60.3, schedules: { "Sch 10S": 2.77, "STD": 3.91, "Sch 40": 3.91, "XS": 5.54, "Sch 80": 5.54, "Sch 160": 8.74 } },
+  { nps: "3\"", dnMm: 80, odMm: 88.9, schedules: { "Sch 10S": 3.05, "STD": 5.49, "Sch 40": 5.49, "XS": 7.62, "Sch 80": 7.62, "Sch 160": 11.13 } },
+  { nps: "4\"", dnMm: 100, odMm: 114.3, schedules: { "Sch 10S": 3.05, "STD": 6.02, "Sch 40": 6.02, "XS": 8.56, "Sch 80": 8.56, "Sch 160": 13.49 } },
+  { nps: "6\"", dnMm: 150, odMm: 168.3, schedules: { "Sch 10S": 3.40, "STD": 7.11, "Sch 40": 7.11, "XS": 10.97, "Sch 80": 10.97, "Sch 160": 18.26 } },
+  { nps: "8\"", dnMm: 200, odMm: 219.1, schedules: { "Sch 10S": 3.76, "STD": 8.18, "Sch 40": 8.18, "XS": 12.70, "Sch 80": 12.70, "Sch 160": 23.01 } },
+  { nps: "10\"", dnMm: 250, odMm: 273.1, schedules: { "Sch 10S": 4.19, "STD": 9.27, "Sch 40": 9.27, "XS": 12.70, "Sch 80": 15.09, "Sch 160": 28.58 } },
+  { nps: "12\"", dnMm: 300, odMm: 323.9, schedules: { "Sch 10S": 4.57, "STD": 9.53, "Sch 40": 10.31, "XS": 12.70, "Sch 80": 17.48, "Sch 160": 33.32 } },
+  { nps: "14\"", dnMm: 350, odMm: 355.6, schedules: { "Sch 10S": 4.78, "STD": 9.53, "Sch 40": 11.13, "XS": 12.70, "Sch 80": 19.05, "Sch 160": 35.71 } },
+  { nps: "16\"", dnMm: 400, odMm: 406.4, schedules: { "Sch 10S": 4.78, "STD": 9.53, "Sch 40": 12.70, "XS": 12.70, "Sch 80": 21.44, "Sch 160": 40.49 } },
+  { nps: "18\"", dnMm: 450, odMm: 457.0, schedules: { "Sch 10S": 4.78, "STD": 9.53, "Sch 40": 14.27, "XS": 12.70, "Sch 80": 23.83, "Sch 160": 45.24 } },
+  { nps: "20\"", dnMm: 500, odMm: 508.0, schedules: { "Sch 10S": 5.54, "STD": 9.53, "Sch 40": 15.09, "XS": 12.70, "Sch 80": 26.19, "Sch 160": 50.01 } },
+  { nps: "24\"", dnMm: 600, odMm: 609.6, schedules: { "Sch 10S": 6.35, "STD": 9.53, "Sch 40": 17.48, "XS": 12.70, "Sch 80": 30.96, "Sch 160": 59.54 } },
 ];
 
-export const PIPE_SCHEDULES: ReadonlyArray<PipeScheduleName> = ["Sch 10S", "Sch 40", "Sch 80", "Sch 160"];
+export const PIPE_SCHEDULES: ReadonlyArray<PipeScheduleName> = ["Sch 10S", "STD", "Sch 40", "XS", "Sch 80", "Sch 160"];
 
 export function lookupPipeDimensionsM(nps: string, schedule: PipeScheduleName): { odM: number; wtM: number; idM: number } {
   const row = PIPE_SCHEDULE_TABLE.find((r) => r.nps === nps) ?? PIPE_SCHEDULE_TABLE[3]; // default NPS 6"
@@ -34,6 +36,15 @@ export function lookupPipeDimensionsM(nps: string, schedule: PipeScheduleName): 
   const odM = row.odMm * 0.001;
   const wtM = wtMm * 0.001;
   return { odM, wtM, idM: Math.max(0.004, odM - 2 * wtM) };
+}
+
+/** Standard size of a pipe from its dimensions, or undefined for a custom one. The
+ * stored schedule wins where two names share a wall (STD and Sch 40 up to NPS 10). */
+export function matchPipeSize(odM: number, wtM: number, preferred?: PipeScheduleName): { nps?: string; schedule?: PipeScheduleName } {
+  const row = PIPE_SCHEDULE_TABLE.find((r) => Math.abs(r.odMm - odM * 1000) < 0.1);
+  if (!row) return {};
+  const same = (s: PipeScheduleName) => Math.abs(row.schedules[s] - wtM * 1000) < 0.006;
+  return { nps: row.nps, schedule: preferred && same(preferred) ? preferred : PIPE_SCHEDULES.find(same) };
 }
 
 const PA_PER_PRESSURE_UNIT: Record<PressureUnit, number> = {

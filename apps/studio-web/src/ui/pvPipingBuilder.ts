@@ -103,6 +103,7 @@ function specToMetadata(spec: PvComponentSpec): MetadataMap {
     pvRepadThickM: spec.repadThicknessM,
     pvDesignPressurePa: spec.designPressurePa,
     pvCaM: spec.corrosionAllowanceM,
+    ...(spec.millTolerancePct!==undefined?{pvMillTolPct:spec.millTolerancePct}:{}),
     pvSourceBasis:spec.sourceBasis??"",
     pvJointEff: spec.jointEfficiency,
   };
@@ -146,6 +147,7 @@ export function readPvSpecFromNode(node: SolidNode): PvComponentSpec | null {
     repadThicknessM: typeof m.pvRepadThickM === "number" ? m.pvRepadThickM : base.repadThicknessM,
     designPressurePa: typeof m.pvDesignPressurePa === "number" ? m.pvDesignPressurePa : base.designPressurePa,
     corrosionAllowanceM: typeof m.pvCaM === "number" ? m.pvCaM : base.corrosionAllowanceM,
+    millTolerancePct:typeof m.pvMillTolPct==="number"?m.pvMillTolPct:undefined,
     sourceBasis:typeof m.pvSourceBasis==="string"?m.pvSourceBasis:undefined,
     jointEfficiency: typeof m.pvJointEff === "number" ? m.pvJointEff : base.jointEfficiency,
   };

@@ -36,10 +36,12 @@ export function kelloggLineStress(f:{fL:number;fC:number;fA:number},R:number,t:n
  const shape=Math.sqrt(R)/t**1.5,k=thermal?1:1.5;
  return {SL:1.17*(f.fL+1.5*f.fA)*shape+P*R/(2*T),SC:(f.fL===0&&f.fC===0?1.75*f.fA:1.17*(Math.hypot(f.fL,k*f.fC)+1.5*f.fA))*shape+P*R/T};
 }
+/** Pipe wall left for strength: nominal less mill under-tolerance, less corrosion. */
+export const reducedWall=(nominal:number,millTolerancePct:number,corrosion:number)=>nominal*(1-millTolerancePct/100)-corrosion;
 export function calculateShoeHand(i:ShoeHandInput){
  if(!i.plates.length||i.plates.length>30||i.plates.some(p=>![p.x,p.z,p.length,p.thickness].every(Number.isFinite)||!(p.length>0&&p.thickness>0)))throw Error("Each plate needs explicit finite geometry.");
  if(![i.outerDiameter,i.wall,i.corrosion,i.millTolerancePct,i.height,i.leg,i.W,i.WL,i.WC,i.pressure,i.Sc,i.Sh,i.factorCold,i.factorHot,i.shoeAllowable].every(Number.isFinite)||!(i.outerDiameter>2*i.wall&&i.wall>0&&i.height>0&&i.leg>0&&i.Sc>0&&i.Sh>0&&i.shoeAllowable>0)||i.corrosion<0||i.millTolerancePct<0||i.millTolerancePct>=100||i.pressure<0||i.factorCold<0||i.factorHot<0)throw Error("Complete the explicit valid material, load and wall inputs.");
- const wall=i.wall*(1-i.millTolerancePct/100)-i.corrosion;if(!(wall>0))throw Error("Effective pipe wall is not positive.");
+ const wall=reducedWall(i.wall,i.millTolerancePct,i.corrosion);if(!(wall>0))throw Error("Effective pipe wall is not positive.");
  if(i.pad&&(![i.pad.length,i.pad.width,i.pad.thickness,i.pad.millTolerancePct].every(Number.isFinite)||!(i.pad.length>0&&i.pad.width>0&&i.pad.thickness>0)||i.pad.millTolerancePct<0||i.pad.millTolerancePct>=100))throw Error("Invalid pad inputs.");
  const lines=i.plates.flatMap(p=>{
   const offsets=p.bothFaces?[-p.thickness/2,p.thickness/2]:[0];

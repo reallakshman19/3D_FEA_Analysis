@@ -15,7 +15,7 @@ def author(page,case):
         title="Quadratic spool mesh · external torsion benchmark"
     elif case=="shoe":
         page.get_by_role("button",name="Pipe Shoe (Web + Gussets)").click()
-        inputs=[("Inside Dia (mm)",254.51),("Wall Thick t (mm)",9.27),("Run / Shell L (mm)",950),("Web length (mm)",300),("Web thickness (mm)",10),("Gusset span (mm)",120),("Gusset thickness (mm)",10),("Gusset center spacing (mm)",300),("Shoe height from carrier OD (mm)",200),("Pad length (mm)",400),("Pad arc width (mm)",300),("Pad thickness (mm)",9.27),("Weld leg (source station metadata) (mm)",6)]
+        inputs=[("Inside Dia (mm)",254.51),("Wall Thick t (mm)",9.27),("Run / Shell L (mm)",950),("Web length (mm)",300),("Web thickness (mm)",10),("Gusset span (mm)",120),("Gusset thickness (mm)",10),("Gusset center spacing (mm)",300),("Shoe height from carrier OD (mm)",200),("Pad length (mm)",400),("Pad arc width (mm)",300),("Pad thickness (mm)",9.27),("Weld leg, unless set per weld (mm)",6)]
         title="Quadratic padded E shoe · symmetric W benchmark"
     else:
         page.get_by_role("button",name="Nozzle / Trunnion / Lug on Shell").click();page.get_by_label("Attachment Type").select_option("trunnion");page.get_by_label("Trunnion construction",exact=True).select_option("HOLLOW")

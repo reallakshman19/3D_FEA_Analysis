@@ -1,4 +1,4 @@
-import {evenShoePlates,isEvenShoe,shoePad,shoePartsError,shoePlateCounts,toShoeParts,type ShoeArrangement,type ShoeCarrier,type ShoeDimensions,type ShoePlatePlan,type ShoeWelds,type ShoeWeldType} from "@g3d/core-contracts";
+import {evenShoePlates,isEvenShoe,shoePad,shoePartsError,shoePlateBounds,shoePlateCounts,shoePlates,toShoeParts,type ShoeArrangement,type ShoeCarrier,type ShoeDimensions,type ShoePlatePlan,type ShoeWelds,type ShoeWeldType} from "@g3d/core-contracts";
 /** Every edit returns a new shoe; benchmark layouts turn into a parts list only
  * when the edit can no longer be described by the benchmark layout. */
 export type ShoeLayoutChoice="padded"|ShoeArrangement|"PARTS"|"two-webs";
@@ -17,6 +17,11 @@ export function setShoeSize(d:ShoeDimensions,key:keyof ShoeDimensions,value:numb
  const n=shoePlateCounts(d);return {...next,plates:evenShoePlates(next,n.webs,n.gussets)};
 }
 export function setShoePad(d:ShoeDimensions,on:boolean):ShoeDimensions{return Boolean(shoePad(d))===on?d:{...toShoeParts(d),pad:on};}
+/** Pad grown, never shrunk, so that every plate sits on it with `marginM` to spare. */
+export function growShoePad(d:ShoeDimensions,c:ShoeCarrier,marginM=.025):ShoeDimensions{
+ const b=shoePlateBounds(shoePlates(d)),up=(v:number)=>Math.ceil(v*1000-1e-6)/1000,x=Math.max(-b.xMin,b.xMax),z=Math.max(-b.zMin,b.zMax),top=c.outerRadiusM+d.padThicknessM;
+ return {...d,padLengthM:Math.max(d.padLengthM,up(2*(x+marginM))),padArcWidthM:Math.max(d.padArcWidthM,up(2*(c.outerRadiusM*Math.asin(Math.min(1,z/top))+marginM)))};
+}
 export function editShoePlate(d:ShoeDimensions,id:string,change:Partial<ShoePlatePlan>):ShoeDimensions{const p=toShoeParts(d);return {...p,plates:p.plates!.map(a=>a.id===id?{...a,...change}:a)};}
 export function removeShoePlate(d:ShoeDimensions,id:string):ShoeDimensions{const p=toShoeParts(d);return {...p,plates:p.plates!.filter(a=>a.id!==id)};}
 /** Adds a plate at the first free position, or returns null when there is none. */

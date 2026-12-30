@@ -55,6 +55,8 @@ export interface PvComponentSpec {
   repadThicknessM: number;
   designPressurePa: number;
   corrosionAllowanceM: number;
+  /** Pipe wall under-tolerance in percent. Absent = not entered, which is not the same as zero. */
+  millTolerancePct?: number;
   sourceBasis?:string;
   jointEfficiency: number;
 }
