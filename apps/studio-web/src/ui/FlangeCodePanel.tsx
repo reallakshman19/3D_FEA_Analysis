@@ -15,7 +15,8 @@ import { FlangeReportCard } from "./FlangeReportCard";
 import type { FlangeDesign, FlangeUnits } from "../state/flangeTypes";
 import { useFlangeStore } from "../state/useFlangeStore";
 import { LoadCaseTable, PressureLimitsCard } from "./FlangeLoadCases";
-import { showNumber, unitName } from "./flangeUnits";
+import { currentTestGroups } from "./flangePressureTest";
+import { show, showNumber, unitName } from "./flangeUnits";
 import { EmptyNotice, PanelSection, StaleNotice, StatusBadge } from "./flangePanelParts";
 
 export interface FlangeCodePanelProps {
@@ -73,7 +74,10 @@ export function FlangeCodePanel({ actions, design, report, contact, contactStale
   const [condition, setCondition] = useState<"operating" | "seating">("operating");
   // Results of other inputs are not compared with the limits of these.
   const fea = contactStale ? null : contact;
-  const groups = useMemo(() => buildCodeComparison(design, report, fea, units), [design, report, fea, units]);
+  const { pressureTest, pressureTest3d, pressureTestError } = useFlangeStore();
+  const main = useMemo(() => buildCodeComparison(design, report, fea, units), [design, report, fea, units]);
+  const testGroups = useMemo(() => currentTestGroups(pressureTest, pressureTest3d, units), [pressureTest, pressureTest3d, units]);
+  const groups = [...main, ...testGroups];
   const versus = fea ? buildRuleVersusFea(report, fea, condition) : [];
   const ratingGroup = groups.find((g) => g.id === "rating");
   const gasketGroup = groups.find((g) => g.id === "gasket");
@@ -118,10 +122,21 @@ export function FlangeCodePanel({ actions, design, report, contact, contactStale
               </td>
               <td className="text-right">
                 {fea
-                  ? <StatusBadge status={groups.filter((g) => g.id.startsWith("fea")).map(worst).reduce((a, b) => (a === "fail" || b === "fail" ? "fail" : a === "open" || b === "open" ? "open" : "pass"))} />
+                  ? <StatusBadge status={main.filter((g) => g.id.startsWith("fea")).map(worst).reduce((a, b) => (a === "fail" || b === "fail" ? "fail" : a === "open" || b === "open" ? "open" : "pass"))} />
                   : <span className="text-[10px] text-slate-400">not run</span>}
               </td>
             </tr>
+            {(testGroups.length > 0 || pressureTestError) && (
+              <tr>
+                <td className="py-0.5">
+                  Pressure test
+                  <span className="block text-[10px] text-slate-400">
+                    {pressureTest ? `At ${show(pressureTest.pressurePa / 1e6, "MPa", units, 2)}${testGroups.length > 1 ? ", with its 3D analysis" : ", without a 3D analysis"}` : "Inputs are missing"}
+                  </span>
+                </td>
+                <td className="text-right align-top"><StatusBadge status={pressureTest ? worst({ ...testGroups[0], rows: testGroups.flatMap((g) => g.rows) }) : "open"} /></td>
+              </tr>
+            )}
             {gasketGroup && (
               <tr>
                 <td className="py-0.5">Gasket tightness and crushing (not a code rule)</td>

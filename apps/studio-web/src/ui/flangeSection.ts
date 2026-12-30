@@ -245,7 +245,7 @@ export function ownCopy(d: FlangeDesign): Patch {
 
 const OWN_FLANGE = {
   flangeType: "weldNeck", pressureAuto: false, corrosionMm: 0, useCustomGasket: true, dimensionOverridesMm: {}, boltCountTyped: null, boltSizeTyped: null,
-  coverThicknessMm: null,
+  coverThicknessMm: null, testCoverMm: null,
 } satisfies Patch;
 
 export interface BlankFlange { boreMm: number; wallMm: number; pressureMpa: number }

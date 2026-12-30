@@ -31,7 +31,7 @@ export interface ComparisonRow {
 }
 
 export interface ComparisonGroup {
-  id: "rating" | "operating" | "seating" | "pipeWall" | "gasket" | "feaOperating" | "feaSeating";
+  id: "rating" | "operating" | "seating" | "pipeWall" | "gasket" | "feaOperating" | "feaSeating" | "test" | "feaTest";
   title: string;
   note?: string;
   rows: ComparisonRow[];
@@ -39,7 +39,7 @@ export interface ComparisonGroup {
 
 const FINITE = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v);
 
-function row(
+export function row(
   label: string, basis: string, unit: CheckUnit, calculated: number | null, limit: number | null,
   limitKind: "max" | "min" = "max",
 ): ComparisonRow {
@@ -69,7 +69,7 @@ const RULE_UNITS: Record<FlangeRuleCheckResult["quantity"], [factor: number, uni
   areaM2: [1e6, "mm²"], stressPa: [1e-6, "MPa"], lengthM: [1e3, "mm"], dimensionless: [1, ""],
 };
 
-function ruleRow(rule: FlangeRuleCheckResult): ComparisonRow {
+export function ruleRow(rule: FlangeRuleCheckResult): ComparisonRow {
   const [, label, basis] = RULE_LABELS.find(([suffix]) => rule.ruleId.endsWith(suffix)) ?? ["", rule.ruleId, rule.ruleCitation];
   const [factor, unit] = RULE_UNITS[rule.quantity];
   const scale = (v: number | null) => (v === null ? null : v * factor);
@@ -101,10 +101,10 @@ const SCL_LABELS: Record<string, string> = {
   SCL_COVER_AT_GASKET: "Cover inside the gasket",
   SCL_COVER_AT_BOLTS: "Cover between gasket and bolts",
 };
-const onCover = (s: Part5SclLinearizedResult) => s.sclId.startsWith("SCL_COVER_");
+export const onCover = (s: Part5SclLinearizedResult) => s.sclId.startsWith("SCL_COVER_");
 export const sclLabel = (id: string): string => SCL_LABELS[id] ?? id.replace(/^SCL_/, "").replaceAll("_", " ").toLowerCase();
 
-const linearizedMax = (s: Part5SclLinearizedResult) => Math.max(s.membranePlusBendingStartPa, s.membranePlusBendingEndPa);
+export const linearizedMax = (s: Part5SclLinearizedResult) => Math.max(s.membranePlusBendingStartPa, s.membranePlusBendingEndPa);
 
 /** Energy error above which the solver asks for a finer mesh. */
 export const MESH_ERROR_TARGET_PCT = 5;

@@ -1,6 +1,6 @@
 import { flangeBoreM, slipOnFrontLegM } from "@g3d/core-contracts";
 import type { FlangeContactStepResult, FlangeContactStudyReport, FlangeTet10Mesh, FlangeViii2416Report } from "@g3d/core-contracts";
-import type { FlangeDesign, FlangeReportInfo, FlangeUnits, LoadCase3d, LoadCaseCheck, MeshCheckResult, PressureLimits } from "../state/flangeTypes";
+import type { FlangeDesign, FlangeReportInfo, FlangeUnits, LoadCase3d, LoadCaseCheck, MeshCheckResult, PressureLimits, PressureTest } from "../state/flangeTypes";
 import {
   buildCodeComparison, MESH_ERROR_TARGET_PCT, meshQualityRows, sclLabel, solutionQualityRows,
   type CheckStatus, type ComparisonGroup, type QualityRow,
@@ -8,6 +8,7 @@ import {
 import { acceptedByRating } from "./flangeDefaults";
 import { describeMesh, meshConfigOf, meshKey, newCoverMm } from "./flangeDesign";
 import { pipeWallCounts, pipingText } from "./flangePiping";
+import { TEST_RULES, testFormula } from "./flangePressureTest";
 import { sectionDrawing, stressPlot } from "./flangeReportDrawings";
 import { formatNumber, formulaHtml, symbolHtml, workedCalculation, type CalcSection } from "./flangeWorkedCalc";
 import { show, showLength, unitName } from "./flangeUnits";
@@ -25,6 +26,10 @@ export interface FlangeReportInput {
   limits: PressureLimits | null;
   loadCases: LoadCaseCheck[];
   loadCase3d: Record<string, LoadCase3d>;
+  /** The pressure test, where it is switched on, with its checks. */
+  test?: PressureTest | null;
+  testProblem?: string | null;
+  testGroups?: ComparisonGroup[];
   date: Date;
 }
 
@@ -105,6 +110,30 @@ function meshCheckHtml(check: MeshCheckResult, units: FlangeUnits): string {
       worst <= MESH_ERROR_TARGET_PCT ? ", so this mesh is fine enough for these lines." : ". Use smaller elements before relying on these stresses."}</p>`;
 }
 
+/** The steps of the 4.16 calculation that the test pressure changes. */
+const TEST_STEPS = ["H", "Hp", "Wo", "WE", "Am", "HD", "HT", "HG", "MoE", "MP", "Mo", "SHo", "SRo", "STo", "Jo", "tco"];
+
+function pressureTestHtml(t: PressureTest, groups: ComparisonGroup[], units: FlangeUnits): string {
+  const mpa = (pa: number) => quantity(pa / 1e6, "MPa", units);
+  const { design: d } = t;
+  const calc = workedCalculation(d, t.report);
+  const steps = calc?.sections.flatMap((s) => s.steps).filter((s) => TEST_STEPS.includes(s.symbol)) ?? [];
+  return table([], [
+    ["Test", `With ${t.gas ? "gas" : "water"} at ${mpa(t.pressurePa)} and ${show(t.temperatureC, "°C", units, 0)}`],
+    ["Smallest test pressure", t.smallestPa === null ? "Not known, an allowable stress is missing"
+      : `${mpa(t.smallestPa)}<small>${esc(TEST_RULES[t.code].label)} ${TEST_RULES[t.code][t.gas ? "gas" : "water"].paragraph}: ${esc(testFormula(t))}, with P = ${mpa(Math.abs(t.designPressurePa))} and ST/S = ${formatNumber(t.stressRatio!)}</small>`],
+    ["Yield strength of the flange, S<sub>y</sub>", mpa(t.yieldPa)],
+    ["Other side of the joint", d.spec.blindCover ? `Blind cover, ${showLength(d.spec.blindCover.thicknessM, units)} thick${t.addedCover ? ", for the test only" : ""}` : "The same flange"],
+    ["Loads from the piping", pipingLoadsOf(d) ? "As in service" : "None"],
+    ["Bolts", "Tightened as in service"],
+  ]) + groups.map((g) => `<h3>${esc(g.title)}</h3>${checkTable(g, units)}${g.note ? `<p>${esc(g.note)}</p>` : ""}`).join("") +
+    (steps.length > 0 ? `<p>The formulas are those of the calculation above, with the test pressure. S<sub>fo</sub> is the share of the yield strength allowed in a test and S<sub>bo</sub> twice the design stress of the bolts. Values that the test does not change are in that calculation.</p>${
+      calcTable({ title: "Steps with the test pressure", steps })}${calc!.largestDifference < 1e-6 ? "" : `<p><strong class="fail">These steps differ from the solver. Do not use this report before that is explained.</strong></p>`}` : "");
+}
+
+const pipingLoadsOf = (d: FlangeDesign): boolean =>
+  d.input416.loads.externalAxialForceN !== 0 || d.input416.loads.externalBendingMomentNm !== 0 || d.piping.shearN !== 0 || d.piping.torsionNm !== 0;
+
 /** Two short rows side by side. */
 const pairs = (rows: string[][]) => {
   const half = Math.ceil(rows.length / 2);
@@ -160,6 +189,7 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
   const celsius = (v: number) => show(v, "°C", units, Number.isInteger(v) ? 0 : 1);
 
   const gasketRows = group("gasket");
+  const testGroups = input.testGroups ?? [];
   const caseStatus = (c: LoadCaseCheck) => worstOf([c.status, ...(input.loadCase3d[c.key] ? [input.loadCase3d[c.key].status] : [])]);
 
   const summary: string[][] = [
@@ -169,6 +199,8 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
     ...(tight ? [["Bolt tightening (not a code rule)", `${percent(Math.max(...tightUse))} of the limit used here`, badge(worstOf(tight.checks.map((c) => statusOf(c.value, c.limit))))]] : []),
     ...(gasketRows ? [["Gasket tightness and crushing (not a code rule)", "", badge(state(gasketRows))]] : []),
     ...(input.loadCases.length > 0 ? [["Other load cases", input.loadCases.map((c) => esc(c.name)).join(", "), badge(worstOf(input.loadCases.map(caseStatus)))]] : []),
+    ...(input.test ? [["Pressure test", `At ${q(input.test.pressurePa / 1e6, "MPa")}, ${testGroups.length > 1 ? "with its 3D analysis" : "without a 3D analysis"}`, badge(worstOf(testGroups.flatMap((x) => x.rows.map((r) => r.status))))]] : []),
+    ...(input.testProblem ? [["Pressure test", esc(input.testProblem), badge("open")]] : []),
     ["3D analysis against Part 5 limits", !contact ? "Not run for these inputs" : [
       meshErrorPct > MESH_ERROR_TARGET_PCT
         ? `Mesh error ${fixed(meshErrorPct)} %, above the ${MESH_ERROR_TARGET_PCT} % target: a first estimate only.` : `Mesh error ${fixed(meshErrorPct)} %.`,
@@ -333,9 +365,12 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
       (contact.advisories.length ? `<h3>Notes from the solver</h3>${list(contact.advisories.map(esc))}` : ""));
   }
 
+  if (input.test) section("Pressure test", pressureTestHtml(input.test, testGroups, units));
+
   section("Assumptions and limits", list([
     `Material values, flange dimensions and code rules have not been checked against controlled ASME copies. The code edition set is ${esc(report.codeEdition ?? "not given")}; the material tables are of 2013.`,
-    "Not covered: pressure test, fatigue, creep, thermal gradients, wind and earthquake, and leak rate.",
+    `Not covered: ${input.test ? "" : "pressure test, "}fatigue, creep, thermal gradients, wind and earthquake, and leak rate.`,
+    ...(input.test ? [`The test pressure${input.test.gas ? ", its stress limits for gas" : ""} and the stress limits of the test have not been checked against controlled ASME copies. The danger of brittle fracture in a cold test, the weight of the water and the pressure of the height of water are not in the check.`] : []),
     `The formulas of Para. 4.16 ${contact && !meshConfigOf(meshKey(d)).meshBoltHoles ? "and this 3D model" : ""} leave out the bolt holes, which make a real ring softer.`.replace("  ", " "),
     ...(d.entry ? [] : ["The room for the wrench follows TEMA Table D-5, not checked against a controlled copy."]),
     ...(d.entry && g.flangeType === "weldNeck" ? ["The hub fillet radius is an assumption unless it was typed from a drawing."] : []),

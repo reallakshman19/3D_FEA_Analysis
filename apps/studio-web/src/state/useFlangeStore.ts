@@ -14,7 +14,7 @@ import { create } from "zustand";
 import { forgetFlangeInputs, readFlangeInputs, readTemplates, withDefaults, writeFlangeInputs } from "./flangeStorage";
 import type {
   CatalogFormState, DesignFormState, FlangeDesign, FlangeReportInfo, FlangeTemplate, FlangeUnits, LoadCase, LoadCase3d, LoadCaseCheck,
-  MeshCheckResult, PressureLimits, SizedFlange, SizingOutcome, SpecialFormState,
+  MeshCheckResult, PressureLimits, PressureTest, SizedFlange, SizingOutcome, SpecialFormState,
 } from "./flangeTypes";
 
 export type FlangeSubMode = "catalog" | "design" | "special" | "lafea";
@@ -40,6 +40,10 @@ export interface FlangeWorkspaceState {
   /** 3D results of load cases by the `solveKey` they belong to. */
   loadCase3d: Record<string, LoadCase3d>;
   pressureLimits: PressureLimits | null;
+  pressureTest: PressureTest | null;
+  pressureTestError: string | null;
+  /** 3D run of a pressure test, with the `key` of the test it belongs to. */
+  pressureTest3d: { key: string; contact: FlangeContactStudyReport } | null;
   /** What the 3D view shows of a database or designed flange once it has a mesh. */
   view: FlangeView;
   sizing: SizingOutcome | null;
@@ -95,6 +99,8 @@ export interface FlangeWorkspaceState {
     limits: PressureLimits,
   ) => void;
   setDesignError: (message: string) => void;
+  setPressureTest: (test: PressureTest | null, problem: string | null) => void;
+  setPressureTest3d: (key: string, contact: FlangeContactStudyReport) => void;
   setMeshResult: (key: string, mesh: FlangeTet10Mesh, viewport: FlangeViewportArtifacts) => void;
   setSolveResult: (
     key: string,
@@ -169,6 +175,15 @@ export const INITIAL_CATALOG_FORM: CatalogFormState = {
   boltSizeTyped: null,
   matingBlind: false,
   coverThicknessMm: null,
+  testOn: false,
+  testCode: "viii2",
+  testGas: false,
+  testPressureAuto: true,
+  testPressureMpa: 0,
+  testTemperatureC: 20,
+  testPiping: false,
+  testCover: false,
+  testCoverMm: null,
 };
 
 const INITIAL_DESIGN_FORM: DesignFormState = {
@@ -258,6 +273,8 @@ export function cleanCatalogForm(saved: unknown): CatalogFormState {
     boltCountTyped: Number.isFinite(form.boltCountTyped) ? form.boltCountTyped : null,
     boltSizeTyped: typeof form.boltSizeTyped === "string" ? form.boltSizeTyped : null,
     coverThicknessMm: Number.isFinite(form.coverThicknessMm) ? form.coverThicknessMm : null,
+    testCoverMm: Number.isFinite(form.testCoverMm) ? form.testCoverMm : null,
+    testCode: ["viii2", "viii1", "b313"].includes(form.testCode) ? form.testCode : "viii2",
   };
 }
 
@@ -295,6 +312,9 @@ export const useFlangeStore = create<FlangeWorkspaceState>((set) => ({
   loadCaseChecks: [],
   loadCase3d: {},
   pressureLimits: null,
+  pressureTest: null,
+  pressureTestError: null,
+  pressureTest3d: null,
   view: "model",
   sizing: null,
   sizingError: null,
@@ -355,7 +375,9 @@ export const useFlangeStore = create<FlangeWorkspaceState>((set) => ({
   setDesign: (design, viii2Report, memoryEstimate, pressureLimits) =>
     set({ design, viii2Report, memoryEstimate, pressureLimits, designError: null }),
   setDesignError: (designError) =>
-    set({ design: null, viii2Report: null, memoryEstimate: null, pressureLimits: null, loadCaseChecks: [], designError }),
+    set({ design: null, viii2Report: null, memoryEstimate: null, pressureLimits: null, loadCaseChecks: [], pressureTest: null, pressureTestError: null, designError }),
+  setPressureTest: (pressureTest, pressureTestError) => set({ pressureTest, pressureTestError }),
+  setPressureTest3d: (key, contact) => set({ pressureTest3d: { key, contact }, busyLabel: null, errorText: null }),
   setMeshResult: (meshKey, mesh, viewport) =>
     set((s) => ({
       mesh,
