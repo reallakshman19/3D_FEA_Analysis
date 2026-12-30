@@ -12,7 +12,7 @@ export function matchShoeBenchmark(d:ShoeDimensions,c:ShoeCarrier,material?:{you
  const g=DATA.geometry;
  if(d.arrangement!=="PARTS"||d.welds?.beads||!material||!near(material.youngsModulusPa/DATA.E,1)||!near(material.poissonsRatio,DATA.nu))return null;
  if(!near(c.outerRadiusM,g.outerRadiusM)||!near(c.wallM,g.wallM)||!near(c.lengthM,g.lengthM)||!near(d.heightM,g.heightM)||!near(d.weldLegM,g.weldLegM))return null;
- if(d.welds?.legM&&Object.values(d.welds.legM).some(v=>!near(v,g.weldLegM))||d.welds?.type&&Object.values(d.welds.type).includes("groove"))return null;
+ if(d.welds?.legM&&Object.values(d.welds.legM).some(v=>!near(v,g.weldLegM))||d.welds?.type&&Object.values(d.welds.type).some(t=>t==="groove"||t==="partial"))return null;
  const pad=shoePad(d),plates=shoePlates(d);
  for(const [id,layout] of Object.entries(DATA.layouts)){
   if(Boolean(pad)!==layout.pad||pad&&!(near(pad.lengthM,g.padLengthM)&&near(pad.arcWidthM,g.padArcWidthM)&&near(pad.thicknessM,g.padThicknessM))||layout.plates.length!==plates.length)continue;

@@ -1,5 +1,5 @@
 import {useState,lazy,Suspense} from "react";
-const ShoeEmpiricalPanel=lazy(()=>import("./ShoeEmpiricalPanel")),ShoeMeshCheck=lazy(()=>import("./ShoeMeshCheck"));
+const ShoeEmpiricalPanel=lazy(()=>import("./ShoeEmpiricalPanel")),ShoeMeshCheck=lazy(()=>import("./ShoeMeshCheck")),ShoeWeldCheck=lazy(()=>import("./ShoeWeldCheck"));
 import {ShoeMismatchNotice} from "./ShoeMismatchNotice";
 import {ShoeBenchmarkTable} from "./ShoeBenchmarkTable";
 import {ShoeBaseMotionTable,ShoeLoadFields,completeShoeLoads,shoeLoadForm} from "./ShoeLoadFields";
@@ -23,7 +23,7 @@ export function shoeStressMesh(node:SolidNode):Pick<FeaStudySpec["meshSettings"]
 }
 export function ShoeStudyPanel({doc,node,study,result,mesh,errorText,onChange}:{doc:Generic3dDocument;node:SolidNode;study:FeaStudySpec;result:FeaResultPayload|null;mesh?:VolumeMeshPayload|null;errorText?:string|null;onChange:(s:FeaStudySpec)=>void}){
  const shoe=(()=>{try{return parseShoe(node.metadata?.pvShoe)}catch{return null}})(),isUnpadded=Boolean(shoe&&!shoePad(shoe)),custom=shoe?.arrangement==="PARTS";
- const [handOpen,H]=useState(false);
+ const [handOpen,H]=useState(false),[weldOpen,W]=useState(false);
  const [stationPlan,setStationPlan]=useState<ShoeWeldStation[]>(study.shoeStudy?.stationPlan??[]);
  const height=shoe?.heightM??0,[form,setForm]=useState(()=>shoeLoadForm(study.shoeStudy,attachmentGeometryKey(node),height)),[err,E]=useState("");
  const solved=result?.shoeStudyResult?.key===shoeResultKey(study)?result.shoeStudyResult:undefined,direction=study.shoeStudy?.direction;
@@ -39,5 +39,6 @@ export function ShoeStudyPanel({doc,node,study,result,mesh,errorText,onChange}:{
  {solved?.base&&<ShoeBaseMotionTable base={solved.base}/>}
  {solved?.benchmark&&<ShoeBenchmarkTable benchmark={solved.benchmark}/>}
  {solved?.hotSpots&&<details className="max-h-64 overflow-auto"><summary>Signed stress stations · {solved.hotSpots.filter(r=>r.hotSpotMpa!==null).length}/{solved.hotSpots.length} recovered (provisional)</summary><button type="button" onClick={()=>{const blob=new Blob([JSON.stringify({schema:"shoe-signed-stations/1",authority:"provisional shell or physical station screening",study:study.shoeStudy,result:solved},null,2)],{type:"application/json"}),u=URL.createObjectURL(blob),a=document.createElement("a");a.href=u;a.download="shoe-signed-station-receipt.json";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}}>Export signed station receipt (.JSON)</button><table className="w-full"><thead><tr><th>Point</th><th>0.4t</th><th>1.0t</th><th>Total MPa</th><th>Local MPa</th><th>Section MPa</th></tr></thead><tbody>{solved.hotSpots.map((r,i)=><tr key={i}><td>{r.id} {r.face}</td>{r.samples.map((s,i)=><td key={i} title={s?((s.pointM?.join(", ")??"")+" m; surface gap "+((s.surfaceGapM??0)*1000).toFixed(4)+" mm"):"Station held"}>{s?.stressMpa.toFixed(3)??"Held"}</td>)}<td>{r.hotSpotMpa?.toFixed(3)??"Held"}</td><td>{r.localHotSpotMpa?.toFixed(3)??"Held"}</td><td>{r.sectionLocalMpa?.toFixed(3)??"Held"}</td></tr>)}</tbody></table></details>}
+ {shoe&&<button type="button" onClick={()=>W(!weldOpen)} className="w-full border border-amber-700 rounded p-1">{weldOpen?"Close weld check":"Open weld check"}</button>}{shoe&&weldOpen&&<Suspense fallback={<p>Loading weld check…</p>}><ShoeWeldCheck key={node.id+attachmentGeometryKey(node)} shoe={shoe} carrier={{outerRadiusM:Number(node.metadata?.pvIdM)/2+Number(node.metadata?.pvWtM),wallM:Number(node.metadata?.pvWtM),lengthM:Number(node.metadata?.pvLengthM)}} loads={completeShoeLoads(form,height)}/></Suspense>}
  <button type="button" onClick={()=>H(!handOpen)} className="w-full border border-amber-700 rounded p-1">{handOpen?"Close empirical hand check":"Open empirical hand check"}</button>{handOpen&&<Suspense fallback={<p>Loading hand check…</p>}><ShoeEmpiricalPanel key={node.id+attachmentGeometryKey(node)} node={node} loads={completeShoeLoads(form,height)}/></Suspense>}{err&&<p role="alert">{err}</p>}</section>;
 }

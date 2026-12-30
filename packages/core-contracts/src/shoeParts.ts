@@ -81,5 +81,6 @@ export function parseShoeParts(x:ShoeDimensions):void{
  }else if(x.plates!==undefined||x.pad!==undefined)throw Error("Unexpected parts list on a benchmark shoe layout");
  if(x.welds===undefined)return;
  const w=x.welds as unknown,each=(v:unknown,ok:(a:unknown)=>boolean)=>v===undefined||own(v)&&Object.values(v).every(ok),positive=(a:unknown)=>typeof a==="number"&&Number.isFinite(a)&&a>0;
- if(!own(w)||w.off!==undefined&&!(Array.isArray(w.off)&&w.off.every(i=>typeof i==="string"))||!each(w.legM,positive)||!each(w.lengthM,positive)||!each(w.type,a=>a==="fillet"||a==="one-side"||a==="groove")||w.beads!==undefined&&typeof w.beads!=="boolean")throw Error("Invalid shoe weld settings");
+ const profile=(v:unknown)=>own(v)&&Object.entries(v).every(([k,a])=>k==="face"?a==="convex"||a==="concave":k==="sides"?a===1||a===2:k==="bevelDeg"?positive(a)&&(a as number)<90:k==="plateLegM"||k==="depthM"?positive(a):["faceM","gapM","penetrationM","rootFaceM"].includes(k)&&(a===0||positive(a)));
+ if(!own(w)||w.off!==undefined&&!(Array.isArray(w.off)&&w.off.every(i=>typeof i==="string"))||!each(w.legM,positive)||!each(w.lengthM,positive)||!each(w.type,a=>a==="fillet"||a==="one-side"||a==="groove"||a==="partial")||!each(w.profile,profile)||w.allowablePa!==undefined&&!positive(w.allowablePa)||w.beads!==undefined&&typeof w.beads!=="boolean")throw Error("Invalid shoe weld settings");
 }
