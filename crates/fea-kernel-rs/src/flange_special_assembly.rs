@@ -176,6 +176,9 @@ pub struct SpecialFlangeAssemblyReport {
 
 // ---------- Element K_e, Thermal Load Vector f_th, & 4-Point Thermo-Elastic Stress Recovery ----------
 
+/// Largest axial load difference between two mating bodies, as a fraction of the bolt preload.
+const MAX_AXIAL_IMBALANCE_FRACTION: f64 = 0.001;
+
 fn isotropic_d(e: f64, nu: f64) -> [[f64; 6]; 6] {
     let c = e / ((1.0 + nu) * (1.0 - 2.0 * nu));
     let d11 = c * (1.0 - nu);
@@ -635,18 +638,16 @@ fn measure_rotation_deg(mesh: &FlangeTet10Mesh, u_slice: &[f64]) -> f64 {
     }
 }
 
+/// Bulge of a solid cover: movement of its centre relative to its gasket ring, so that a rigid
+/// movement of the whole body does not count.
 fn detect_blind_center_deflection(mesh: &FlangeTet10Mesh, u_slice: &[f64]) -> Option<f64> {
-    let n_nodes = mesh.node_coords_f64.len() / 3;
-    let mut max_center = 0.0_f64;
-    let mut found = false;
-    for i in 0..n_nodes {
-        let r = mesh.node_coords_f64[i * 3].hypot(mesh.node_coords_f64[i * 3 + 1]);
-        if r < 1e-4 {
-            found = true;
-            max_center = max_center.max(u_slice[i * 3 + 2].abs());
-        }
-    }
-    if found { Some(max_center) } else { None }
+    let ring = mesh.named_regions.iter().find(|r| r.name == "gasket_contact_band")?;
+    let ring_uz = ring.node_indices.iter().map(|&n| u_slice[n as usize * 3 + 2]).sum::<f64>()
+        / ring.node_indices.len().max(1) as f64;
+    (0..mesh.node_coords_f64.len() / 3)
+        .filter(|&i| mesh.node_coords_f64[i * 3].hypot(mesh.node_coords_f64[i * 3 + 1]) < 1e-4)
+        .map(|i| (u_slice[i * 3 + 2] - ring_uz).abs())
+        .reduce(f64::max)
 }
 
 /// Unified 2-step nonlinear solver for Special / Non-Standard Flanges:
@@ -1019,6 +1020,16 @@ pub fn solve_special_flange_assembly(
     add_end_thrust_for_body(body_a, 0, 1.0, config, sec_frac, &mut rhs2_base);
     if let Some(b) = body_b_mating {
         add_end_thrust_for_body(b, n_nodes_a, -1.0, config, sec_frac, &mut rhs2_base);
+    }
+    // Internal thermal loads sum to zero, so the rest is what only the soft stabilizer would carry.
+    if is_two_body {
+        let net_axial_n = rhs2_base.iter().skip(2).step_by(3).sum::<f64>() / sec_frac;
+        if net_axial_n.abs() > MAX_AXIAL_IMBALANCE_FRACTION * config.total_bolt_preload_n {
+            return Err(SpecialAssemblyError::InvalidInput(format!(
+                "The axial loads on the two bodies differ by {:.1} kN. Both need the same gasket inside diameter, and an external axial force needs a pipe on each side.",
+                net_axial_n * 1e-3
+            )));
+        }
     }
 
     // Locked-bolt constitutive law with bolt free thermal growth `dL_bolt_th = L_b * eps_th_bolt`:
@@ -1467,6 +1478,7 @@ pub fn export_special_assembly_calculix_deck(
 mod tests {
     use super::*;
     use crate::flange_db::{resolve_catalog_flange, FlangeStandard, FlangeType, PipeSchedule};
+    use crate::flange_viii2_416::{GasketFacingColumn, GasketSpec416};
     use crate::flange_mesh::{
         generate_flange_tet10_mesh, FlangeLoadSymmetryHint, FlangeMeshConfig, FlangeMeshDensity,
         FlangeSectorMode,
@@ -1594,12 +1606,22 @@ mod tests {
 
         let body_a = generate_flange_tet10_mesh(&FlangeMeshConfig {
             geometry: wn_spec.clone(),
-            gasket: None,
+            gasket: Some(GasketSpec416 {
+                description: "Spiral wound".into(),
+                gasket_od_m: 0.1492,
+                gasket_id_m: 0.1207,
+                facing_column: GasketFacingColumn::ColumnIIFlatOrRf,
+                custom_b0_m: None,
+                gasket_factor_m: 3.0,
+                seating_stress_y_pa: 68.95e6,
+                self_energizing: false,
+            }),
             sector_mode: FlangeSectorMode::SingleBoltHalfSector,
             load_hint: FlangeLoadSymmetryHint::default(),
             density: FlangeMeshDensity::Coarse,
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
+            local_refinement: None,
         })
         .unwrap();
 

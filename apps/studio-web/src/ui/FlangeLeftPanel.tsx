@@ -1,12 +1,26 @@
 import type { FlangeUiActions } from "@g3d/core-contracts";
 import { useEffect, useState } from "react";
-import { useFlangeStore, type SpecialKindChoice } from "../state/useFlangeStore";
+import { useFlangeStore, type SpecialFormState, type SpecialKindChoice } from "../state/useFlangeStore";
 import { FlangeCatalogForm } from "./FlangeCatalogForm";
 import {
   exportSpecialArtifacts,
+  fillSpecialFromDatabase,
   runLafeaBenchmarkSuite,
   runSpecialAssemblySolve,
 } from "./flangeSpecialRunners";
+
+const SPECIAL_DIMENSIONS: [key: keyof SpecialFormState & string, label: string, kinds: SpecialKindChoice[]][] = [
+  ["outerRadiusMm", "Outer radius, mm", ["flatFaceMmc", "blind"]],
+  ["boreMm", "Bore, mm", ["flatFaceMmc", "reverse"]],
+  ["boltCircleMm", "Bolt circle, mm", ["flatFaceMmc", "blind", "reverse"]],
+  ["thicknessMm", "Thickness, mm", ["flatFaceMmc", "blind", "reverse"]],
+  ["gasketIdMm", "Gasket inside, mm", ["flatFaceMmc", "blind"]],
+  ["gasketOdMm", "Gasket outside, mm", ["flatFaceMmc", "blind"]],
+  ["hubSmallG0Mm", "Hub at the pipe g0, mm", ["flatFaceMmc"]],
+  ["hubLargeG1Mm", "Hub at the ring g1, mm", ["flatFaceMmc"]],
+  ["hubLengthMm", "Hub length, mm", ["flatFaceMmc"]],
+  ["boltCount", "Number of bolts", ["flatFaceMmc", "blind", "reverse"]],
+];
 
 export interface FlangeLeftPanelProps {
   loadFlangeActions: () => Promise<FlangeUiActions>;
@@ -42,6 +56,7 @@ export function FlangeLeftPanel({ loadFlangeActions }: FlangeLeftPanelProps) {
   }, [loadFlangeActions]);
 
   const busy = s.busyLabel !== null || actions === null;
+  const weldNecks = s.presets.filter((p) => p.flangeType === "weldNeck" && p.standard === "asmeB165Ed2020");
 
   return (
     <div className="flex h-full flex-col overflow-y-auto p-3 text-xs text-slate-200">
@@ -104,6 +119,31 @@ export function FlangeLeftPanel({ loadFlangeActions }: FlangeLeftPanelProps) {
               <option value="blind">Solid Blind Cover (Polar Core)</option>
             </select>
           </div>
+          <div>
+            <label className={LABEL} htmlFor="special-from-db">Take dimensions from a B16.5 flange</label>
+            <select id="special-from-db" value="" disabled={busy} className={INPUT}
+              onChange={(e) => {
+                const entry = weldNecks[Number(e.target.value)];
+                if (actions && entry) void fillSpecialFromDatabase(actions, entry);
+              }}>
+              <option value="" disabled>{s.specialForm.sourceFlange ?? "Choose size and class"}</option>
+              {weldNecks.map((p, i) => <option key={`${p.npsInch}-${p.pressureClass}`} value={i}>NPS {p.npsInch} Class {p.pressureClass}</option>)}
+            </select>
+          </div>
+          <details className="rounded border border-slate-800 bg-slate-950/40 px-2 py-1.5">
+            <summary className="cursor-pointer text-[11px] font-semibold">
+              Dimensions ({s.specialForm.sourceFlange ?? "typed"}, {s.specialForm.boltCount} × {s.specialForm.boltSizeIn} in. bolts)
+            </summary>
+            <div className="grid grid-cols-2 gap-2 pt-2">
+              {SPECIAL_DIMENSIONS.filter(([, , kinds]) => kinds.includes(s.specialForm.kind)).map(([key, label]) => (
+                <label key={key} className="block">
+                  <span className={LABEL}>{label}</span>
+                  <input type="number" value={s.specialForm[key] as number} step={key === "boltCount" ? 4 : 1} className={INPUT}
+                    onChange={(e) => s.patchSpecialForm({ [key]: Number(e.target.value), sourceFlange: null })} />
+                </label>
+              ))}
+            </div>
+          </details>
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className={LABEL}>Pressure (MPa)</label>
@@ -187,20 +227,6 @@ export function FlangeLeftPanel({ loadFlangeActions }: FlangeLeftPanelProps) {
             className="w-full rounded bg-amber-600 px-3 py-1.5 font-medium text-white hover:bg-amber-500 disabled:opacity-40">
             Run Live LAFEA Benchmark
           </button>
-        </div>
-      )}
-
-      {s.memoryEstimate && (
-        <div className="mt-3 rounded border border-slate-800 bg-slate-950/70 p-2 text-[10px] text-slate-400">
-          <div className="font-semibold text-slate-300">Pre-Flight WASM Budget</div>
-          <div>
-            Sector: {s.memoryEstimate.resolvedSector} ·{" "}
-            {s.memoryEstimate.estimatedTet10Count.toLocaleString()} Tet10 ·{" "}
-            {(s.memoryEstimate.estimatedPeakRamBytes / (1024 * 1024)).toFixed(1)} MiB peak
-          </div>
-          <div className={s.memoryEstimate.fitsBrowserWasmBudget ? "text-emerald-400" : "text-amber-400"}>
-            Recommendation: {s.memoryEstimate.recommendation}
-          </div>
         </div>
       )}
     </div>

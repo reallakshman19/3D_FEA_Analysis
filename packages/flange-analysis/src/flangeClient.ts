@@ -118,6 +118,10 @@ export class FlangeAnalysisClient implements FlangeAnalysisPort {
     return this.call("resolveCatalogFlange", req);
   }
 
+  ratedWorkingPressure(pressureClass: number, materialGroup: string, temperatureC: number): Promise<number> {
+    return this.call("ratedWorkingPressure", pressureClass, materialGroup, temperatureC);
+  }
+
   evaluateViii2416(input: FlangeViii2416Input): Promise<FlangeViii2416Report> {
     return this.call("evaluateViii2416", input);
   }

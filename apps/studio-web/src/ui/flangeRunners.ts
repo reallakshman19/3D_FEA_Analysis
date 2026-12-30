@@ -1,245 +1,232 @@
-import type {
-  FlangeCustomOverrides,
-  FlangeGeometrySpec,
-  FlangeMeshConfig,
-  FlangeUiActions,
-  FlangeViii2416Input,
-} from "@g3d/core-contracts";
-import { useFlangeStore, type CatalogFormState } from "../state/useFlangeStore";
-import {
-  BOLT_SA193_B7,
-  DEFAULT_GASKET_BY_CLASS,
-  FLANGE_MATERIAL_OPTIONS,
-  GASKET_PRESET_OPTIONS,
-  downloadTextFile,
-  toDensityObject,
-} from "./flangeDefaults";
+import type { FlangeContactStudyReport, FlangeMeshConfig, FlangeTet10Mesh, FlangeUiActions, LocalMeshRefinement } from "@g3d/core-contracts";
+import { useFlangeStore } from "../state/useFlangeStore";
+import { downloadTextFile } from "./flangeDefaults";
+import type { FlangeDesign, MeshCheckResult } from "../state/flangeTypes";
+import { meshKey, resolveFlangeDesign, solveKey } from "./flangeDesign";
+import { plasticitySpec } from "./flangeMaterialDb";
 
-function resolveMaterial(materialId: string) {
-  return FLANGE_MATERIAL_OPTIONS.find((m) => m.id === materialId) ?? FLANGE_MATERIAL_OPTIONS[0];
+const BOLT_MODULUS_PA = 200.0e9;
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+function currentDesign(actions: FlangeUiActions): Promise<FlangeDesign> {
+  const { catalogForm, presets } = useFlangeStore.getState();
+  return resolveFlangeDesign(actions, catalogForm, presets);
 }
 
-function resolveGasketPreset(presetId: string) {
-  return GASKET_PRESET_OPTIONS.find((g) => g.id === presetId) ?? GASKET_PRESET_OPTIONS[0];
-}
+let refreshId = 0;
 
-function buildCatalogOverrides(form: CatalogFormState): FlangeCustomOverrides | null {
-  const caM = form.corrosionMm > 0 ? form.corrosionMm * 1e-3 : null;
-  return caM !== null ? { corrosionAllowanceM: caM } : null;
-}
-
-function buildGasketSpec(spec: FlangeGeometrySpec, form: CatalogFormState) {
-  const preset = resolveGasketPreset(form.gasketPresetId);
-  if (form.useCustomGasket) {
-    return {
-      description: `${preset.label} (Custom ID/OD)`,
-      gasketIdM: form.customGasketIdMm * 1e-3,
-      gasketOdM: form.customGasketOdMm * 1e-3,
-      facingColumn: (spec.facing === "ringTypeJoint"
-        ? "ringJointOctagonalOrOval"
-        : "columnIIFlatOrRf") as "ringJointOctagonalOrOval" | "columnIIFlatOrRf",
-      customB0M: null,
-      gasketFactorM: preset.m,
-      seatingStressYPa: preset.yPa,
-      selfEnergizing: false,
-    };
-  }
-  return DEFAULT_GASKET_BY_CLASS(
-    spec.raisedFaceOdM,
-    spec.boreDiameterBM,
-    preset,
-    spec.facing === "ringTypeJoint" ? "ringJointOctagonalOrOval" : "columnIIFlatOrRf",
-  );
-}
-
-function build416AndMeshConfig(spec: FlangeGeometrySpec, form: CatalogFormState) {
-  const mat = resolveMaterial(form.materialId);
-  const gasket = buildGasketSpec(spec, form);
-  const gLaw = resolveGasketPreset(form.gasketPresetId).law;
-  const designClass =
-    spec.flangeType === "socketWeld" ? ("optionalAsIntegral" as const) : ("integral" as const);
-  const targetBoltStressPa = (form.boltPreloadPctSy / 100) * 725.0e6;
-  const totalBoltPreloadN =
-    targetBoltStressPa * spec.boltCount * spec.singleBoltRootAreaM2;
-
-  const input416: FlangeViii2416Input = {
-    edition: "ed2023",
-    designClass,
-    geometry: spec,
-    gasket,
-    loads: {
-      designPressurePa: form.pressureMpa * 1e6,
-      designTemperatureC: form.temperatureC,
-      externalAxialForceN: form.axialForceKn * 1e3,
-      externalBendingMomentNm: form.bendingMomentKnm * 1e3,
-      externalMomentMethod: "viii2Eq41616TorsionalReduction",
-    },
-    flangeAllowableOperating: mat.allowableOp,
-    flangeAllowableSeating: mat.allowableAmb,
-    boltAllowableOperating: BOLT_SA193_B7,
-    boltAllowableSeating: BOLT_SA193_B7,
-    neckAllowableOperating: null,
-    flangeModulusOperatingPa: mat.youngsModulusOpPa,
-    flangeModulusSeatingPa: mat.youngsModulusAmbPa,
-    attachmentWeldQualified: form.attachmentWeldQualified,
-    pcc1TargetBoltStressPa: targetBoltStressPa,
-    pcc1NutFactorK: 0.17,
-  };
-
-  const meshCfg: FlangeMeshConfig = {
-    geometry: spec,
-    gasket,
-    sectorMode: form.sectorMode,
-    loadHint: {
-      internalPressurePa: form.pressureMpa * 1e6,
-      boltPreloadN: totalBoltPreloadN,
-      axialForceN: form.axialForceKn * 1e3,
-      inPlaneBendingMyNm: form.bendingMomentKnm * 1e3,
-      outOfPlaneBendingMzNm: 0,
-      torsionTxNm: 0,
-    },
-    density: toDensityObject(form.density),
-    pipeStubLengthM: null,
-    wasmMemoryBudgetBytes: null,
-  };
-
-  return { mat, gLaw, totalBoltPreloadN, input416, meshCfg };
-}
-
-export async function runCatalogCodeCheck(actions: FlangeUiActions): Promise<void> {
-  const store = useFlangeStore.getState();
-  const f = store.catalogForm;
-  store.setBusy("Evaluating ASME VIII-2 Para. 4.16...");
+/** Fills the design in from the database and runs the VIII-2 4.16 check. Only the latest call is kept. */
+export async function refreshFlangeDesign(actions: FlangeUiActions): Promise<void> {
+  const id = ++refreshId;
   try {
-    const spec = await actions.resolveCatalogFlange({
-      standard: f.standard,
-      flangeType: f.flangeType,
-      npsInch: f.npsInch,
-      pressureClass: f.pressureClass,
-      pipeSchedule: f.pipeSchedule,
-      overrides: buildCatalogOverrides(f),
-    });
-    const { input416, meshCfg } = build416AndMeshConfig(spec, f);
-    const [report, est] = await Promise.all([
-      actions.evaluateViii2416(input416),
-      actions.estimateMeshMemory(meshCfg),
+    const design = await currentDesign(actions);
+    const [report, estimate] = await Promise.all([
+      actions.evaluateViii2416(design.input416),
+      actions.estimateMeshMemory(design.meshCfg),
     ]);
-    useFlangeStore.getState().setCatalogCheckResult(spec, report, est);
+    if (id === refreshId) useFlangeStore.getState().setDesign(design, report, estimate);
   } catch (err) {
-    useFlangeStore.getState().setError(err instanceof Error ? err.message : String(err));
+    if (id === refreshId) useFlangeStore.getState().setDesignError(message(err));
   }
+}
+
+/** The mesh of this design: the one already in the store if it still fits, else a new one. */
+async function meshFor(actions: FlangeUiActions, design: FlangeDesign): Promise<FlangeTet10Mesh> {
+  const store = useFlangeStore.getState();
+  const key = meshKey(design);
+  if (store.mesh && store.meshKey === key) return store.mesh;
+  const mesh = await actions.generateTet10Mesh(design.meshCfg);
+  useFlangeStore.getState().setMeshResult(key, mesh, actions.buildMeshOnlyArtifacts(mesh));
+  return mesh;
+}
+
+export async function runCatalogMesh(actions: FlangeUiActions): Promise<void> {
+  const store = useFlangeStore.getState();
+  store.setBusy("Generating Tet10 mesh...");
+  try {
+    const design = await currentDesign(actions);
+    const mesh = await actions.generateTet10Mesh(design.meshCfg);
+    useFlangeStore
+      .getState()
+      .setMeshResult(meshKey(design), mesh, actions.buildMeshOnlyArtifacts(mesh));
+  } catch (err) {
+    useFlangeStore.getState().setError(message(err));
+  }
+}
+
+function solveOn(actions: FlangeUiActions, design: FlangeDesign, mesh: FlangeTet10Mesh): Promise<FlangeContactStudyReport> {
+  const material = design.flangeMaterial;
+  if (material.modulusOperatingPa === null || material.yieldOperatingPa === null) {
+    throw new Error(`${material.label} has no properties in the table at this temperature.`);
+  }
+  if (design.totalBoltPreloadN <= 0) {
+    throw new Error("The bolt preload is zero. Choose a bolt material listed for this bolt size and a target above 0 %.");
+  }
+  const { loadHint } = design.meshCfg;
+  return actions.solve2StepContact(mesh, {
+    geometry: design.spec,
+    flangeYoungsModulusPa: material.modulusOperatingPa,
+    flangePoissonsRatio: material.poissonsRatio,
+    boltYoungsModulusPa: BOLT_MODULUS_PA,
+    totalBoltPreloadN: design.totalBoltPreloadN,
+    internalPressurePa: design.pressurePa,
+    externalAxialForceN: loadHint.axialForceN,
+    externalBendingMyNm: loadHint.inPlaneBendingMyNm,
+    externalBendingMzNm: 0,
+    externalTorsionTxNm: 0,
+    gasketLaw: design.gasketLaw,
+    maxContactIterations: 30,
+    pcgTolerance: 1e-8,
+    maxPcgIterations: 2000,
+  });
+}
+
+/** The results of this design: those already in the store if they still fit, else a new run. */
+async function resultsFor(actions: FlangeUiActions, design: FlangeDesign, reuse: boolean): Promise<FlangeContactStudyReport> {
+  const store = useFlangeStore.getState();
+  if (reuse && store.contactReport && store.solveKey === solveKey(design)) return store.contactReport;
+  const mesh = await meshFor(actions, design);
+  useFlangeStore.getState().setBusy("Solving bolt-up and operating steps...");
+  const contact = await solveOn(actions, design, mesh);
+  const viewport = actions.buildViewportArtifacts(mesh, contact.step2Operating, design.flangeMaterial.yieldOperatingPa ?? undefined);
+  useFlangeStore.getState().setSolveResult(solveKey(design), contact, viewport);
+  return contact;
 }
 
 export async function runCatalogContactSolve(actions: FlangeUiActions): Promise<void> {
-  const store = useFlangeStore.getState();
-  const f = store.catalogForm;
-  store.setBusy("Generating Tet10 mesh & solving 2-step Schur contact...");
+  useFlangeStore.getState().setBusy("Meshing and solving bolt-up and operating steps...");
   try {
-    const spec = await actions.resolveCatalogFlange({
-      standard: f.standard,
-      flangeType: f.flangeType,
-      npsInch: f.npsInch,
-      pressureClass: f.pressureClass,
-      pipeSchedule: f.pipeSchedule,
-      overrides: buildCatalogOverrides(f),
-    });
-    const { mat, gLaw, totalBoltPreloadN, input416, meshCfg } = build416AndMeshConfig(spec, f);
-    const report416 = await actions.evaluateViii2416(input416);
-    const mesh = await actions.generateTet10Mesh(meshCfg);
-    const contact = await actions.solve2StepContact(mesh, {
-      geometry: spec,
-      flangeYoungsModulusPa: mat.youngsModulusOpPa,
-      flangePoissonsRatio: mat.poissonsRatio,
-      boltYoungsModulusPa: 200.0e9,
-      totalBoltPreloadN,
-      internalPressurePa: f.pressureMpa * 1e6,
-      externalAxialForceN: f.axialForceKn * 1e3,
-      externalBendingMyNm: f.bendingMomentKnm * 1e3,
-      externalBendingMzNm: 0,
-      externalTorsionTxNm: 0,
-      gasketLaw: gLaw,
-      maxContactIterations: 30,
-      pcgTolerance: 1e-8,
-      maxPcgIterations: 2000,
-    });
-    const viewport = actions.buildViewportArtifacts(
-      mesh,
-      contact.step2Operating,
-      mat.plasticity.yieldStrengthSyPa,
-    );
-    useFlangeStore
-      .getState()
-      .setCatalogSolveResult(spec, report416, mesh, contact, viewport);
+    await resultsFor(actions, await currentDesign(actions), false);
   } catch (err) {
-    useFlangeStore.getState().setError(err instanceof Error ? err.message : String(err));
+    useFlangeStore.getState().setError(message(err));
   }
 }
+
+const SMALLEST_LOCAL_M = 0.0005;
+const LOCAL_START: LocalMeshRefinement = { hubCornerM: 0.002, gasketEdgeM: 0.003, boltSeatM: 0.003, growthRatio: 1.6, meshHubFillet: false };
+
+function finerDensity({ density: d }: FlangeMeshConfig): FlangeMeshConfig["density"] {
+  if (d.preset === "coarse") return { preset: "standard" };
+  if (d.preset === "standard") return { preset: "fine" };
+  return {
+    preset: "custom", radial_wall_layers: 4, ring_axial_layers: 6, hub_axial_layers: 8,
+    angular_steps_per_half_bolt_pitch: 6, pipe_stub_axial_layers: 12,
+  };
+}
+
+type SecondMesh = Pick<MeshCheckResult, "second" | "where"> & { cfg: FlangeMeshConfig };
+
+/** Meshes to compare a mesh with, the most useful first. The geometry stays the same. */
+function secondMeshes(cfg: FlangeMeshConfig): SecondMesh[] {
+  const local = cfg.localRefinement ?? null;
+  const half = (m: number) => (m > 0 ? Math.max(0.5 * m, SMALLEST_LOCAL_M) : 0);
+  const smaller: LocalMeshRefinement = local
+    ? { ...local, hubCornerM: half(local.hubCornerM || LOCAL_START.hubCornerM), gasketEdgeM: half(local.gasketEdgeM), boltSeatM: half(local.boltSeatM) }
+    : LOCAL_START;
+  const hubOnly: LocalMeshRefinement = {
+    ...smaller, hubCornerM: local ? smaller.hubCornerM : 0.003, gasketEdgeM: 0, boltSeatM: 0, growthRatio: Math.max(2, smaller.growthRatio),
+  };
+  const all = "at the hub corner, gasket and bolt seats";
+  const meshes: SecondMesh[] = [
+    { second: "finer", where: `everywhere, most ${all}`, cfg: { ...cfg, density: finerDensity(cfg), localRefinement: smaller } },
+    { second: "finer", where: all, cfg: { ...cfg, localRefinement: smaller } },
+    { second: "finer", where: "at the hub corner only", cfg: { ...cfg, localRefinement: hubOnly } },
+  ];
+  if (local) {
+    const larger = { ...local, hubCornerM: 2 * local.hubCornerM, gasketEdgeM: 2 * local.gasketEdgeM, boltSeatM: 2 * local.boltSeatM };
+    meshes.push({ second: "coarser", where: all, cfg: { ...cfg, localRefinement: larger } });
+  }
+  return meshes;
+}
+
+async function pickSecondMesh(actions: FlangeUiActions, cfg: FlangeMeshConfig): Promise<SecondMesh> {
+  const run = await actions.estimateMeshMemory(cfg);
+  for (const option of secondMeshes(cfg)) {
+    const est = await actions.estimateMeshMemory(option.cfg);
+    const ratio = est.estimatedDofCount / run.estimatedDofCount;
+    if (est.fitsDirectSolver && (option.second === "finer" ? ratio > 1.2 : ratio < 0.8)) return option;
+  }
+  throw new Error(
+    "The solver cannot take a second mesh that is different enough for this joint." +
+      (run.resolvedSector === "singleBoltHalfSector"
+        ? " Start from larger elements."
+        : " Set the bending moment to 0 and the model to Auto, and check the same element sizes there."),
+  );
+}
+
+/** Solves the joint again on a second mesh and compares the stresses. */
+export async function runCatalogMeshCheck(actions: FlangeUiActions): Promise<void> {
+  useFlangeStore.getState().setBusy("Checking the mesh: solving this mesh...");
+  try {
+    const design = await currentDesign(actions);
+    const { cfg, ...picked } = await pickSecondMesh(actions, design.meshCfg);
+    const run = await resultsFor(actions, design, true);
+    useFlangeStore.getState().setBusy(`Checking the mesh: solving a ${picked.second} mesh...`);
+    const second = await solveOn(actions, design, await actions.generateTet10Mesh(cfg));
+    const surface = (r: FlangeContactStudyReport) =>
+      new Map(r.step2Operating.part5SclResults.map((s) => [s.sclId, Math.max(s.membranePlusBendingStartPa, s.membranePlusBendingEndPa)]));
+    const secondStress = surface(second);
+    const errorPct = (r: FlangeContactStudyReport) => r.step2Operating.zzErrorAudit.globalEnergyErrorPercent;
+    useFlangeStore.getState().setMeshCheck({
+      ...picked,
+      key: solveKey(design),
+      equations: [run.dofCount, second.dofCount],
+      meshErrorPct: [errorPct(run), errorPct(second)],
+      lines: [...surface(run)].flatMap(([sclId, runPa]) => {
+        const secondPa = secondStress.get(sclId);
+        if (secondPa === undefined) return [];
+        return [{ sclId, runPa, secondPa, change: (picked.second === "finer" ? secondPa / runPa : runPa / secondPa) - 1 }];
+      }),
+    });
+  } catch (err) {
+    useFlangeStore.getState().setError(message(err));
+  }
+}
+
+const jobName = (d: FlangeDesign) =>
+  `flange_nps${d.entry.npsInch.replace(/[^\d]+/g, "_")}_cl${d.entry.pressureClass}`;
 
 export async function exportCatalogCcx(
   actions: FlangeUiActions,
   method: "limitLoadPara523" | "elasticPlasticPara524",
 ): Promise<void> {
-  const store = useFlangeStore.getState();
-  const f = store.catalogForm;
-  store.setBusy("Exporting CalculiX Part 5 deck...");
+  useFlangeStore.getState().setBusy("Exporting CalculiX Part 5 deck...");
   try {
-    const spec =
-      store.resolvedSpec ??
-      (await actions.resolveCatalogFlange({
-        standard: f.standard,
-        flangeType: f.flangeType,
-        npsInch: f.npsInch,
-        pressureClass: f.pressureClass,
-        pipeSchedule: f.pipeSchedule,
-        overrides: buildCatalogOverrides(f),
-      }));
-    const { mat, gLaw, totalBoltPreloadN, meshCfg } = build416AndMeshConfig(spec, f);
-    const mesh = store.mesh ?? (await actions.generateTet10Mesh(meshCfg));
-    const jobName = `flange_nps${f.npsInch.replace("/", "_")}_cl${f.pressureClass}`;
+    const design = await currentDesign(actions);
+    const mesh = await meshFor(actions, design);
+    const { loadHint } = design.meshCfg;
     const bundle = await actions.exportCalculixDeck(mesh, {
-      jobName,
-      geometry: spec,
+      jobName: jobName(design),
+      geometry: design.spec,
       method,
-      flangeMaterial: mat.plasticity,
-      boltYoungsModulusPa: 200.0e9,
+      flangeMaterial: plasticitySpec(design.flangeMaterial),
+      boltYoungsModulusPa: BOLT_MODULUS_PA,
       boltPoissonsRatio: 0.3,
-      boltYieldStrengthPa: 725.0e6,
-      totalBoltPreloadN,
-      designPressurePa: f.pressureMpa * 1e6,
-      externalAxialForceN: f.axialForceKn * 1e3,
-      externalBendingMyNm: f.bendingMomentKnm * 1e3,
+      boltYieldStrengthPa: design.boltMaterial.yieldPa ?? 0,
+      totalBoltPreloadN: design.totalBoltPreloadN,
+      designPressurePa: design.pressurePa,
+      externalAxialForceN: loadHint.axialForceN,
+      externalBendingMyNm: loadHint.inPlaneBendingMyNm,
       externalBendingMzNm: 0,
       externalTorsionTxNm: 0,
       collapseLoadFactor: method === "limitLoadPara523" ? 1.5 : 2.4,
-      gasketLaw: gLaw,
+      gasketLaw: design.gasketLaw,
     });
-    downloadTextFile(`${jobName}.inp`, bundle.inpContent);
+    downloadTextFile(`${jobName(design)}.inp`, bundle.inpContent);
     useFlangeStore.getState().setBusy(null);
   } catch (err) {
-    useFlangeStore.getState().setError(err instanceof Error ? err.message : String(err));
+    useFlangeStore.getState().setError(message(err));
   }
 }
 
 export async function exportCatalogGmsh(actions: FlangeUiActions): Promise<void> {
-  const store = useFlangeStore.getState();
-  const f = store.catalogForm;
-  store.setBusy("Generating Gmsh OCCT B-Rep script...");
+  useFlangeStore.getState().setBusy("Generating Gmsh OCCT B-Rep script...");
   try {
-    const spec =
-      store.resolvedSpec ??
-      (await actions.resolveCatalogFlange({
-        standard: f.standard,
-        flangeType: f.flangeType,
-        npsInch: f.npsInch,
-        pressureClass: f.pressureClass,
-        pipeSchedule: f.pipeSchedule,
-        overrides: buildCatalogOverrides(f),
-      }));
-    const { meshCfg } = build416AndMeshConfig(spec, f);
-    const script = await actions.generateGmshScript(meshCfg, "flange_occt.msh");
-    downloadTextFile(`flange_nps${f.npsInch.replace("/", "_")}_occ.py`, script);
+    const design = await currentDesign(actions);
+    const script = await actions.generateGmshScript(design.meshCfg, "flange_occt.msh");
+    downloadTextFile(`${jobName(design)}_occ.py`, script);
     useFlangeStore.getState().setBusy(null);
   } catch (err) {
-    useFlangeStore.getState().setError(err instanceof Error ? err.message : String(err));
+    useFlangeStore.getState().setError(message(err));
   }
 }

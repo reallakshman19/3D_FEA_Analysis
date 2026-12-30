@@ -15,6 +15,7 @@ export function getFlangeUiActions(): Promise<FlangeUiActions> {
       return {
         listCatalogFlanges: () => client.listCatalogFlanges(),
         resolveCatalogFlange: (req) => client.resolveCatalogFlange(req),
+        ratedWorkingPressure: (cls, group, tempC) => client.ratedWorkingPressure(cls, group, tempC),
         evaluateViii2416: (input) => client.evaluateViii2416(input),
         estimateMeshMemory: (cfg) => client.estimateMeshMemory(cfg),
         generateTet10Mesh: (cfg) => client.generateTet10Mesh(cfg),
@@ -32,6 +33,7 @@ export function getFlangeUiActions(): Promise<FlangeUiActions> {
         exportSpecialCcx: (req) => client.exportSpecialCcx(req),
         runLafeaBenchmark: (density) => client.runLafeaBenchmark(density),
         dispose: () => client.dispose(),
+        buildMeshOnlyArtifacts: (mesh: FlangeTet10Mesh) => mod.flangeMeshOnlyArtifacts(mesh),
         buildViewportArtifacts: (
           mesh: FlangeTet10Mesh,
           step: FlangeContactStepResult,

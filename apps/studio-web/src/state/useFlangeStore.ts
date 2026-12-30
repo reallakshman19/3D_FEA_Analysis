@@ -2,41 +2,16 @@ import type {
   CalculixCollapseReceipt,
   CatalogPresetEntry,
   FlangeContactStudyReport,
-  FlangeGeometrySpec,
   FlangeMeshMemoryEstimate,
-  FlangeStandard,
   FlangeTet10Mesh,
-  FlangeType,
   FlangeViewportArtifacts,
   FlangeViii2416Report,
   LafeaFlangeBenchmarkResult,
-  PipeSchedule,
   SpecialFlangeAssemblyReport,
   SpecialFlangeSpec,
 } from "@g3d/core-contracts";
 import { create } from "zustand";
-
-export interface CatalogFormState {
-  standard: FlangeStandard;
-  flangeType: FlangeType;
-  npsInch: string;
-  pressureClass: number;
-  pipeSchedule: PipeSchedule;
-  pressureMpa: number;
-  temperatureC: number;
-  axialForceKn: number;
-  bendingMomentKnm: number;
-  corrosionMm: number;
-  gasketPresetId: string;
-  useCustomGasket: boolean;
-  customGasketIdMm: number;
-  customGasketOdMm: number;
-  boltPreloadPctSy: number;
-  sectorMode: "auto" | "singleBoltHalfSector" | "halfModel180" | "fullModel360";
-  density: "coarse" | "standard" | "fine";
-  materialId: string;
-  attachmentWeldQualified: boolean;
-}
+import type { CatalogFormState, FlangeDesign, MeshCheckResult } from "./flangeTypes";
 
 export type FlangeSubMode = "catalog" | "special" | "lafea";
 export type SpecialKindChoice = "reverse" | "blind" | "flatFaceMmc";
@@ -56,6 +31,13 @@ export interface SpecialFormState {
   thicknessMm: number;
   boltCount: number;
   boltSizeIn: string;
+  gasketIdMm: number;
+  gasketOdMm: number;
+  hubSmallG0Mm: number;
+  hubLargeG1Mm: number;
+  hubLengthMm: number;
+  /** Database flange the dimensions were taken from; null once they are typed. */
+  sourceFlange: string | null;
 }
 
 export interface FlangeWorkspaceState {
@@ -63,11 +45,17 @@ export interface FlangeWorkspaceState {
   presets: CatalogPresetEntry[];
   catalogForm: CatalogFormState;
   specialForm: SpecialFormState;
-  resolvedSpec: FlangeGeometrySpec | null;
+  /** Resolved inputs of the current form, with its live VIII-2 4.16 check. */
+  design: FlangeDesign | null;
+  designError: string | null;
   viii2Report: FlangeViii2416Report | null;
   memoryEstimate: FlangeMeshMemoryEstimate | null;
   mesh: FlangeTet10Mesh | null;
+  /** `meshKey` / `solveKey` of the design the mesh and the results belong to. */
+  meshKey: string | null;
+  solveKey: string | null;
   contactReport: FlangeContactStudyReport | null;
+  meshCheck: MeshCheckResult | null;
   specialSpecA: SpecialFlangeSpec | null;
   specialSpecB: SpecialFlangeSpec | null;
   specialMeshA: FlangeTet10Mesh | null;
@@ -76,8 +64,8 @@ export interface FlangeWorkspaceState {
   lafeaDensity: "coarse" | "standard";
   lafeaBenchmark: LafeaFlangeBenchmarkResult | null;
   staReceipt: CalculixCollapseReceipt | null;
-  activeStep: 1 | 2;
-  viewport: FlangeViewportArtifacts | null;
+  activeSteps: Record<FlangeSubMode, 1 | 2>;
+  viewports: Record<FlangeSubMode, FlangeViewportArtifacts | null>;
   busyLabel: string | null;
   errorText: string | null;
   setSubMode: (mode: FlangeSubMode) => void;
@@ -87,15 +75,15 @@ export interface FlangeWorkspaceState {
   setLafeaDensity: (density: "coarse" | "standard") => void;
   setBusy: (label: string | null) => void;
   setError: (err: string | null) => void;
-  setCatalogCheckResult: (
-    spec: FlangeGeometrySpec,
+  setDesign: (
+    design: FlangeDesign,
     report: FlangeViii2416Report,
-    est: FlangeMeshMemoryEstimate,
+    estimate: FlangeMeshMemoryEstimate,
   ) => void;
-  setCatalogSolveResult: (
-    spec: FlangeGeometrySpec,
-    report416: FlangeViii2416Report,
-    mesh: FlangeTet10Mesh,
+  setDesignError: (message: string) => void;
+  setMeshResult: (key: string, mesh: FlangeTet10Mesh, viewport: FlangeViewportArtifacts) => void;
+  setSolveResult: (
+    key: string,
     contact: FlangeContactStudyReport,
     viewport: FlangeViewportArtifacts,
   ) => void;
@@ -111,30 +99,41 @@ export interface FlangeWorkspaceState {
     result: LafeaFlangeBenchmarkResult,
     viewport: FlangeViewportArtifacts,
   ) => void;
-  setActiveStep: (step: 1 | 2, viewport: FlangeViewportArtifacts | null) => void;
+  setMeshCheck: (result: MeshCheckResult) => void;
+  setActiveStep: (step: 1 | 2, viewport: FlangeViewportArtifacts) => void;
   setStaReceipt: (receipt: CalculixCollapseReceipt | null) => void;
 }
 
-const INITIAL_CATALOG_FORM_COPY: CatalogFormState = {
+const INITIAL_CATALOG_FORM: CatalogFormState = {
   standard: "asmeB165Ed2020",
   flangeType: "weldNeck",
   npsInch: "12",
   pressureClass: 300,
-  pipeSchedule: "sch40Std",
+  pipeWall: "auto",
+  pipeWallMm: 0,
+  pressureAuto: true,
   pressureMpa: 4.0,
   temperatureC: 200,
-  axialForceKn: 10.0,
-  bendingMomentKnm: 0.0,
-  corrosionMm: 0.0,
+  axialForceKn: 0,
+  bendingMomentKnm: 0,
+  corrosionMm: 0,
   gasketPresetId: "sw_graphite",
   useCustomGasket: false,
-  customGasketIdMm: 339.7,
-  customGasketOdMm: 377.8,
+  customGasketIdMm: 0,
+  customGasketOdMm: 0,
   boltPreloadPctSy: 50,
-  sectorMode: "singleBoltHalfSector",
+  sectorMode: "auto",
   density: "coarse",
-  materialId: "sa105_200c",
+  localRefinement: false,
+  hubCornerMm: 2,
+  gasketEdgeMm: 3,
+  boltSeatMm: 3,
+  growthRatio: 1.6,
+  meshHubFillet: true,
+  materialId: "sa105",
+  boltMaterialId: "sa193_b7",
   attachmentWeldQualified: true,
+  dimensionOverridesMm: {},
 };
 
 const INITIAL_SPECIAL_FORM: SpecialFormState = {
@@ -152,18 +151,28 @@ const INITIAL_SPECIAL_FORM: SpecialFormState = {
   thicknessMm: 32,
   boltCount: 12,
   boltSizeIn: "3/4",
+  gasketIdMm: 236,
+  gasketOdMm: 276,
+  hubSmallG0Mm: 10,
+  hubLargeG1Mm: 22,
+  hubLengthMm: 45,
+  sourceFlange: null,
 };
 
 export const useFlangeStore = create<FlangeWorkspaceState>((set) => ({
   subMode: "catalog",
   presets: [],
-  catalogForm: INITIAL_CATALOG_FORM_COPY,
+  catalogForm: INITIAL_CATALOG_FORM,
   specialForm: INITIAL_SPECIAL_FORM,
-  resolvedSpec: null,
+  design: null,
+  designError: null,
   viii2Report: null,
   memoryEstimate: null,
   mesh: null,
+  meshKey: null,
+  solveKey: null,
   contactReport: null,
+  meshCheck: null,
   specialSpecA: null,
   specialSpecB: null,
   specialMeshA: null,
@@ -172,8 +181,8 @@ export const useFlangeStore = create<FlangeWorkspaceState>((set) => ({
   lafeaDensity: "standard",
   lafeaBenchmark: null,
   staReceipt: null,
-  activeStep: 2,
-  viewport: null,
+  activeSteps: { catalog: 2, special: 2, lafea: 2 },
+  viewports: { catalog: null, special: null, lafea: null },
   busyLabel: null,
   errorText: null,
   setSubMode: (subMode) => set({ subMode, errorText: null }),
@@ -185,49 +194,54 @@ export const useFlangeStore = create<FlangeWorkspaceState>((set) => ({
   setLafeaDensity: (lafeaDensity) => set({ lafeaDensity }),
   setBusy: (busyLabel) => set({ busyLabel, errorText: busyLabel ? null : undefined }),
   setError: (errorText) => set({ errorText, busyLabel: null }),
-  setCatalogCheckResult: (resolvedSpec, viii2Report, memoryEstimate) =>
-    set({ resolvedSpec, viii2Report, memoryEstimate, busyLabel: null, errorText: null }),
-  setCatalogSolveResult: (resolvedSpec, viii2Report, mesh, contactReport, viewport) =>
-    set({
-      resolvedSpec,
-      viii2Report,
-      memoryEstimate: mesh.memoryEstimate,
+  setDesign: (design, viii2Report, memoryEstimate) =>
+    set({ design, viii2Report, memoryEstimate, designError: null }),
+  setDesignError: (designError) =>
+    set({ design: null, viii2Report: null, memoryEstimate: null, designError }),
+  setMeshResult: (meshKey, mesh, viewport) =>
+    set((s) => ({
       mesh,
-      contactReport,
-      specialReport: null,
-      activeStep: 2,
-      viewport,
+      meshKey,
+      contactReport: null,
+      solveKey: null,
+      viewports: { ...s.viewports, catalog: viewport },
       busyLabel: null,
       errorText: null,
-    }),
+    })),
+  setSolveResult: (solveKey, contactReport, viewport) =>
+    set((s) => ({
+      solveKey,
+      contactReport,
+      activeSteps: { ...s.activeSteps, catalog: 2 },
+      viewports: { ...s.viewports, catalog: viewport },
+      busyLabel: null,
+      errorText: null,
+    })),
   setSpecialResult: (specialSpecA, specialSpecB, specialMeshA, specialMeshB, specialReport, viewport) =>
-    set({
+    set((s) => ({
       specialSpecA,
       specialSpecB,
       specialMeshA,
       specialMeshB,
       specialReport,
-      contactReport: null,
-      activeStep: 2,
-      viewport,
+      activeSteps: { ...s.activeSteps, special: 2 },
+      viewports: { ...s.viewports, special: viewport },
       busyLabel: null,
       errorText: null,
-    }),
+    })),
   setLafeaBenchmark: (lafeaBenchmark, viewport) =>
-    set({
+    set((s) => ({
       lafeaBenchmark,
-      resolvedSpec: lafeaBenchmark.spec,
-      viii2Report: lafeaBenchmark.viii2Report,
-      mesh: lafeaBenchmark.mesh,
-      contactReport: lafeaBenchmark.contactReport,
-      memoryEstimate: lafeaBenchmark.mesh.memoryEstimate,
-      specialReport: null,
-      activeStep: 2,
-      viewport,
+      activeSteps: { ...s.activeSteps, lafea: 2 },
+      viewports: { ...s.viewports, lafea: viewport },
       busyLabel: null,
       errorText: null,
-    }),
-  setActiveStep: (activeStep, viewport) =>
-    set((s) => ({ activeStep, viewport: viewport ?? s.viewport })),
+    })),
+  setMeshCheck: (meshCheck) => set({ meshCheck, busyLabel: null, errorText: null }),
+  setActiveStep: (step, viewport) =>
+    set((s) => ({
+      activeSteps: { ...s.activeSteps, [s.subMode]: step },
+      viewports: { ...s.viewports, [s.subMode]: viewport },
+    })),
   setStaReceipt: (staReceipt) => set({ staReceipt }),
 }));

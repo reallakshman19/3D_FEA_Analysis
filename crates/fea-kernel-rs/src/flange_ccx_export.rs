@@ -645,6 +645,7 @@ mod tests {
             density: FlangeMeshDensity::Coarse,
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
+            local_refinement: None,
         })
         .unwrap();
 

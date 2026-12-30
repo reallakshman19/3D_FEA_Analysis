@@ -1,4 +1,5 @@
 import type {
+  CatalogPresetEntry,
   FlangeTet10Mesh,
   FlangeUiActions,
   SpecialFlangeAssemblyConfig,
@@ -6,10 +7,45 @@ import type {
 } from "@g3d/core-contracts";
 import { useFlangeStore, type SpecialFormState } from "../state/useFlangeStore";
 import {
-  FLANGE_MATERIAL_OPTIONS,
   GASKET_PRESET_OPTIONS,
   downloadTextFile,
 } from "./flangeDefaults";
+import { boltMaterialAt, flangeMaterialAt, plasticitySpec } from "./flangeMaterialDb";
+
+/** Takes the dimensions, bolting and preload of the special flange from a B16.5 weld neck. */
+export async function fillSpecialFromDatabase(actions: FlangeUiActions, entry: CatalogPresetEntry): Promise<void> {
+  const store = useFlangeStore.getState();
+  try {
+    const spec = await actions.resolveCatalogFlange({
+      standard: entry.standard,
+      flangeType: entry.flangeType,
+      npsInch: entry.npsInch,
+      pressureClass: entry.pressureClass,
+      pipeSchedule: "sch40Std",
+      overrides: null,
+    });
+    const mm = (m: number) => Number((m * 1e3).toFixed(2));
+    const bolt = boltMaterialAt("sa193_b7", spec.boltNominalDiaM, 20);
+    const preloadN = 0.5 * (bolt.yieldPa ?? 0) * spec.boltCount * spec.singleBoltRootAreaM2;
+    store.patchSpecialForm({
+      outerRadiusMm: entry.outsideDiameterMm / 2,
+      boreMm: mm(spec.boreDiameterBM),
+      boltCircleMm: entry.boltCircleMm,
+      thicknessMm: store.specialForm.kind === "blind" ? entry.blindThicknessMm : entry.flangeThicknessMm,
+      boltCount: entry.boltCount,
+      boltSizeIn: entry.boltSizeIn,
+      gasketIdMm: entry.gasketIdMm,
+      gasketOdMm: entry.gasketOdMm,
+      hubSmallG0Mm: mm(spec.hubSmallG0M),
+      hubLargeG1Mm: mm(spec.hubLargeG1M),
+      hubLengthMm: mm(spec.hubLengthHM),
+      boltPreloadKn: Math.round(preloadN / 1e3),
+      sourceFlange: `NPS ${entry.npsInch} Class ${entry.pressureClass}`,
+    });
+  } catch (err) {
+    store.setError(err instanceof Error ? err.message : String(err));
+  }
+}
 
 function buildSpecialPresetPayload(sf: SpecialFormState) {
   const rOut = sf.outerRadiusMm * 1e-3;
@@ -39,8 +75,8 @@ function buildSpecialPresetPayload(sf: SpecialFormState) {
       outside_dia_a_m: rOut * 2,
       bolt_circle_c_m: bc,
       cover_thickness_t_m: t,
-      gasket_id_m: bore,
-      gasket_od_m: bore + 0.04,
+      gasket_id_m: sf.gasketIdMm * 1e-3,
+      gasket_od_m: sf.gasketOdMm * 1e-3,
       raised_face_height_m: 0.002,
       bolt_count: sf.boltCount,
       bolt_size_in: sf.boltSizeIn,
@@ -53,11 +89,11 @@ function buildSpecialPresetPayload(sf: SpecialFormState) {
     bolt_circle_c_m: bc,
     outside_dia_a_m: rOut * 2,
     ring_thickness_t_m: t,
-    g0_m: 0.01,
-    g1_m: 0.022,
-    hub_length_h_m: 0.045,
-    gasket_id_m: bore + 0.016,
-    gasket_od_m: bore + 0.056,
+    g0_m: sf.hubSmallG0Mm * 1e-3,
+    g1_m: sf.hubLargeG1Mm * 1e-3,
+    hub_length_h_m: sf.hubLengthMm * 1e-3,
+    gasket_id_m: sf.gasketIdMm * 1e-3,
+    gasket_od_m: sf.gasketOdMm * 1e-3,
     bolt_count: sf.boltCount,
     bolt_size_in: sf.boltSizeIn,
   };
@@ -216,7 +252,7 @@ export async function exportSpecialArtifacts(
       );
       downloadTextFile(`special_${sf.kind}_occ.py`, py);
     } else {
-      const mat = FLANGE_MATERIAL_OPTIONS[0].plasticity;
+      const mat = plasticitySpec(flangeMaterialAt("sa105", 200));
       const inp = await actions.exportSpecialCcx({
         jobName: `special_${sf.kind}`,
         bodyA: store.specialMeshA,

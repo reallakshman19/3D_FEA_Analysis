@@ -11,7 +11,7 @@ use crate::flange_ccx_export::{
 };
 use crate::flange_contact::{solve_flange_2step_contact, FlangeContactStudyConfig};
 use crate::flange_db::{
-    list_catalog_presets, lookup_asme_bolt_spec_si, resolve_catalog_flange, FlangeCustomOverrides,
+    list_catalog_presets, lookup_asme_bolt_spec_si, lookup_pipe_wall_m, rated_working_pressure_pa, resolve_catalog_flange_for_wall, FlangeCustomOverrides,
     FlangeStandard, FlangeType, PipeSchedule,
 };
 use crate::flange_mesh::{
@@ -44,6 +44,8 @@ struct ResolveCatalogFlangeRequest {
     nps_inch: String,
     pressure_class: u16,
     pipe_schedule: PipeSchedule,
+    /// Pipe wall in m; replaces the schedule when given.
+    pipe_wall_m: Option<f64>,
     overrides: Option<FlangeCustomOverrides>,
 }
 
@@ -137,19 +139,37 @@ pub fn list_catalog_flanges_wasm() -> Result<JsValue, JsValue> {
     to_js(&list_catalog_presets())
 }
 
+/// ASME B16.5 working pressure in Pa.
+#[wasm_bindgen]
+pub fn rated_working_pressure_wasm(
+    pressure_class: u16,
+    material_group: &str,
+    temperature_c: f64,
+) -> Result<f64, JsValue> {
+    rated_working_pressure_pa(pressure_class, material_group, temperature_c)
+        .map_err(|e| JsValue::from_str(&e))
+}
+
 #[wasm_bindgen]
 pub fn resolve_catalog_flange_wasm(req_js: JsValue) -> Result<JsValue, JsValue> {
     let req: ResolveCatalogFlangeRequest = serde_wasm_bindgen::from_value(req_js)
         .map_err(|e| JsValue::from_str(&format!("Invalid ResolveCatalogFlangeRequest: {e}")))?;
-    let spec = resolve_catalog_flange(
-        req.standard,
-        req.flange_type,
-        &req.nps_inch,
-        req.pressure_class,
-        req.pipe_schedule,
-        req.overrides.as_ref(),
-    )
-    .map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let wall_m = match req.pipe_wall_m {
+        Some(wall_m) => Ok(wall_m),
+        None => lookup_pipe_wall_m(&req.nps_inch, req.pipe_schedule),
+    };
+    let spec = wall_m
+        .and_then(|wall_m| {
+            resolve_catalog_flange_for_wall(
+                req.standard,
+                req.flange_type,
+                &req.nps_inch,
+                req.pressure_class,
+                wall_m,
+                req.overrides.as_ref(),
+            )
+        })
+        .map_err(|e| JsValue::from_str(&e.to_string()))?;
     to_js(&spec)
 }
 

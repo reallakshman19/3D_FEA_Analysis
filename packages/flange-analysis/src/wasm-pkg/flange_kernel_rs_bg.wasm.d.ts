@@ -30,6 +30,7 @@ export const quadraticcadhandle_take_fixed_dofs: (a: number) => any;
 export const quadraticcadhandle_take_gauss: (a: number) => any;
 export const quadraticcadhandle_take_gauss_offsets: (a: number) => any;
 export const quadraticcadhandle_take_internal_forces: (a: number) => any;
+export const rated_working_pressure_wasm: (a: number, b: number, c: number, d: number) => [number, number, number];
 export const resolve_catalog_flange_wasm: (a: any) => [number, number, number];
 export const run_general_shell_wasm: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
 export const run_linear_static_wasm: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];

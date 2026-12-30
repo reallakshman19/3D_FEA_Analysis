@@ -5,11 +5,12 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::flange_db::FlangeType;
+use crate::flange_contact::{SCHUR_MAX_DOFS, SCHUR_MAX_GASKET_NODES};
 use crate::flange_mesh::{
-    select_flange_sector_mode, BeamToSolidCouplingSpec, FlangeLoadSymmetryHint,
+    build_sorted_stations, select_flange_sector_mode, wall_stations, BeamToSolidCouplingSpec, FlangeLoadSymmetryHint,
     FlangeMeshDensity, FlangeMeshMemoryEstimate, FlangeMeshQualityAudit, FlangeNamedRegion,
     FlangeSectorMode, FlangeTet10Mesh, MemoryBudgetRecommendation, Part5SclPath,
-    ResolvedSectorMode, SclClassification, DEFAULT_WASM_MEMORY_BUDGET_BYTES,
+    ResolvedSectorMode, SclClassification, StationRank, EDGE_MERGE_M, DEFAULT_WASM_MEMORY_BUDGET_BYTES,
     MIN_THROUGH_WALL_LAYERS, WETTED_FACE_REGION,
 };
 
@@ -478,24 +479,6 @@ fn subdivide(a: f64, b: f64, n: usize) -> Vec<f64> {
     (0..=k).map(|i| a + (b - a) * (i as f64 / k as f64)).collect()
 }
 
-fn dedup_stations(anchors: &[(f64, bool)], min_sep: f64) -> Vec<f64> {
-    let mut pts = anchors.to_vec();
-    pts.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut out: Vec<(f64, bool)> = Vec::new();
-    for (v, keep) in pts {
-        if let Some(last) = out.last_mut() {
-            if (v - last.0).abs() < min_sep {
-                if keep && !last.1 {
-                    *last = (v, true);
-                }
-                continue;
-            }
-        }
-        out.push((v, keep));
-    }
-    out.into_iter().map(|(v, _)| v).collect()
-}
-
 fn nearest_idx(arr: &[f64], target: f64) -> usize {
     arr.iter()
         .enumerate()
@@ -554,44 +537,40 @@ pub fn generate_special_flange_tet10_mesh(
     let is_solid_blind = spec.kind == SpecialFlangeKind::BlindCover && r_i < 1e-6;
 
     // Collect radial stations for flange ring
-    let mut r_anchors: Vec<(f64, bool)> = Vec::new();
+    let mut r_anchors: Vec<(f64, StationRank)> = Vec::new();
     if is_solid_blind {
-        r_anchors.push((0.0, true));
+        r_anchors.push((0.0, StationRank::Edge));
         for r in subdivide(0.0, r_gi, 3).into_iter().skip(1) {
-            r_anchors.push((r, false));
+            r_anchors.push((r, StationRank::Filler));
         }
     } else {
-        r_anchors.push((r_i, true));
+        r_anchors.push((r_i, StationRank::Edge));
     }
-    r_anchors.push((r_gi, true));
-    r_anchors.push((0.5 * (r_gi + r_go), false));
-    r_anchors.push((r_go, true));
+    r_anchors.push((r_gi, StationRank::Edge));
+    r_anchors.push((0.5 * (r_gi + r_go), StationRank::Filler));
+    r_anchors.push((r_go, StationRank::Edge));
     let bolt_half = (0.65 * spec.bolt_nominal_dia_m).max(0.5 * spec.bolt_hole_dia_m);
     if r_c - bolt_half > r_i + 1e-3 {
-        r_anchors.push((r_c - bolt_half, false));
+        r_anchors.push((r_c - bolt_half, StationRank::Filler));
     }
-    r_anchors.push((r_c, true));
+    r_anchors.push((r_c, StationRank::Layer));
     if r_c + bolt_half < r_a - 1e-3 {
-        r_anchors.push((r_c + bolt_half, false));
+        r_anchors.push((r_c + bolt_half, StationRank::Filler));
     }
     if let Some([r_mmc_in, r_mmc_out]) = spec.outer_mmc_band_radius_m {
-        r_anchors.push((r_mmc_in, true));
-        r_anchors.push((r_mmc_out, true));
+        r_anchors.push((r_mmc_in, StationRank::Layer));
+        r_anchors.push((r_mmc_out, StationRank::Layer));
     }
     if let (Some(g1), Some(_)) = (spec.hub_base_thickness_g1_m, spec.hub_length_h_m) {
         if spec.kind == SpecialFlangeKind::ReverseFlange {
-            for r in subdivide(r_a - g1, r_a, rw) {
-                r_anchors.push((r, true));
-            }
+            r_anchors.extend(wall_stations(r_a - g1, r_a, rw));
         } else {
-            for r in subdivide(r_i, r_i + g1, rw) {
-                r_anchors.push((r, true));
-            }
+            r_anchors.extend(wall_stations(r_i, r_i + g1, rw));
         }
     }
-    r_anchors.push((r_a, true));
+    r_anchors.push((r_a, StationRank::Edge));
 
-    let r_ring = dedup_stations(&r_anchors, 0.0015);
+    let r_ring = build_sorted_stations(&r_anchors, EDGE_MERGE_M, 0.0015, 0.0015);
     let idx_rf_out = nearest_idx(&r_ring, r_go);
     let z_ring = subdivide(h_rf, z_ring_back, ra);
 
@@ -872,7 +851,7 @@ pub fn generate_special_flange_tet10_mesh(
         //    - ReverseFlange: inner wall of outer shell (`z >= z_ring_back`) + bore wall `r == r_i`
         //    - Standard/MMC: cylindrical bore wall `r == r_i`
         if is_solid_blind {
-            if f.xyz.iter().all(|p| p[2].abs() < tol) && f.normal[2] < -0.9 && f.cr <= r_gi + tol {
+            if f.xyz.iter().all(|p| p[2].abs() < tol) && f.normal[2] < -0.9 && f.r.iter().all(|&r| r <= r_gi + tol) {
                 wetted_bore.push(f);
             }
         } else if spec.kind == SpecialFlangeKind::ReverseFlange {
@@ -892,7 +871,7 @@ pub fn generate_special_flange_tet10_mesh(
         if !is_solid_blind
             && f.xyz.iter().all(|p| p[2].abs() < tol)
             && f.normal[2] < -0.9
-            && f.cr < r_gi - tol
+            && f.r.iter().all(|&r| r <= r_gi + tol)
         {
             wetted_face.push(f);
         }
@@ -907,8 +886,7 @@ pub fn generate_special_flange_tet10_mesh(
         // 2. Gasket contact band (`z == 0`, `r in [r_gi, r_go]`)
         if f.xyz.iter().all(|p| p[2].abs() < tol)
             && f.normal[2] < -0.9
-            && f.cr >= r_gi - tol
-            && f.cr <= r_go + tol
+            && f.r.iter().all(|&r| r >= r_gi - tol && r <= r_go + tol)
         {
             gasket_band.push(f);
         }
@@ -917,8 +895,7 @@ pub fn generate_special_flange_tet10_mesh(
         if let Some([r_m0, r_m1]) = spec.outer_mmc_band_radius_m {
             if f.xyz.iter().all(|p| (p[2] - h_rf).abs() < tol)
                 && f.normal[2] < -0.9
-                && f.cr >= r_m0 - tol
-                && f.cr <= r_m1 + tol
+                && f.r.iter().all(|&r| r >= r_m0 - tol && r <= r_m1 + tol)
             {
                 outer_mmc.push(f);
             }
@@ -945,7 +922,11 @@ pub fn generate_special_flange_tet10_mesh(
                 sym_s.push(f);
             }
             let dot_end = f.normal[0] * end_nx + f.normal[1] * end_ny;
-            if f.xyz.iter().all(|p| (p[0] * end_nx + p[1] * end_ny).abs() < tol) && dot_end > 0.9 {
+            // In a 180 deg model both planes are y = 0; the end plane is the side at x < 0.
+            let on_end = |p: &[f64; 3]| {
+                (p[0] * end_nx + p[1] * end_ny).abs() < tol && p[0] * end_ny - p[1] * end_nx >= -tol
+            };
+            if f.xyz.iter().all(on_end) && dot_end > 0.9 {
                 sym_e.push(f);
             }
         }
@@ -1093,6 +1074,11 @@ pub fn generate_special_flange_tet10_mesh(
     let dof_count = node_count * 3;
     let est_ram = (dof_count as u64) * 16_000;
 
+    let gasket_nodes = gasket_band
+        .iter()
+        .flat_map(|f| f.corners.iter().chain(f.mids.iter()))
+        .collect::<BTreeSet<_>>()
+        .len();
     Ok(FlangeTet10Mesh {
         flange_type: FlangeType::IntegralBody,
         resolved_sector: resolved,
@@ -1144,6 +1130,10 @@ pub fn generate_special_flange_tet10_mesh(
             estimated_peak_ram_bytes: est_ram,
             budget_bytes: DEFAULT_WASM_MEMORY_BUDGET_BYTES,
             fits_browser_wasm_budget: est_ram <= DEFAULT_WASM_MEMORY_BUDGET_BYTES,
+            estimated_gasket_node_count: gasket_nodes,
+            direct_solver_max_dofs: SCHUR_MAX_DOFS,
+            direct_solver_max_gasket_nodes: SCHUR_MAX_GASKET_NODES,
+            fits_direct_solver: dof_count <= SCHUR_MAX_DOFS && gasket_nodes <= SCHUR_MAX_GASKET_NODES,
             recommendation: if est_ram <= DEFAULT_WASM_MEMORY_BUDGET_BYTES {
                 MemoryBudgetRecommendation::RunInBrowserWasm
             } else {
@@ -1317,6 +1307,34 @@ pub fn generate_special_flange_gmsh_occ_script(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gasket_edges_stay_exact_beside_a_hub_line() {
+        // The hub mid-wall line (83.7 mm) lies 0.9 mm inside the gasket edge (84.6 mm).
+        let spec = build_flat_face_mmc_spec(
+            "Flat face", 0.1541, 0.270, 0.320, 0.0351, 0.0071, 0.0133, 0.052, 0.1692, 0.1874, 12, 0.01905, 195.0e-6,
+        )
+        .unwrap();
+        let mesh = generate_special_flange_tet10_mesh(
+            &spec,
+            FlangeSectorMode::SingleBoltHalfSector,
+            &FlangeLoadSymmetryHint::default(),
+            FlangeMeshDensity::Coarse,
+        )
+        .unwrap();
+        let radii: Vec<f64> = mesh
+            .named_regions
+            .iter()
+            .find(|r| r.name == "gasket_contact_band")
+            .unwrap()
+            .node_indices
+            .iter()
+            .map(|&n| mesh.node_coords_f64[n as usize * 3].hypot(mesh.node_coords_f64[n as usize * 3 + 1]))
+            .collect();
+        let inner = radii.iter().copied().fold(f64::INFINITY, f64::min);
+        let outer = radii.iter().copied().fold(0.0, f64::max);
+        assert!((inner - 0.0846).abs() < 1e-9 && (outer - 0.0937).abs() < 1e-9, "{inner} {outer}");
+    }
 
     #[test]
     fn blind_cover_polar_core_and_reverse_flange_pass_conformance_and_mirroring() {

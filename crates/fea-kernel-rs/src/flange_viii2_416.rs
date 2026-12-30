@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::code_checks::{AsmeViii2Edition, CitedAllowableRecord};
 use crate::flange_db::{
-    check_b165_group11_pt_rating, compute_pcc1_assembly_preload, validate_flange_geometry,
+    check_b165_pt_rating, compute_pcc1_assembly_preload, validate_flange_geometry,
     B165PtRatingCheck, FlangeFacing, FlangeGeometrySpec, FlangeType, Pcc1AssemblyPreload,
     SOCKET_WELD_MIN_FILLET_FLOOR_M,
 };
@@ -155,6 +155,9 @@ pub struct FlangeViii2416Input {
     pub pcc1_target_bolt_stress_pa: Option<f64>,
     /// Optional lubricated nut factor K for PCC-1 torque calculation (defaults to 0.17 when stress is given).
     pub pcc1_nut_factor_k: Option<f64>,
+    /// ASME B16.5 material group for the pressure-temperature rating (Group 1.1 when not given).
+    #[serde(default)]
+    pub pt_material_group: Option<String>,
 }
 
 // ---------- Output & Part 5 Interaction Contracts ----------
@@ -201,7 +204,10 @@ pub struct BoltAndMomentSummary416 {
     pub design_seating_bolt_load_wgs_n: f64,
     pub lever_arms_hd_ht_hg_m: [f64; 3],
     pub bolt_spacing_bs_m: f64,
-    pub bolt_spacing_factor_fs: f64,
+    /// Bolt spacing above which the Code asks for more bolts or a thicker ring, `2a + 6t / (m + 0.5)`.
+    pub bolt_spacing_max_m: f64,
+    /// Bolt spacing correction factor `B_sc = max(sqrt(B_s / (2a + t)), 1)`.
+    pub bolt_spacing_factor_bsc: f64,
     pub external_moment_moe_nm: f64,
     pub operating_moment_mo_nm: f64,
     pub seating_moment_mg_nm: f64,
@@ -484,6 +490,43 @@ fn eval_ineq(calc: f64, allow: f64) -> FlangeRuleVerdict {
     }
 }
 
+/// Gasket widths `N/2` and `b0`, effective width `b` and reaction diameter `G` (Para. 4.16.6).
+fn gasket_reaction(input: &FlangeViii2416Input) -> (f64, f64, f64, f64) {
+    let gasket = &input.gasket;
+    let n_w = 0.5 * (gasket.gasket_od_m - gasket.gasket_id_m);
+    let b0 = match gasket.facing_column {
+        GasketFacingColumn::ColumnIIFlatOrRf => 0.5 * n_w,
+        GasketFacingColumn::RingJointOctagonalOrOval => n_w / 8.0,
+        GasketFacingColumn::CustomB0 => gasket.custom_b0_m.unwrap_or(0.5 * n_w),
+    };
+    let b_eff = if b0 <= 0.00635 {
+        b0
+    } else {
+        0.5 * (0.0254 * b0).sqrt()
+    };
+    let g_dia = if let (FlangeFacing::RingTypeJoint, Some(rtj)) = (input.geometry.facing, &input.geometry.rtj_groove) {
+        rtj.pitch_diameter_p_m
+    } else if b0 <= 0.00635 {
+        0.5 * (gasket.gasket_od_m + gasket.gasket_id_m)
+    } else {
+        gasket.gasket_od_m - 2.0 * b_eff
+    };
+    (n_w, b0, b_eff, g_dia)
+}
+
+/// Pressure that loads the joint like the piping force and moment (Kellogg):
+/// `16 |M| / (pi G^3) + 4 |F| / (pi G^2)`.
+fn external_equivalent_pressure_pa(loads: &FlangeDesignLoads416, g_dia: f64) -> f64 {
+    let (m, f) = (loads.external_bending_moment_nm.abs(), loads.external_axial_force_n.abs());
+    if m == 0.0 && f == 0.0 {
+        return 0.0;
+    }
+    if g_dia <= 0.0 {
+        return f64::INFINITY;
+    }
+    16.0 * m / (PI * g_dia.powi(3)) + 4.0 * f / (PI * g_dia * g_dia)
+}
+
 fn rect_torsion_ip(side_a: f64, side_b: f64) -> f64 {
     let (long, short) = if side_a >= side_b {
         (side_a, side_b)
@@ -509,9 +552,12 @@ pub fn evaluate_flange_viii2_part4_416(input: &FlangeViii2416Input) -> FlangeVii
         blockers.push(e.to_string());
     }
 
-    let b165_pt_rating_check = check_b165_group11_pt_rating(
+    let (n_w, b0, b_eff, g_dia) = gasket_reaction(input);
+    let b165_pt_rating_check = check_b165_pt_rating(
         &input.geometry,
+        input.pt_material_group.as_deref().unwrap_or("1.1"),
         input.loads.design_pressure_pa,
+        external_equivalent_pressure_pa(&input.loads, g_dia),
         input.loads.design_temperature_c,
     );
 
@@ -652,27 +698,7 @@ pub fn evaluate_flange_viii2_part4_416(input: &FlangeViii2416Input) -> FlangeVii
 
     let is_external_pressure = input.loads.design_pressure_pa < 0.0;
 
-    // 1. Gasket effective seating width b and reaction diameter G (Para. 4.16.6)
-    let n_w = 0.5 * (input.gasket.gasket_od_m - input.gasket.gasket_id_m);
-    let b0 = match input.gasket.facing_column {
-        GasketFacingColumn::ColumnIIFlatOrRf => 0.5 * n_w,
-        GasketFacingColumn::RingJointOctagonalOrOval => n_w / 8.0,
-        GasketFacingColumn::CustomB0 => input.gasket.custom_b0_m.unwrap_or(0.5 * n_w),
-    };
-    let b_eff = if b0 <= 0.00635 {
-        b0
-    } else {
-        0.5 * (0.0254 * b0).sqrt()
-    };
-    let g_dia = if let (FlangeFacing::RingTypeJoint, Some(rtj)) = (g.facing, &g.rtj_groove) {
-        rtj.pitch_diameter_p_m
-    } else if b0 <= 0.00635 {
-        0.5 * (input.gasket.gasket_od_m + input.gasket.gasket_id_m)
-    } else {
-        input.gasket.gasket_od_m - 2.0 * b_eff
-    };
-
-    // 2. Design Bolt Loads & Required Bolt Area (ASME VIII-2 Eq. 4.16.7 & 4.16.8)
+    // 1-2. Design Bolt Loads & Required Bolt Area (ASME VIII-2 Eq. 4.16.7 & 4.16.8)
     let h_force = 0.25 * PI * g_dia * g_dia * p_abs;
     let hp_force = if input.gasket.self_energizing || is_external_pressure {
         0.0
@@ -780,19 +806,19 @@ pub fn evaluate_flange_viii2_part4_416(input: &FlangeViii2416Input) -> FlangeVii
 
     let b_s = PI * c_bc / (g.bolt_count as f64);
     let b_s_max = 2.0 * g.bolt_nominal_dia_m + (6.0 * t) / (input.gasket.gasket_factor_m + 0.5);
-    let f_s = if b_s > b_s_max {
-        (b_s / (2.0 * g.bolt_nominal_dia_m + t)).sqrt().max(1.0)
-    } else {
-        1.0
-    };
+    let b_sc = (b_s / (2.0 * g.bolt_nominal_dia_m + t)).sqrt().max(1.0);
 
     // Eq. (4.16.14) Internal Pressure vs. Eq. (4.16.15) External Pressure (Vacuum)
-    let mo = if is_external_pressure {
-        ((hd_force * (h_d - h_g) + ht_force * (h_t - h_g) + m_oe) * f_s).abs()
+    let m_pressure = if is_external_pressure {
+        hd_force * (h_d - h_g) + ht_force * (h_t - h_g)
     } else {
-        ((hd_force * h_d + ht_force * h_t + hg_force * h_g + m_oe) * f_s).abs()
+        hd_force * h_d + ht_force * h_t + hg_force * h_g
     };
-    let mg = (wgs * h_g * f_s).abs();
+    // The spacing factor raises the stresses but not the rigidity index, and not the external moment.
+    let mo = (m_pressure * b_sc + m_oe).abs();
+    let mo_rigidity = (m_pressure + m_oe).abs();
+    let mg_rigidity = (wgs * h_g).abs();
+    let mg = mg_rigidity * b_sc;
 
     // 6. Flange Stresses & Rigidity Checks (Paras. 4.16.10 & 4.16.11)
     let s_fo = input.flange_allowable_operating.basic_allowable_pa.unwrap();
@@ -806,11 +832,11 @@ pub fn evaluate_flange_viii2_part4_416(input: &FlangeViii2416Input) -> FlangeVii
     let e_gs = input.flange_modulus_seating_pa.unwrap();
 
     let eval_condition =
-        |cond_name: &str, m_moment: f64, s_f: f64, s_n: f64, e_mod: f64| -> FlangeStressState416 {
+        |cond_name: &str, m_moment: f64, m_rigidity: f64, s_f: f64, s_n: f64, e_mod: f64| -> FlangeStressState416 {
             let (sh, sr, st, j_idx) = match input.design_class {
                 FlangeDesignClass::LooseWithoutHub => {
                     let st_val = (y_fac * m_moment) / (t * t * b_bore);
-                    let j_val = (109.4 * m_moment) / (e_mod * t.powi(3) * 0.2 * k.ln());
+                    let j_val = (109.4 * m_rigidity) / (e_mod * t.powi(3) * 0.2 * k.ln());
                     (0.0, 0.0, st_val, j_val)
                 }
                 _ => {
@@ -822,7 +848,7 @@ pub fn evaluate_flange_viii2_part4_416(input: &FlangeViii2416Input) -> FlangeVii
                         _ => 0.3,
                     };
                     let j_val =
-                        (52.14 * m_moment * factor_v) / (l_fac * e_mod * g0 * g0 * h0 * k_rig);
+                        (52.14 * m_rigidity * factor_v) / (l_fac * e_mod * g0 * g0 * h0 * k_rig);
                     (sh_val, sr_val, st_val, j_val)
                 }
             };
@@ -902,8 +928,8 @@ pub fn evaluate_flange_viii2_part4_416(input: &FlangeViii2416Input) -> FlangeVii
             }
         };
 
-    let mut operating = eval_condition("OP", mo, s_fo, s_no, e_op);
-    let seating = eval_condition("GS", mg, s_fg, s_fg, e_gs);
+    let mut operating = eval_condition("OP", mo, mo_rigidity, s_fo, s_no, e_op);
+    let seating = eval_condition("GS", mg, mg_rigidity, s_fg, s_fg, e_gs);
 
     operating.rules.insert(
         0,
@@ -938,10 +964,11 @@ pub fn evaluate_flange_viii2_part4_416(input: &FlangeViii2416Input) -> FlangeVii
             operating.rigidity_index_j, seating.rigidity_index_j
         ));
     }
-    if f_s > 1.0 {
+    if b_s > b_s_max {
         triggers.push(format!(
-            "Bolt spacing exceeds Para. 4.16.7 threshold (F_S = {:.3}); 3D sector FEA recommended to capture circumferential flange scalloping between bolts.",
-            f_s
+            "Bolt spacing {:.1} mm exceeds the maximum {:.1} mm (B_s,max = 2a + 6t/(m + 0.5)); 3D sector FEA recommended to capture circumferential flange scalloping between bolts.",
+            b_s * 1e3,
+            b_s_max * 1e3
         ));
     }
     if matches!(overall_verdict, FlangeRuleVerdict::Fail { .. }) {
@@ -1002,7 +1029,8 @@ pub fn evaluate_flange_viii2_part4_416(input: &FlangeViii2416Input) -> FlangeVii
             design_seating_bolt_load_wgs_n: wgs,
             lever_arms_hd_ht_hg_m: [h_d, h_t, h_g],
             bolt_spacing_bs_m: b_s,
-            bolt_spacing_factor_fs: f_s,
+            bolt_spacing_max_m: b_s_max,
+            bolt_spacing_factor_bsc: b_sc,
             external_moment_moe_nm: m_oe,
             operating_moment_mo_nm: mo,
             seating_moment_mg_nm: mg,
@@ -1196,6 +1224,7 @@ mod tests {
             attachment_weld_qualified: true,
             pcc1_target_bolt_stress_pa: Some(345.0e6),
             pcc1_nut_factor_k: Some(0.17),
+            pt_material_group: None,
         }
     }
 
@@ -1251,6 +1280,115 @@ mod tests {
             .find(|r| r.rule_id == "VIII2_4_16_OP_RIGIDITY_J")
             .unwrap();
         assert_eq!(rig_rule.quantity, FlangeRuleQuantity::Dimensionless);
+    }
+
+    /// PV Elite 2012 sample flange (Pressure Vessel Engineering, HeatExchanger_Calcs.pdf, pp. 11-15).
+    /// The printed moments and stresses carry the spacing factor 1.1893; the rigidity index does not.
+    #[test]
+    fn bolt_spacing_factor_matches_the_published_pv_elite_flange() {
+        const IN: f64 = 0.0254;
+        const PSI: f64 = 6894.757;
+        let mut input = base_12in_cl300_input(150.0 * PSI);
+        let g = &mut input.geometry;
+        g.provenance = CatalogProvenance::FullyCustom { drawing_or_spec_ref: "PV Elite 2012 sample".into() };
+        // Corroded by 1/16 in; the ring thickness is not.
+        g.outside_diameter_a_m = 23.5 * IN;
+        g.bore_diameter_b_m = 18.25 * IN;
+        g.bolt_circle_c_m = 21.75 * IN;
+        g.ring_thickness_t_m = 1.75 * IN;
+        g.hub_small_g0_m = 0.125 * IN;
+        g.hub_large_g1_m = 0.5 * IN;
+        g.hub_length_h_m = 1.125 * IN;
+        g.pipe_od_m = 18.5 * IN;
+        g.raised_face_od_m = 19.75 * IN;
+        g.bolt_count = 16;
+        g.bolt_nominal_dia_m = 0.625 * IN;
+        g.bolt_hole_dia_m = 0.75 * IN;
+        g.single_bolt_root_area_m2 = 3.232 / 16.0 * IN * IN;
+        // m and y include the pass-partition gasket (18.125 in long, 0.1565 in wide).
+        let partition = 1.0 + 18.125 * 0.1565 / (0.25 * PI * 18.625);
+        input.gasket.gasket_od_m = 19.0 * IN;
+        input.gasket.gasket_id_m = 18.25 * IN;
+        input.gasket.facing_column = GasketFacingColumn::CustomB0;
+        input.gasket.custom_b0_m = Some(0.25 * IN);
+        input.gasket.gasket_factor_m = 2.5 * partition;
+        input.gasket.seating_stress_y_pa = 2900.0 * PSI * partition;
+        input.flange_allowable_operating.basic_allowable_pa = Some(17_800.0 * PSI);
+        input.flange_allowable_seating.basic_allowable_pa = Some(20_000.0 * PSI);
+        input.bolt_allowable_operating.basic_allowable_pa = Some(25_000.0 * PSI);
+        input.bolt_allowable_seating.basic_allowable_pa = Some(25_000.0 * PSI);
+        input.flange_modulus_operating_pa = Some(26.0e6 * PSI);
+        input.flange_modulus_seating_pa = Some(29.4e6 * PSI);
+
+        let report = evaluate_flange_viii2_part4_416(&input);
+        let lm = report.loads_and_moments.as_ref().unwrap();
+        let (op, gs) = (report.operating.as_ref().unwrap(), report.seating.as_ref().unwrap());
+        let ft_lb = 1.355_817_948;
+        for (name, ours, printed) in [
+            ("G", lm.gasket_reaction_dia_g_m / IN, 18.625),
+            ("Wo", lm.operating_bolt_load_wo_n / 4.448_221_615, 53_965.543),
+            ("Bsc", lm.bolt_spacing_factor_bsc, 1.1893),
+            ("Mo", lm.operating_moment_mo_nm / ft_lb, 8_129.0),
+            ("Mg", lm.seating_moment_mg_nm / ft_lb, 10_435.0),
+            ("SH operating", op.hub_stress_sh_pa / PSI, 19_821.01),
+            ("SR operating", op.radial_stress_sr_pa / PSI, 1_180.33),
+            ("ST operating", op.tangential_stress_st_pa / PSI, 8_883.92),
+            ("SH seating", gs.hub_stress_sh_pa / PSI, 25_442.91),
+            ("SR seating", gs.radial_stress_sr_pa / PSI, 1_515.11),
+            ("ST seating", gs.tangential_stress_st_pa / PSI, 11_403.7),
+            ("J operating", op.rigidity_index_j, 0.593),
+            ("J seating", gs.rigidity_index_j, 0.674),
+        ] {
+            assert!((ours / printed - 1.0).abs() < 0.015, "{name}: {ours:.4} against printed {printed}");
+        }
+    }
+
+    #[test]
+    fn bolt_spacing_factor_applies_below_the_maximum_spacing() {
+        let mut input = base_12in_cl300_input(4.0e6);
+        input.geometry = resolve_catalog_flange(
+            FlangeStandard::AsmeB165Ed2020,
+            FlangeType::WeldNeck,
+            "5",
+            300,
+            PipeSchedule::Sch40Std,
+            None,
+        )
+        .unwrap();
+        input.gasket = spiral_wound_gasket(0.1476, 0.1778);
+        let lm = evaluate_flange_viii2_part4_416(&input).loads_and_moments.unwrap();
+        let free = 2.0 * input.geometry.bolt_nominal_dia_m + input.geometry.ring_thickness_t_m;
+        assert!(free < lm.bolt_spacing_bs_m && lm.bolt_spacing_bs_m < lm.bolt_spacing_max_m);
+        assert!((lm.bolt_spacing_factor_bsc - (lm.bolt_spacing_bs_m / free).sqrt()).abs() < 1e-12);
+        assert!(lm.bolt_spacing_factor_bsc > 1.1);
+        let unfactored = lm.design_seating_bolt_load_wgs_n * lm.lever_arms_hd_ht_hg_m[2];
+        assert!((lm.seating_moment_mg_nm / unfactored - lm.bolt_spacing_factor_bsc).abs() < 1e-12);
+    }
+
+    #[test]
+    fn rating_counts_piping_loads_as_equivalent_pressure() {
+        let mut input = base_12in_cl300_input(2.0e6);
+        let check = |input: &FlangeViii2416Input| {
+            let report = evaluate_flange_viii2_part4_416(input);
+            let g = report.loads_and_moments.unwrap().gasket_reaction_dia_g_m;
+            match report.b165_pt_rating_check {
+                B165PtRatingCheck::Compliant { external_equivalent_pressure_pa: p, utilization_ratio: u, .. } => (true, p, u, g),
+                B165PtRatingCheck::ExceedsClassRating { external_equivalent_pressure_pa: p, utilization_ratio: u, .. } => (false, p, u, g),
+                other => panic!("{other:?}"),
+            }
+        };
+        let (ok, none, base_use, _) = check(&input);
+        assert!(ok && none == 0.0);
+
+        input.loads.external_axial_force_n = -30_000.0;
+        input.loads.external_bending_moment_nm = 10_000.0;
+        let (ok, equivalent, used, g) = check(&input);
+        let expected = 16.0 * 10_000.0 / (PI * g.powi(3)) + 4.0 * 30_000.0 / (PI * g * g);
+        assert!(ok && (equivalent / expected - 1.0).abs() < 1e-12);
+        assert!((used / base_use - (2.0e6 + expected) / 2.0e6).abs() < 1e-9);
+
+        input.loads.external_bending_moment_nm = 100_000.0;
+        assert!(!check(&input).0);
     }
 
     #[test]
@@ -1326,6 +1464,7 @@ mod tests {
             attachment_weld_qualified: false,
             pcc1_target_bolt_stress_pa: None,
             pcc1_nut_factor_k: None,
+            pt_material_group: None,
         };
 
         let ok_rep = evaluate_flange_viii2_part4_416(&input);

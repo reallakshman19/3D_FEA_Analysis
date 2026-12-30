@@ -130,7 +130,9 @@ export class ViewportEngine {
 
   snapToView(preset: StandardViewPreset, instant = false): void { this.cameraRig.snapToView(preset, instant); }
   fitToScene(): void {
-    const box = this.cadLayer.computeSceneBounds();
+    // While a result is shown its mesh is the scene; it need not belong to a modelled body.
+    const mesh = this.feaLayer.isActive ? this.feaLayer.currentMesh : null;
+    const box = mesh ? new THREE.Box3().setFromArray(mesh.nodeCoordsF64) : this.cadLayer.computeSceneBounds();
     if (!box.isEmpty()) this.cameraRig.fitToBox(box);
   }
   setGridVisible(visible: boolean): void { this.env.setGridVisible(visible); this.requestRender(); }

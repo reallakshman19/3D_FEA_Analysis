@@ -130,6 +130,11 @@ export function list_catalog_flanges_wasm(): any;
 
 export function parse_calculix_flange_sta_wasm(sta_text: string, required_load_factor: number): any;
 
+/**
+ * ASME B16.5 working pressure in Pa.
+ */
+export function rated_working_pressure_wasm(pressure_class: number, material_group: string, temperature_c: number): number;
+
 export function resolve_catalog_flange_wasm(req_js: any): any;
 
 export function run_general_shell_wasm(node_coords_f64: Float64Array | number[], tri_conn_u32: Uint32Array | number[], config_js: any): WasmGeneralShellHandle;
@@ -193,6 +198,7 @@ export interface InitOutput {
     readonly quadraticcadhandle_take_gauss: (a: number) => any;
     readonly quadraticcadhandle_take_gauss_offsets: (a: number) => any;
     readonly quadraticcadhandle_take_internal_forces: (a: number) => any;
+    readonly rated_working_pressure_wasm: (a: number, b: number, c: number, d: number) => [number, number, number];
     readonly resolve_catalog_flange_wasm: (a: any) => [number, number, number];
     readonly run_general_shell_wasm: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
     readonly run_linear_static_wasm: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];

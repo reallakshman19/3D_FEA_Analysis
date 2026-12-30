@@ -5,6 +5,7 @@ export {
   type FlangeWasmBindings,
 } from "./flangeKernelApi";
 export {
+  flangeMeshOnlyArtifacts,
   flangeMeshToViewportArtifacts,
   specialAssemblyToViewportArtifacts,
 } from "./flangeViewportAdapter";
