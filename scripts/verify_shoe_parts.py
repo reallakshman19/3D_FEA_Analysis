@@ -15,7 +15,9 @@ MOVEMENT_PCT = {"shell_5dof": 6, "tet10": 5}
 # The CalculiX S8R model is soft in twist (one web: 1905 µrad against 1058 for its own solid model
 # and 1075 here), so the shell limit for rotations is wider. A finer mesh does not change the gap.
 ROTATION_PCT = {"shell_5dof": 8, "tet10": 5}
-HOTSPOT_PCT = {"shell_5dof": 25, "tet10": 35}   # stations carrying at least half of the case maximum
+# Stations carrying at least half of the case maximum, on the stress mesh (--sizes stress). Measured worst: 7.2 and 5.5.
+# The default meshes are coarser: 9 and 29 percent.
+HOTSPOT_PCT = {"shell_5dof": 8, "tet10": 7}
 
 
 def author(p, preset, pad, beads=False):
@@ -32,7 +34,10 @@ def author(p, preset, pad, beads=False):
 
 def solve(p, form, direction, path, sizes):
     p.get_by_label("Solver element formulation").select_option(form)
-    if sizes:
+    if sizes == "stress":
+        expect(p.get_by_label("Shoe mesh check")).to_be_visible(); pick = p.get_by_role("button", name="Use stress mesh")   # loads a moment after the panel
+        if pick.count(): pick.click()
+    elif sizes:
         p.get_by_label("Mesh density preset").select_option("custom")
         for label, v in zip(("Min size (mm)", "Max size (mm)", "Junction size (mm)"), sizes): p.get_by_label(label, exact=True).fill(str(v))
     for k, label in LOAD_LABELS.items(): p.get_by_label(label, exact=True).fill(("100" if k.startswith("M") else "1000") if k == direction else "0")
@@ -47,9 +52,9 @@ def solve(p, form, direction, path, sizes):
 
 def main():
     a = argparse.ArgumentParser(); a.add_argument("--dist", type=pathlib.Path); a.add_argument("--url"); a.add_argument("--out", type=pathlib.Path, required=True)
-    a.add_argument("--form", choices=["shell_5dof", "tet10"], required=True); a.add_argument("--layouts", default=",".join(LAYOUTS)); a.add_argument("--chromium-path"); a.add_argument("--sizes", default="")
+    a.add_argument("--form", choices=["shell_5dof", "tet10"], required=True); a.add_argument("--layouts", default=",".join(LAYOUTS)); a.add_argument("--chromium-path"); a.add_argument("--sizes", default="", help="min,max,junction in mm, or 'stress' for the app's own Use stress mesh button")
     args = a.parse_args(); out = args.out.resolve(); out.mkdir(parents=True, exist_ok=True); url = args.url; failures, rows = [], []
-    sizes = [float(v) for v in args.sizes.split(",")] if args.sizes else None
+    sizes = args.sizes if args.sizes in ("", "stress") else [float(v) for v in args.sizes.split(",")]
     if not url:
         httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(args.dist.resolve())))
         threading.Thread(target=httpd.serve_forever, daemon=True).start(); url = f"http://127.0.0.1:{httpd.server_port}/"

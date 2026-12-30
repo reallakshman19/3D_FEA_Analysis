@@ -5,9 +5,9 @@ import {dotVec3,subVec3,shoePhysicalGussetStation,type ShoeStudyResult,type Vec3
 function normalStress(s:number[],a:Vec3){return a[0]*(s[0]*a[0]+s[3]*a[1]+s[5]*a[2])+a[1]*(s[3]*a[0]+s[1]*a[1]+s[4]*a[2])+a[2]*(s[5]*a[0]+s[4]*a[1]+s[2]*a[2]);}
 /** Source IIW 0.4t/1.0t stations, signed directional stress. Candidate only:
  * the shell's recovered nodal layer interpolation is not a weld-resolved solid hot spot. */
-export function sampleShoeStress(p:ShoeMeshProfile,s:ShoeStudySettings,mesh:VolumeMeshPayload,result:FeaResultPayload):NonNullable<ShoeStudyResult["hotSpots"]>{
+export function sampleShoeStress(p:ShoeMeshProfile,s:ShoeStudySettings,mesh:VolumeMeshPayload,result:FeaResultPayload,material?:{youngsModulusPa:number;poissonsRatio:number}):NonNullable<ShoeStudyResult["hotSpots"]>{
  if(p.dimensions.arrangement){
-  if(!mesh.shellMeta?.isShellMesh)return sampleUnpaddedShoeSolidStress(p,s,mesh,result);
+  if(!mesh.shellMeta?.isShellMesh)return sampleUnpaddedShoeSolidStress(p,s,mesh,result,material&&{elasticModulusPa:material.youngsModulusPa,poissonsRatio:material.poissonsRatio});
   return sampleUnpaddedShoeStress(p,s,mesh,result);
  }
  const d=p.dimensions,t=p.hostThicknessM,R=p.innerRadiusM+t/2,Ro=R+t/2,xc=p.lengthM/2,T=t+d.padThicknessM;

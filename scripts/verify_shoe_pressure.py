@@ -19,7 +19,7 @@ from verify_shoe_parts import LAYOUTS, LOAD_LABELS
 PRESSURE, CORROSION, MILL = 5e6, .002, 12.5
 SHOE = dict(toward=10000., along=3000., across=0., ML=200., MC=0., MT=0.)
 NONE = dict.fromkeys(SHOE, 0.)
-LIMITS = {"shell_5dof": dict(pull=10, movement=8, stress=15), "tet10": dict(pull=6, movement=10, stress=15)}
+LIMITS = {"shell_5dof": dict(pull=10, movement=8, stress=9), "tet10": dict(pull=6, movement=6, stress=6)}
 rows10 = lambda v: "\n".join(",".join(map(str, v[k:k + 10])) for k in range(0, len(v), 10))
 
 
@@ -67,7 +67,7 @@ def deck(path, mesh, layout, loads, bore, stretch):
 
 def reference(name, solid, out, ccx):
     """CalculiX: exact end stretch, then movement and weld-toe stress for both cases."""
-    layout = ref.LAYOUTS[name]; mesh = ref.solid_mesh(layout, .0055, .035) if solid else ref.shell_mesh(layout, .006, .03)
+    layout = ref.LAYOUTS[name]; mesh = ref.solid_mesh(layout, .008, .04, .3) if solid else ref.shell_mesh(layout, .005, .03, .3)
     bore = bore_load(mesh[0], mesh[1], solid, mesh[2])   # surface triangles, or shell thicknesses
     tri = mesh[2] if solid else None; kind = "solid" if solid else "shell"
     result, stretch = {}, None
@@ -90,11 +90,13 @@ def author(p, preset, pad):
 
 def app_solve(p, form, loads, path, sizes):
     p.get_by_label("Solver element formulation").select_option(form)
-    if form == "tet10":
+    if sizes:
         p.get_by_label("Mesh density preset").select_option("custom")
         for label, v in zip(("Min size (mm)", "Max size (mm)", "Junction size (mm)"), sizes): p.get_by_label(label, exact=True).fill(str(v))
     for k, label in LOAD_LABELS.items(): p.get_by_label(label, exact=True).fill(f"{loads[k]:g}")
     p.get_by_role("button", name="Apply shoe load and rigid base").click()
+    expect(p.get_by_label("Shoe mesh check")).to_be_visible(); pick = p.get_by_role("button", name="Use stress mesh")   # loads a moment after the panel
+    if not sizes and pick.count(): pick.click()
     b = p.get_by_role("button", name="Solve Shell FE" if form == "shell_5dof" else "Mesh & Solve", exact=True); b.click(); expect(b).to_be_enabled(timeout=300000)
     s = p.get_by_text("Signed stress stations"); expect(s).to_be_visible(timeout=10000); s.click()
     r = get_receipt(p, "Export signed station receipt (.JSON)", path); s.click(); return r
@@ -131,7 +133,7 @@ def compare(name, form, case, r, c, thrust, failures):
 
 def main():
     a = argparse.ArgumentParser(); a.add_argument("--dist", type=pathlib.Path, required=True); a.add_argument("--out", type=pathlib.Path, required=True); a.add_argument("--ccx", default="ccx")
-    a.add_argument("--layouts", default="2W1G,2W1G-pad"); a.add_argument("--forms", default="shell_5dof,tet10"); a.add_argument("--sizes", default="6,40,10"); a.add_argument("--chromium-path"); args = a.parse_args()
+    a.add_argument("--layouts", default="2W1G,2W1G-pad"); a.add_argument("--forms", default="shell_5dof,tet10"); a.add_argument("--sizes", default="", help="min,max,junction in mm; empty presses the app's own Use stress mesh button"); a.add_argument("--chromium-path"); args = a.parse_args()
     ref.T = ref.T * (1 - MILL / 100) - CORROSION; ref.RI = ref.RO - ref.T; thrust = PRESSURE * math.pi * ref.RI ** 2
     out = args.out.resolve(); out.mkdir(parents=True, exist_ok=True); failures, forms, names = [], args.forms.split(","), args.layouts.split(",")
     runs = {n: [f for f in forms if f == "tet10" or not LAYOUTS[n][1]] for n in names}
@@ -143,7 +145,7 @@ def main():
             folder = out / name; folder.mkdir(exist_ok=True); p = open_app(browser, f"http://127.0.0.1:{httpd.server_port}/", folder); errors = []; p.on("pageerror", lambda e: errors.append(str(e))); author(p, *LAYOUTS[name])
             for form in runs[name]:
                 for case, loads in (("pressure", NONE), ("combined", SHOE)):
-                    r = app_solve(p, form, loads, folder / f"{form}-{case}.json", [float(v) for v in args.sizes.split(",")]); r["plates"] = [dict(kind=q["kind"], xM=q["x"], zM=q["z"]) for q in ref.LAYOUTS[name]["plates"]]
+                    r = app_solve(p, form, loads, folder / f"{form}-{case}.json", [float(v) for v in args.sizes.split(",")] if args.sizes else None); r["plates"] = [dict(kind=q["kind"], xM=q["x"], zM=q["z"]) for q in ref.LAYOUTS[name]["plates"]]
                     compare(name, form, case, r, known[name, form], thrust, failures)
             p.screenshot(path=str(folder / "result.png")); assert not errors, errors; p.close()
         browser.close()

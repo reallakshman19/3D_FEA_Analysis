@@ -51,6 +51,11 @@ describe("Shoe mesh check",()=>{
  it("says when the welds are too coarse and offers the stress mesh",()=>{
   const t=show({size:.03});expect(t).toContain("Too coarse at the welds");expect(t).toContain("3.0 times the 10.0 mm pipe wall");expect(t).toContain("Use stress mesh (12.0 mm at welds)");expect(t).not.toContain("Make mesh finer");
  });
+ it("gives the shell the same advice, with its own figures",()=>{
+  const plain=show({mesh:{formulation:"shell_5dof",preset:"standard"}});expect(plain).toContain("up to 9% away from CalculiX");expect(plain).toContain("Use stress mesh");expect(plain).not.toContain("Too coarse");
+  const at=(junction:number,room:number)=>renderToStaticMarkup(createElement(ShoeMeshCheck,{study:{meshSettings:settings({...stress,formulation:"shell_5dof",localJunctionElementSizeM:junction})} as FeaStudySpec,wallM:.01,stress:{...stress,localJunctionElementSizeM:room},onChange:()=>{}}));
+  expect(at(.003,.003)).toContain("within 7% of CalculiX");expect(at(.003,.003)).toContain("Press Solve Shell FE");expect(at(.0045,.0045)).toContain("too long for the mesh that came closest");
+ });
  it("does not call a mesh settled while the weld stress still moves",()=>{
   const at=(x:number)=>show({size:.012,mesh:stress,levels:[level("a",100,10,{a:100}),level("b",200,10.1,{a:x})]});
   expect(at(120)).toContain("largest weld stress +20.0%. The result still changes by more than 3%. Make the mesh finer");

@@ -11,7 +11,7 @@ export async function shoeStudyResult(p:ShoeMeshProfile|undefined,study:Pick<Fea
  }else{for(const i of g.nodeIndices)m+=disp(i);weight=g.nodeIndices.length;}
  if(!(weight>0))throw Error("Invalid rigid shoe base integration.");
  const movement=!shell&&g.qualifiedShoeFootprint?(await import("./shoePhysicalMovement")).shoePhysicalMovement(p!,s,mesh,result,g):m/weight;
- const movementUm=1e6*movement,hotSpots=p?(await import("./shoeStressSampling")).sampleShoeStress(p,s,mesh,result):undefined;
+ const movementUm=1e6*movement,hotSpots=p?(await import("./shoeStressSampling")).sampleShoeStress(p,s,mesh,result,material):undefined;
  const base=p?(await import("./shoeBaseMotion")).shoeBaseMotion(p,mesh,u,g.nodeIndices):undefined;
  const on=p&&s.loads?shoeBaseLoads(s.loads,p.dimensions.heightM):undefined,M=on?Math.hypot(on.ML,on.MC,on.MT):0;
  const turns=on&&base&&M>0?([[on.ML,base.tiltAlongUrad],[on.MC,base.tiltAcrossUrad],[on.MT,base.twistUrad]] as const).filter(([m])=>m!==0):[];

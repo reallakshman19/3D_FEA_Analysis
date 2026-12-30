@@ -13,7 +13,7 @@ import {buildPvSolidNodes,makeDefaultPvSpec} from "../src/ui/pvPipingBuilder";
 import {serviceOf,shoeService} from "../src/ui/ShoeServiceFields";
 import {shoeLoadReport} from "../src/ui/shoeLoadReport";
 import {shoeSetup} from "../src/ui/shoeSetup";
-import {shoeStressMesh} from "../src/ui/ShoeStudyPanel";
+import {shoeStressMesh} from "../src/ui/shoeStressMesh";
 import {chooseShoeLayout,setShoePad} from "../src/ui/shoePartsEdit";
 
 const coarse={preset:"custom",elementOrder:1,curvatureRefinement:true,formulation:"shell_5dof",maxElementSizeM:.035,localJunctionElementSizeM:.012} as const,steel={youngsModulusPa:200e9,poissonsRatio:.3};
@@ -78,6 +78,6 @@ describe("Shoe pressure and reduced wall",()=>{
  it("reopens the applied choice and uses only data that is entered",()=>{
   expect(serviceOf(undefined)).toEqual({wall:false,pressure:false,endThrust:true});const s=shoeSetup(node(),{W:1},undefined,closed);expect(serviceOf(s.shoeStudy)).toEqual({wall:true,pressure:true,endThrust:true});expect(s.shoeStudy!.geometryKey).toBe(attachmentGeometryKey(node()));
   const on={wall:true,pressure:true,endThrust:true},empty=build(two,{designPressurePa:0,corrosionAllowanceM:0}).nodes.shoe;expect(shoeService(on,empty,steel)).toEqual({reducedWall:false});expect(()=>shoeService(on,node(),undefined)).toThrow(/material/);
-  expect(shoeStressMesh(WALL,.00927).localJunctionElementSizeM).toBe(.0095);
+  expect(shoeStressMesh(two,{outerRadiusM:.136525,wallM:.00927,lengthM:.95},WALL,false).localJunctionElementSizeM).toBe(.0085);
  });
 });

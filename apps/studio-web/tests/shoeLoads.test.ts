@@ -92,8 +92,8 @@ describe("CalculiX comparison",()=>{
  };
  const other={id:"ld_1",kind:"pressure",targets:[],pressurePa:1e6} as unknown as FeaStudySpec["loads"][number];
  it("is shown for one force or one moment, scaled to the load",async()=>{
-  const w=await solved({W:2000});expect(w.benchmark?.rows[0]).toMatchObject({label:"Movement",value:expect.closeTo(3,4),reference:expect.closeTo(2*3.11466,6)});
-  const m=await solved({ML:50});expect(m.benchmark?.rows[0]).toMatchObject({label:"Rotation",unit:"µrad",value:expect.closeTo(10,3),reference:expect.closeTo(9.96992/2,6)});expect(m.rotationUrad).toBeCloseTo(10,3);
+  const w=await solved({W:2000});expect(w.benchmark?.rows[0]).toMatchObject({label:"Movement",value:expect.closeTo(3,4),reference:expect.closeTo(2*3.1217,6)});
+  const m=await solved({ML:50});expect(m.benchmark?.rows[0]).toMatchObject({label:"Rotation",unit:"µrad",value:expect.closeTo(10,3),reference:expect.closeTo(10.00984/2,6)});expect(m.rotationUrad).toBeCloseTo(10,3);
  });
  it("is withheld for combined loads, an added load, a removed support or a raised force",async()=>{
   for(const r of [await solved({W:1000,ML:50}),await solved({WL:1000,heightM:.3})]){expect(r.benchmark).toBeUndefined();expect(r.setupChanged).toBeUndefined();expect(r.method).toMatch(/not benchmarked/);}

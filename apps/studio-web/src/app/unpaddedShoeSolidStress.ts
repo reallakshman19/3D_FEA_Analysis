@@ -1,5 +1,7 @@
 import {dotVec3,subVec3,type FeaResultPayload,type ShoeMeshProfile,type ShoeStudyResult,type ShoeStudySettings,type Vec3,type VolumeMeshPayload} from "@g3d/core-contracts";
 import {isPadStation,shoeStationFrame,shoeStations,stationPoint,stationWall} from "./shoeStations";
+import {shoeStressFit} from "./shoeStressFit";
+import type {StationMaterial} from "./elementLocalStationStress";
 import {projectSurfaceTriangle,tet10BoundaryFaceIds} from "./surfaceStationProjection";
 type Row=NonNullable<ShoeStudyResult["hotSpots"]>[number];
 type Facet={ids:number[];xyz:Vec3[];x0:number;x1:number;s0:number;s1:number};
@@ -7,8 +9,9 @@ const project=(a:number[],v:Vec3)=>(a[0]*v[0]**2+a[1]*v[1]**2+a[2]*v[2]**2+2*(a[
 /** Signed recovered solid tensor on an actual physical inner/outer carrier skin.
  * Source stations are projected at equal x/mid-surface angle; with a pad, plate toes
  * are read on the pad's outer skin and pad-edge toes on the pipe's. Not a welded
- * physical hot-spot certification. No beam subtraction or local section claim. */
-export function sampleUnpaddedShoeSolidStress(p:ShoeMeshProfile,s:ShoeStudySettings,mesh:VolumeMeshPayload,result:FeaResultPayload):Row[]{
+ * physical hot-spot certification. With a material the stress is a smooth fit through the
+ * elements around the point, otherwise the averaged corner values. No beam subtraction or local section claim. */
+export function sampleUnpaddedShoeSolidStress(p:ShoeMeshProfile,s:ShoeStudySettings,mesh:VolumeMeshPayload,result:FeaResultPayload,material?:StationMaterial):Row[]{
  if(!p.dimensions.arrangement||mesh.elementType!=="tet10"||mesh.shellMeta?.isShellMesh)return [];
  const t=p.hostThicknessM,R=p.innerRadiusM+t/2,tensor=result.nodalStressTensorPaF32;
  const pos=(i:number)=>Array.from(mesh.nodeCoordsF64.slice(3*i,3*i+3)) as Vec3;
@@ -25,6 +28,7 @@ export function sampleUnpaddedShoeSolidStress(p:ShoeMeshProfile,s:ShoeStudySetti
   facets[skin].push({ids,xyz,x0:Math.min(...x),x1:Math.max(...x),s0:Math.min(...a),s1:Math.max(...a)});
   if(skin!=="bore")for(const q of c){xs.add(q.x);ss.add(q.s);}
  }
+ const fit=material?shoeStressFit(p,mesh,result,material):null;
  const stations=shoeStations(p,[...xs].sort((a,b)=>a-b),[...ss].sort((a,b)=>a-b),s.stationPlan,true);
  return stations.flatMap(st=>(["top","bottom"] as const).map(face=>{
   const {wall}=stationWall(p,frame,st),onPad=padSkin!==null&&!isPadStation(p,st),skin=face==="bottom"?"bore":onPad?"pad":"pipe",rad=face==="bottom"?p.innerRadiusM:onPad?padSkin:outer;
@@ -40,6 +44,7 @@ export function sampleUnpaddedShoeSolidStress(p:ShoeMeshProfile,s:ShoeStudySetti
     const a=Array.from({length:6},(_,k)=>q.ids.reduce((v,i,n)=>v+match.wt[n]*tensor[6*i+k],0)),stressMpa=project(a,dir);
     if(Number.isFinite(stressMpa))best={distanceM:f*wall,pointM:target,surfaceGapM:match.gap,stressMpa};
    }
+   if(best&&fit){const v=fit({x,angle:th,radius:rad,component:st.component,wall,skin:onPad?padSkin:outer});if(v!==null)best={...best,stressMpa:v};}
    return best;
   });
   return {id:st.id,station:st,face,samples,hotSpotMpa:samples[0]&&samples[1]?1.67*samples[0].stressMpa-.67*samples[1].stressMpa:null,localHotSpotMpa:null,sectionLocalMpa:null};

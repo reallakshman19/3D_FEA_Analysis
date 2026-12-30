@@ -66,7 +66,9 @@ def stations(layout, solid):
     return out
 
 
-def solid_mesh(layout, fine, coarse):
+def solid_mesh(layout, fine, coarse, toe):
+    """`toe` is the element size at the reading points, in walls. The weld toe stress there is steep:
+    7 mm elements (0.75 wall) read plate ends 6-8% high, 0.2 wall is settled to about 1%."""
     import gmsh
     gmsh.initialize(); gmsh.option.setNumber("General.Terminal", 0); gmsh.option.setNumber("General.NumThreads", 4)
     g, top, pad = gmsh.model.occ, RO + HEIGHT, layout["pad"]
@@ -89,6 +91,11 @@ def solid_mesh(layout, fine, coarse):
     half = max([.06] + ([RO * math.sin(pad["arc"] / (2 * RO))] if pad else [])) + .03
     for k, v in dict(VIn=fine, VOut=coarse, XMin=XC - hx, XMax=XC + hx, YMin=.03, YMax=RO + .035, ZMin=-half, ZMax=half, Thickness=.12).items():
         gmsh.model.mesh.field.setNumber(b, k, v)
+    fields = [b]
+    for _, x, a, comp, sign, wall, rs, skins in stations(layout, True):
+        px, pa = (x + sign * .4 * wall, a) if comp == "axial" else (x, a + sign * .4 * wall / rs); q = gmsh.model.mesh.field.add("Ball"); fields.append(q)
+        for k, v in dict(XCenter=px, YCenter=skins["top"] * math.cos(pa), ZCenter=skins["top"] * math.sin(pa), Radius=1.3 * wall + LEG, Thickness=.03, VIn=min(fine, toe * wall), VOut=coarse).items(): gmsh.model.mesh.field.setNumber(q, k, v)
+    b = gmsh.model.mesh.field.add("Min"); gmsh.model.mesh.field.setNumbers(b, "FieldsList", fields)
     gmsh.model.mesh.field.setAsBackgroundMesh(b)
     for k in ("MeshSizeExtendFromBoundary", "MeshSizeFromPoints", "MeshSizeFromCurvature"): gmsh.option.setNumber("Mesh." + k, 0)
     gmsh.option.setNumber("Mesh.Algorithm3D", 10); gmsh.option.setNumber("Mesh.HighOrderOptimize", 1)
@@ -102,8 +109,9 @@ def solid_mesh(layout, fine, coarse):
     return xyz[used], remap[tet], remap[tri]
 
 
-def shell_mesh(layout, fine, coarse):
-    """S8R midsurface grid; the pad thickens the pipe wall on its midsurface."""
+def shell_mesh(layout, fine, coarse, toe):
+    """S8R midsurface grid; the pad thickens the pipe wall on its midsurface. Grid lines are `toe`
+    walls apart around the plate ends, where the stress is steepest."""
     R, top, pad, plates = RI + T / 2, RO + HEIGHT, layout["pad"], layout["plates"]
     arc = lambda z: R * math.asin(z / R)
     xk, sk = [0, L, XC], [-math.pi * R, math.pi * R, 0]
@@ -112,10 +120,14 @@ def shell_mesh(layout, fine, coarse):
         else: xk += [XC + p["x"]]; sk += [arc(p["z"] - p["l"] / 2), arc(p["z"] + p["l"] / 2)]
     ex, es = .15, arc(.06)
     if pad: ex, es = pad["length"] / 2, pad["arc"] / 2 * R / RO; xk += [XC - ex, XC + ex]; sk += [-es, es]
-    def grid(keys, lo, hi):
+    tw = T + (pad["t"] if pad else 0); near_end = LEG + 1.3 * tw
+    xe = [XC + p["x"] + s * p["l"] / 2 for p in plates if p["kind"] == "web" for s in (-1, 1)]; se = [arc(p["z"]) for p in plates if p["kind"] == "web"]
+    xk += [v + s * near_end for v in xe for s in (-1, 1)]; sk += [v + s * near_end for v in se for s in (-1, 1)]
+    def grid(keys, lo, hi, ends):
         keys = sorted(set(round(k, 12) for k in keys)); out = []
         for a, b in zip(keys, keys[1:]):
             h = fine if lo - .03 <= (a + b) / 2 <= hi + .03 else None
+            if h and min(abs((a + b) / 2 - e) for e in ends) < near_end: h = min(h, toe * tw)
             if h: n = max(1, math.ceil((b - a) / h)); out += [a + (b - a) * i / n for i in range(n)]
             else:                                    # grade away from the shoe
                 near = b if b <= lo + 1e-9 else a; d, pts, step = 0., [0.], fine
@@ -124,7 +136,7 @@ def shell_mesh(layout, fine, coarse):
                 out += list(a + pts[:-1])
         return np.array(out + [keys[-1]])
     mids = lambda v: np.sort(np.r_[v, (v[1:] + v[:-1]) / 2])
-    xs, ss = mids(grid(xk, XC - ex, XC + ex)), mids(grid(sk, -es, es))
+    xs, ss = mids(grid(xk, XC - ex, XC + ex, xe)), mids(grid(sk, -es, es, se))
     nodes, ids, elems, thick, cap = [], {}, [], [], set()
     def node(x, y, z):
         k = (round(x * 1e9), round(y * 1e9), round(z * 1e9))
@@ -230,13 +242,13 @@ def check(result):
 
 def main():
     a = argparse.ArgumentParser(); a.add_argument("--out", type=pathlib.Path, required=True); a.add_argument("--ccx", default="ccx")
-    a.add_argument("--layouts", default=",".join(LAYOUTS)); a.add_argument("--models", default="shell,solid"); a.add_argument("--loads", default=",".join(LOADS)); a.add_argument("--fine", type=float, default=0); a.add_argument("--jobs", type=int, default=3)
+    a.add_argument("--layouts", default=",".join(LAYOUTS)); a.add_argument("--models", default="shell,solid"); a.add_argument("--loads", default=",".join(LOADS)); a.add_argument("--fine", type=float, default=0); a.add_argument("--toe", type=float, default=.2, help="element size at the reading points, in walls"); a.add_argument("--jobs", type=int, default=3)
     a.add_argument("--check", action="store_true", help="fail unless results agree with the pinned E-pad values and the committed reference data")
     args = a.parse_args(); args.out.mkdir(parents=True, exist_ok=True); result = {}
     for name in args.layouts.split(","):
         for model in args.models.split(","):
-            layout, solid = LAYOUTS[name], model == "solid"; h = args.fine or (.007 if solid else .006)
-            mesh = solid_mesh(layout, h, .035) if solid else shell_mesh(layout, h, .03)
+            layout, solid = LAYOUTS[name], model == "solid"; h = args.fine or (.008 if solid else .005)
+            mesh = solid_mesh(layout, h, .04, args.toe) if solid else shell_mesh(layout, h, .03, args.toe)
             xyz, el = mesh[0], mesh[1]; tri = mesh[2] if solid else None
             def one(load):
                 p = args.out / f"{name}-{model}-{load}.inp"; write_deck(p, xyz, el, layout, load, *(() if solid else mesh[2:]))

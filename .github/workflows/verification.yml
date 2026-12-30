@@ -487,8 +487,7 @@ jobs:
         env:
           FORMULATION: ${{ matrix.formulation }}
         run: |
-          if [ "$FORMULATION" = tet10 ]; then SIZES="--sizes 6,40,12"; else SIZES=""; fi
-          python scripts/verify_shoe_parts.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/shoe-parts/app" --form "$FORMULATION" $SIZES
+                    python scripts/verify_shoe_parts.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/shoe-parts/app" --form "$FORMULATION" --sizes stress
       - name: Solve bore pressure and a reduced wall in the app and in CalculiX
         env:
           FORMULATION: ${{ matrix.formulation }}
