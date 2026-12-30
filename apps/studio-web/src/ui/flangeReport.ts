@@ -267,10 +267,10 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
   section("Assumptions and limits", list([
     `Material values, flange dimensions and code rules have not been checked against controlled ASME copies. The code edition set is ${esc(report.codeEdition ?? "not given")}; the material tables are of 2013.`,
     "Not covered: pressure test, fatigue, creep, thermal gradients, wind and earthquake, and leak rate.",
-    "The formulas of Para. 4.16 leave out the bolt holes. In the 3D model, flanges with many bolts rotate more than the formulas say.",
+    "Neither the formulas of Para. 4.16 nor the 3D model include the bolt holes, which make a real ring softer.",
     ...(d.entry ? [] : ["The room for the wrench follows TEMA Table D-5, not checked against a controlled copy."]),
     ...(d.entry && g.flangeType === "weldNeck" ? ["The hub fillet radius is an assumption unless it was typed from a drawing."] : []),
-    ...(contact ? ["The 3D model is linear elastic. The mating flange is taken as identical."] : []),
+    ...(contact ? ["The 3D model is linear elastic. The mating flange is taken as identical. It often rotates more than the formulas say, partly because its gasket load sits at the middle of the gasket and not near the outer edge."] : []),
     ...d.notes.map(esc),
   ]));
 

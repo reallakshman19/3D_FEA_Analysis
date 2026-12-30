@@ -135,8 +135,8 @@ export function FlangeSizingPanel() {
       <p className="text-[10px] text-slate-400">
         Room for the wrench follows TEMA Table D-5, not checked against a controlled copy. The tightening
         check is not a code rule: it holds the 4.16 stresses below yield and the rotation within 0.3° at the tightening load. Not covered:
-        pressure test, fatigue and thermal loads. The formulas leave out the bolt holes, so run the 3D analysis before you settle on a flange
-        with many bolts. A responsible engineer must approve the design.
+        pressure test, fatigue and thermal loads. Run the 3D analysis before you settle on a flange:
+        it often shows more rotation than the formulas. Neither includes the bolt holes, which make a ring with many bolts softer. A responsible engineer must approve the design.
       </p>
     </div>
   );

@@ -121,6 +121,7 @@ describe("calculation report", () => {
     expect(html).toContain("Not a standard flange");
     expect(html).toContain("A corrosion allowance of 1.5 mm is already taken off");
     expect(html).toContain("TEMA Table D-5");
+    expect(html).toContain("Neither the formulas of Para. 4.16 nor the 3D model include the bolt holes");
     expect(html).not.toContain("pressure-temperature rating");
   });
 
