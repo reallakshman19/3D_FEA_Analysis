@@ -9,11 +9,12 @@ import type {
   Part5SclLinearizedResult,
 } from "@g3d/core-contracts";
 import type { FlangeDesign, FlangeUnits } from "../state/flangeTypes";
-import { gasketPressures, servicePressure3d } from "./flangeGasketCheck";
+import { gasketPressures, servicePressure3d, slipForces } from "./flangeGasketCheck";
+import { pipeWallCheck } from "./flangePiping";
 import { show, showLength, toShown, unitName } from "./flangeUnits";
 
 export type CheckStatus = "pass" | "fail" | "open";
-export type CheckUnit = "MPa" | "mm²" | "kN" | "deg" | "%" | "";
+export type CheckUnit = "mm" | "MPa" | "mm²" | "kN" | "deg" | "%" | "";
 
 export interface ComparisonRow {
   label: string;
@@ -28,7 +29,7 @@ export interface ComparisonRow {
 }
 
 export interface ComparisonGroup {
-  id: "rating" | "operating" | "seating" | "gasket" | "feaOperating" | "feaSeating";
+  id: "rating" | "operating" | "seating" | "pipeWall" | "gasket" | "feaOperating" | "feaSeating";
   title: string;
   note?: string;
   rows: ComparisonRow[];
@@ -122,6 +123,7 @@ function boltSpacingNote(loads: BoltAndMomentSummary416 | null, units: FlangeUni
 function gasketGroup(design: FlangeDesign, contact: FlangeContactStudyReport | null): ComparisonGroup {
   const { seatingMinPa, serviceMinPa, maxPa, relaxationPct, confirmed } = design.gasketLimits;
   const p = gasketPressures(design, relaxationPct);
+  const slip = slipForces(design);
   // The example limits show how the check works; they must not pass or fail a joint.
   const decided = (r: ComparisonRow): ComparisonRow => (confirmed ? r : { ...r, status: "open" });
   return {
@@ -136,6 +138,9 @@ function gasketGroup(design: FlangeDesign, contact: FlangeContactStudyReport | n
       row(`Tightness in service, ${relaxationPct} % bolt load lost`, "Force balance, smallest service stress", "MPa", p.service / 1e6, serviceMinPa / 1e6, "min"),
       ...(contact
         ? [row("Tightness in service, 3D model", "Mean over the gasket, same loss", "MPa", servicePressure3d(contact, design, relaxationPct) / 1e6, serviceMinPa / 1e6, "min")]
+        : []),
+      ...(slip
+        ? [row("Sliding under shear and torsion", `Friction ${design.gasketLimits.friction} × gasket load, same loss`, "kN", slip.force / 1e3, slip.held / 1e3)]
         : []),
     ].map(decided),
   };
@@ -161,7 +166,7 @@ export function buildCodeComparison(
     note: "reason" in pt
       ? pt.reason
       : pipingLoads
-        ? "The equivalent pressure of piping loads is a conservative estimate. A joint above the rating can still pass the 4.16 check."
+        ? "The equivalent pressure of the axial force and the bending moment is a conservative estimate; shear and torsion are not in it. A joint above the rating can still pass the 4.16 check."
         : undefined,
     rows: [
       row("Design pressure", `Class ${design.entry.pressureClass}, Group ${design.flangeMaterial.entry.ptGroup}, ${show(design.input416.loads.designTemperatureC, "°C", units, 0)}`,
@@ -179,6 +184,15 @@ export function buildCodeComparison(
     });
   }
   if (report.seating) groups.push({ id: "seating", title: "VIII-2 Para. 4.16, gasket seating", rows: report.seating.rules.map(ruleRow) });
+  const wall = pipeWallCheck(design);
+  if (wall) groups.push({
+    id: "pipeWall", title: "Pipe wall at the weld",
+    note: "ASME B31.3 formulas with the allowable stress of the flange material, not part of 4.16. The needed wall holds corrosion and mill tolerance.",
+    rows: [
+      row("Wall as ordered", "304.1.2, wall for the pressure", "mm", wall.wallM * 1e3, wall.neededM === null ? null : wall.neededM * 1e3, "min"),
+      row("Highest stress with the piping loads", "Hoop, and 320.2 along the pipe, ≤ S", "MPa", wall.stressPa / 1e6, wall.limitPa === null ? null : wall.limitPa / 1e6),
+    ],
+  });
   if (design.totalBoltPreloadN > 0) groups.push(gasketGroup(design, contact));
   if (contact) {
     const sHot = design.flangeMaterial.operating.basicAllowablePa;

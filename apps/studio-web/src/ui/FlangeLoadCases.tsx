@@ -1,11 +1,12 @@
 import type { FlangeUiActions } from "@g3d/core-contracts";
 import type { LoadCase } from "../state/flangeTypes";
 import { useFlangeStore } from "../state/useFlangeStore";
-import { Group, INPUT, NumberField, SECONDARY } from "./flangeFormParts";
-import { currentLoads } from "./flangeLoadCases";
+import { Group, INPUT, NumberField, PipingLoadFields, SECONDARY } from "./flangeFormParts";
+import { currentLoads, loadsOf } from "./flangeLoadCases";
 import { PanelSection, StatusBadge } from "./flangePanelParts";
 import { percent } from "./flangeCodeComparison";
 import { runAllLoadCases } from "./flangeRunners";
+import { pipingText } from "./flangePiping";
 import { show, unitName } from "./flangeUnits";
 
 export function LoadCaseForm({ actions, busy }: { actions: FlangeUiActions | null; busy: boolean }) {
@@ -26,7 +27,7 @@ export function LoadCaseForm({ actions, busy }: { actions: FlangeUiActions | nul
           <div className="flex gap-1">
             <input type="text" aria-label={`Name of load case ${c.id}`} value={c.name} onChange={(e) => change(c.id, { name: e.target.value })} className={INPUT} />
             <button type="button" title="Copy these loads into Loads above, for the report and the 3D view" className={SECONDARY}
-              onClick={() => s.patchCatalogForm({ pressureAuto: false, pressureMpa: c.pressureMpa, temperatureC: c.temperatureC, axialForceKn: c.axialForceKn, bendingMomentKnm: c.bendingMomentKnm })}>
+              onClick={() => s.patchCatalogForm({ pressureAuto: false, ...loadsOf(c) })}>
               Use
             </button>
             <button type="button" aria-label={`Remove ${c.name}`} onClick={() => s.setLoadCases(cases.filter((x) => x.id !== c.id))} className={SECONDARY}>×</button>
@@ -34,9 +35,8 @@ export function LoadCaseForm({ actions, busy }: { actions: FlangeUiActions | nul
           <div className="grid grid-cols-2 gap-1.5">
             <NumberField label="Pressure" unit="MPa" step={0.25} value={c.pressureMpa} onChange={(pressureMpa) => change(c.id, { pressureMpa })} />
             <NumberField label="Temperature" unit="°C" step={5} value={c.temperatureC} onChange={(temperatureC) => change(c.id, { temperatureC })} />
-            <NumberField label="Axial force" unit="kN" step={5} value={c.axialForceKn} onChange={(axialForceKn) => change(c.id, { axialForceKn })} />
-            <NumberField label="Bending moment" unit="kN·m" step={5} value={c.bendingMomentKnm} onChange={(bendingMomentKnm) => change(c.id, { bendingMomentKnm })} />
           </div>
+          <PipingLoadFields loads={c} note={false} onChange={(patch) => change(c.id, patch)} />
         </div>
       ))}
       <button type="button" onClick={add} disabled={!s.design} className={`${SECONDARY} w-full`}>Add the loads above as a case</button>
@@ -64,6 +64,7 @@ export function LoadCaseTable() {
             <th className="font-normal">Case</th>
             <th className="pl-2 text-right font-normal">Rating</th>
             <th className="pl-2 text-right font-normal">4.16</th>
+            <th className="pl-2 text-right font-normal">Pipe</th>
             {some3d && <th className="pl-2 text-right font-normal">3D</th>}
             <th />
           </tr>
@@ -71,19 +72,21 @@ export function LoadCaseTable() {
         <tbody>
           {s.loadCaseChecks.map((c) => {
             const run = s.loadCase3d[c.key];
-            const { pressureMpa: p, temperatureC: t, axialForceKn: f, bendingMomentKnm: m } = c.loads;
+            const { pressureMpa: p, temperatureC: t } = c.loads;
             return (
               <tr key={c.id} className="border-t border-slate-900 align-top">
                 <td className="py-1 pr-1">
                   {c.name}
                   <span className="block text-[10px] text-slate-500">
-                    {show(p, "MPa", units, 2)}, {show(t, "°C", units, 0)}{f ? `, ${show(f, "kN", units, 0)}` : ""}{m ? `, ${show(m, "kN·m", units)}` : ""}
+                    {show(p, "MPa", units, 2)}, {show(t, "°C", units, 0)}{pipingText(c.loads, units)}
                     {c.governing && <span className="block">4.16: {c.governing}</span>}
+                    {c.slipUse !== null && <span className="block">Shear and torsion: {percent(c.slipUse)} of the gasket friction.</span>}
                     {run && <span className="block">3D: {run.governing}. Rotation {run.rotationDeg.toFixed(2)}°, mesh error {run.meshErrorPct.toFixed(1)}%.</span>}
                   </span>
                 </td>
                 <td className="py-1 pl-2 text-right font-mono">{percent(c.ratingUse)}</td>
                 <td className="py-1 pl-2 text-right font-mono">{percent(c.use)}</td>
+                <td className="py-1 pl-2 text-right font-mono">{percent(c.pipeUse)}</td>
                 {some3d && <td className="py-1 pl-2 text-right font-mono">{run ? percent(run.use) : "—"}</td>}
                 <td className="py-1 pl-1 text-right"><StatusBadge status={run && run.status !== "pass" ? run.status : c.status} /></td>
               </tr>
@@ -92,7 +95,7 @@ export function LoadCaseTable() {
         </tbody>
       </table>
       <p className="text-[10px] text-slate-400">
-        Shares of each limit used. A standard flange with its database sizes passes when it is within its rating. All cases have the same bolt preload and pipe wall.
+        Shares of each limit used. A standard flange with its database sizes passes when it is within its rating and the pipe wall holds. All cases have the same bolt preload and pipe wall.
       </p>
     </PanelSection>
   );
@@ -101,13 +104,14 @@ export function LoadCaseTable() {
 export function PressureLimitsCard() {
   const { pressureLimits: limits, design, units } = useFlangeStore();
   if (!limits || !design) return null;
+  const standard = design.entry !== null && !design.changed;
   const rows: [string, number | null, string][] = [
-    ...(design.entry ? [["Rating, less the piping loads", limits.ratingPa, "The flange has no rating at this temperature"] as [string, number | null, string]] : []),
+    ...(standard ? [["Rating, less the piping loads", limits.ratingPa, "The flange has no rating at this temperature"] as [string, number | null, string]] : []),
     ["VIII-2 Para. 4.16", limits.rulePa, "Fails without any pressure"],
     ...(design.spec.flangeType === "weldNeck" ? [["Pipe wall at the weld", limits.pipeWallPa, "—"] as [string, number | null, string]] : []),
   ];
   // The rating stands in for the calculation of a standard flange.
-  const counted = [design.entry ? limits.ratingPa : limits.rulePa, ...(design.spec.flangeType === "weldNeck" ? [limits.pipeWallPa] : [])];
+  const counted = [standard ? limits.ratingPa : limits.rulePa, ...(design.spec.flangeType === "weldNeck" ? [limits.pipeWallPa] : [])];
   const allowed = counted.some((v) => v === null) ? null : Math.min(...(counted as number[]));
   return (
     <PanelSection title={`Largest allowable pressure at ${show(design.input416.loads.designTemperatureC, "°C", units, 0)}`}
@@ -123,7 +127,7 @@ export function PressureLimitsCard() {
         </tbody>
       </table>
       <p className="text-[10px] text-slate-400">
-        {design.entry ? "The lower of the rating and the pipe wall. ASME VIII accepts a standard flange up to its rating, even where 4.16 gives less." : "The lower of Para. 4.16 and the pipe wall."}
+        {standard ? "The lower of the rating and the pipe wall. ASME VIII accepts a standard flange up to its rating, even where 4.16 gives less." : `The lower of Para. 4.16 and the pipe wall.${design.changed && design.entry ? " With sizes or bolts changed, the flange has lost the rating of the standard." : ""}`}
         {" "}With the piping loads, corrosion, gasket and bolts set here, in {unitName("MPa", units)}. The gasket limits and the rest of the vessel are not in it.
       </p>
     </PanelSection>

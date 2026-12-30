@@ -29,3 +29,19 @@ export function gasketPressures(d: FlangeDesign, relaxationPct: number): GasketP
 export const servicePressure3d = (contact: FlangeContactStudyReport, d: FlangeDesign, relaxationPct: number): number =>
   contact.step2Operating.gasket.meanContactPressurePa -
   (relaxationPct / 100) * d.totalBoltPreloadN / (0.25 * Math.PI * (d.gasket.gasketOdM ** 2 - d.gasket.gasketIdM ** 2));
+
+/** Force on the gasket face from the shear and the torsion, and the friction that can hold it, in N. */
+export function slipForces(d: FlangeDesign): { force: number; held: number } | null {
+  const { shearN, torsionNm } = d.piping;
+  if (shearN === 0 && torsionNm === 0) return null;
+  const { gasketIdM: id, gasketOdM: od } = d.gasket;
+  const { designPressurePa: p, externalAxialForceN: f } = d.input416.loads;
+  // A bending moment moves the gasket force to one side but leaves its sum.
+  const onGasket = (1 - d.gasketLimits.relaxationPct / 100) * d.totalBoltPreloadN - 0.25 * Math.PI * od ** 2 * Math.max(p, 0) - f;
+  return { force: shearN + (4 * torsionNm) / (id + od), held: Math.max(0, d.gasketLimits.friction * onGasket) };
+}
+
+export function slipUse(d: FlangeDesign): number | null {
+  const s = slipForces(d);
+  return s && (s.held > 0 ? s.force / s.held : Infinity);
+}

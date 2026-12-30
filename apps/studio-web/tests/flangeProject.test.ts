@@ -81,7 +81,7 @@ describe("saved inputs", () => {
       first.getState().patchCatalogForm({ npsInch: "6", dimensionOverridesMm: { ringThickness: 40 } });
       first.getState().patchDesignForm({ npsInch: null });
       first.getState().setUnits("us");
-      first.getState().setLoadCases([{ id: 1, name: "Upset", pressureMpa: 2, temperatureC: 90, axialForceKn: 0, bendingMomentKnm: 0 }]);
+      first.getState().setLoadCases([{ id: 1, name: "Upset", pressureMpa: 2, temperatureC: 90, axialForceKn: 0, bendingMomentKnm: 0, shearXKn: 0, shearYKn: 0, bendingMomentYKnm: 0, torsionKnm: 0 }]);
       const [key, text] = [...kept][0];
 
       vi.resetModules();

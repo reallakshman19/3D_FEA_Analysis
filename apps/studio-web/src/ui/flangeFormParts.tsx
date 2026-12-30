@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { useFlangeStore } from "../state/useFlangeStore";
+import type { PipingLoads } from "../state/flangeTypes";
+import { PIPING_FIELDS } from "./flangePiping";
 import { fromShown, stepShown, toShown, unitName, type MetricUnit } from "./flangeUnits";
 
 export const INPUT =
@@ -40,6 +42,20 @@ export function NumberInput({ unit, value, step = 1, min, max, disabled, onChang
     <input type="number" aria-label={label} value={shown(value)} step={converts ? stepShown(step, unit, units) : step}
       min={min === undefined ? undefined : shown(min)} max={max === undefined ? undefined : shown(max)} disabled={disabled}
       onChange={(e) => onChange(converts ? fromShown(Number(e.target.value), unit, units) : Number(e.target.value))} className={className} />
+  );
+}
+
+/** The three forces and three moments of the piping. */
+export function PipingLoadFields({ loads, onChange, note = true }: { loads: PipingLoads; onChange: (patch: Partial<PipingLoads>) => void; note?: boolean }) {
+  return (
+    <>
+      {note && <p className="text-[10px] text-slate-400">Loads from the piping at the gasket face. Z runs along the pipe and a positive axial force pulls; X and Y lie across it.</p>}
+      <div className="grid grid-cols-2 gap-2">
+        {PIPING_FIELDS.map(([key, label, unit]) => (
+          <NumberField key={key} label={label} unit={unit} step={5} value={loads[key]} onChange={(v) => onChange({ [key]: v })} />
+        ))}
+      </div>
+    </>
   );
 }
 

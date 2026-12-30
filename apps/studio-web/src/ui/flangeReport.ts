@@ -5,6 +5,7 @@ import {
   type CheckStatus, type ComparisonGroup, type QualityRow,
 } from "./flangeCodeComparison";
 import { describeMesh, meshConfigOf, meshKey } from "./flangeDesign";
+import { pipingText } from "./flangePiping";
 import { sectionDrawing, stressPlot } from "./flangeReportDrawings";
 import { formatNumber, formulaHtml, symbolHtml, workedCalculation, type CalcSection } from "./flangeWorkedCalc";
 import { show, showLength, unitName } from "./flangeUnits";
@@ -134,6 +135,7 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
     (x?.rows ?? []).map((r) => ({ ...r, when: x!.id === "seating" ? "gasket seating" : "operating" })));
   const governing = ruleRows.reduce<(typeof ruleRows)[number] | null>((a, b) => ((b.utilization ?? 0) > (a?.utilization ?? 0) ? b : a), null);
   const tight = calc?.tightening;
+  const wall = group("pipeWall");
   const tightUse = tight ? tight.checks.map((c) => c.value / c.limit) : [];
   const fea = [group("feaOperating"), group("feaSeating")].filter((x) => x !== undefined);
   const meshErrorPct = contact
@@ -153,8 +155,7 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
   const summary: string[][] = [
     ...(group("rating") ? [[esc(group("rating")!.title), "", badge(state(group("rating")))]] : []),
     ["ASME VIII-2 Para. 4.16", governing ? `Governed by ${esc(governing.label)}, ${governing.when}: ${percent(governing.utilization)}` : "", badge(rules)],
-    ...(calc?.pipeWall ? [["Pipe wall at the weld (not part of 4.16)", percent(calc.pipeWall.stressMpa / calc.pipeWall.limitMpa) + " of the allowable stress",
-      badge(statusOf(calc.pipeWall.stressMpa, calc.pipeWall.limitMpa))]] : []),
+    ...(wall ? [["Pipe wall at the weld (not part of 4.16)", `${percent(wall.rows[1].utilization)} of the allowable stress`, badge(state(wall))]] : []),
     ...(tight ? [["Bolt tightening (not a code rule)", `${percent(Math.max(...tightUse))} of the limit used here`, badge(worstOf(tight.checks.map((c) => statusOf(c.value, c.limit))))]] : []),
     ...(gasketRows ? [["Gasket tightness and crushing (not a code rule)", "", badge(state(gasketRows))]] : []),
     ...(input.loadCases.length > 0 ? [["Other load cases", input.loadCases.map((c) => esc(c.name)).join(", "), badge(worstOf(input.loadCases.map(caseStatus)))]] : []),
@@ -178,6 +179,8 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
       ["Design pressure", q(d.pressurePa / 1e6, "MPa")], ["Design temperature", celsius(loads.designTemperatureC)],
       ["Axial force from the piping, pull positive", q(loads.externalAxialForceN / 1e3, "kN")],
       ["Bending moment from the piping", q(Math.abs(loads.externalBendingMomentNm) / 1e3, "kN·m")],
+      ["Shear force from the piping", q(d.piping.shearN / 1e3, "kN")],
+      ["Torsion from the piping", q(d.piping.torsionNm / 1e3, "kN·m")],
     ]) +
     `<h3>Materials</h3>` + table(["", esc(fm.label), esc(bm.label)], [
       ["Used for", "Flange", "Bolts"],
@@ -209,7 +212,7 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
       ? g.provenance.kind === "customModified"
         ? `From the flange database (${esc(d.entry.source)}) with these values changed: ${esc(g.provenance.modified_fields.join(", "))}.`
         : `From the flange database (${esc(d.entry.source)}).`
-      : "Not a standard flange. It comes from the design mode of this app; the checks are for the loads and sizes given here."}${
+      : `Not a standard flange. It comes from the design mode of this app${d.changed ? ", with sizes or bolts changed by hand" : ""}; the checks are for the loads and sizes given here.`}${
       d.corrosionMm > 0 ? ` A corrosion allowance of ${showLength(d.corrosionMm / 1e3, units, Number.isInteger(d.corrosionMm) ? 0 : 1)} is already taken off the bore and the hub.` : ""}</p>`);
 
   if (group("rating")) {
@@ -236,11 +239,10 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
     }).join("") + (lm && lm.boltSpacingBsM > lm.boltSpacingMaxM ? `<p class="open"><strong>The bolts are further apart than the largest spacing. Para. 4.16 asks for more bolts or a thicker ring.</strong></p>` : ""));
   }
 
-  if (calc?.pipeWall) {
-    section("Pipe wall at the weld", `<p>Para. 4.16 does not check the pipe. This compares its stress with the allowable stress of the flange material.</p>` +
-      calcTable(calc.pipeWall.section).replace(/^<h3>.*?<\/h3>/, "") +
-      table(["Check", "Calculated", "Limit", "Used", "Result"], [["Higher of the two stresses", q(calc.pipeWall.stressMpa, "MPa"), q(calc.pipeWall.limitMpa, "MPa"),
-        percent(calc.pipeWall.stressMpa / calc.pipeWall.limitMpa), badge(statusOf(calc.pipeWall.stressMpa, calc.pipeWall.limitMpa))]]));
+  if (wall) {
+    section("Pipe wall at the weld", `<p>Para. 4.16 does not check the pipe. This follows ASME B31.3 with the allowable stress of the flange material. The needed wall holds a corrosion allowance of ${
+      showLength(d.corrosionMm / 1e3, units)} and a mill tolerance of ${d.millTolerancePct} %.</p>` +
+      (calc?.pipeWall ? calcTable(calc.pipeWall.section).replace(/^<h3>.*?<\/h3>/, "") : "") + checkTable(wall, units));
   }
 
   if (tight) {
@@ -263,21 +265,22 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
   if (limits) {
     const pressure = (pa: number | null) => (pa === null ? "None: the joint does not pass even without pressure, or a value is missing" : q(pa / 1e6, "MPa"));
     section("Largest allowable pressure", table(["Limited by", `At ${celsius(loads.designTemperatureC)}, with the piping loads above`], [
-      ...(d.entry ? [["Pressure-temperature rating, less the piping loads", pressure(limits.ratingPa)]] : []),
+      ...(d.entry && !d.changed ? [["Pressure-temperature rating, less the piping loads", pressure(limits.ratingPa)]] : []),
       ["ASME VIII-2 Para. 4.16", pressure(limits.rulePa)],
       ...(g.flangeType === "weldNeck" ? [["Pipe wall at the weld", pressure(limits.pipeWallPa)]] : []),
-    ]) + `<p>${d.entry ? "ASME VIII accepts a standard flange up to its rating, even where 4.16 gives less. " : ""}The gasket limits and the rest of the vessel or piping are not in these pressures.</p>`);
+    ]) + `<p>${d.entry && !d.changed ? "ASME VIII accepts a standard flange up to its rating, even where 4.16 gives less. " : ""}The gasket limits and the rest of the vessel or piping are not in these pressures.</p>`);
   }
 
   if (input.loadCases.length > 0) {
     section("Load cases", "<p>Every case has the joint, the bolt preload and the pipe wall of this report, or the thickest wall that a case needs. The numbers are shares of each limit.</p>" +
-      table(["Case", "Loads", "Rating", "4.16", "3D", "Result"], input.loadCases.map((c) => {
+      table(["Case", "Loads", "Rating", "4.16", "Pipe", "3D", "Result"], input.loadCases.map((c) => {
         const run = input.loadCase3d[c.key];
         const l = c.loads;
         return [
           esc(c.name),
-          [q(l.pressureMpa, "MPa"), celsius(l.temperatureC), ...(l.axialForceKn ? [q(l.axialForceKn, "kN")] : []), ...(l.bendingMomentKnm ? [q(l.bendingMomentKnm, "kN·m")] : [])].join(", "),
+          [q(l.pressureMpa, "MPa"), celsius(l.temperatureC)].join(", ") + pipingText(l, units),
           percent(c.ratingUse), `${percent(c.use)}<small>${esc(c.governing)}</small>`,
+          percent(c.pipeUse) + (c.slipUse === null ? "" : `<small>Shear and torsion: ${percent(c.slipUse)} of the gasket friction</small>`),
           run ? `${percent(run.use)}<small>${esc(run.governing)}</small>` : "Not run", badge(caseStatus(c)),
         ];
       })));

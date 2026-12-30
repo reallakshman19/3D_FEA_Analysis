@@ -77,6 +77,7 @@ export function FlangeCodePanel({ actions, design, report, contact, contactStale
   const versus = fea ? buildRuleVersusFea(report, fea, condition) : [];
   const ratingGroup = groups.find((g) => g.id === "rating");
   const gasketGroup = groups.find((g) => g.id === "gasket");
+  const wallGroup = groups.find((g) => g.id === "pipeWall");
   const rating = ratingGroup ? worst(ratingGroup) : null;
   const meshErrorPct = fea
     ? Math.max(fea.step1BoltSeating.zzErrorAudit.globalEnergyErrorPercent, fea.step2Operating.zzErrorAudit.globalEnergyErrorPercent)
@@ -105,6 +106,7 @@ export function FlangeCodePanel({ actions, design, report, contact, contactStale
               </td>
               <td className="text-right align-top"><StatusBadge status={ruleVerdict} /></td>
             </tr>
+            {wallGroup && <tr><td className="py-0.5">Pipe wall at the weld</td><td className="text-right"><StatusBadge status={worst(wallGroup)} /></td></tr>}
             <tr>
               <td className="py-0.5">
                 3D FEA against Part 5 limits

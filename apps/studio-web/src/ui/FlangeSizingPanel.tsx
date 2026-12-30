@@ -4,6 +4,7 @@ import type { FlangeUnits, SizingOutcome } from "../state/flangeTypes";
 import { useFlangeStore } from "../state/useFlangeStore";
 import { ruleLabel } from "./flangeCodeComparison";
 import { EmptyNotice, PanelSection, ValueList } from "./flangePanelParts";
+import { pipingText } from "./flangePiping";
 import { openSizedFlange, openStandardFlange } from "./flangeSizing";
 import { show, showLength, showNumber, unitName } from "./flangeUnits";
 
@@ -84,7 +85,8 @@ export function FlangeSizingPanel() {
   const mm = (m: number, digits = 0) => showLength(m, units, digits);
   const [picked, setPicked] = useState<string | null>(null);
   if (!sizing) return <EmptyNotice>The flanges appear here as soon as the inputs on the left are complete.</EmptyNotice>;
-  const { candidates, pipeWallUtilization } = sizing.result;
+  const { candidates } = sizing.result;
+  const { pipeWallUse } = sizing;
   const chosen = candidates.find((c) => boltsOf(c) === picked) ?? candidates[0];
   const { form } = sizing;
 
@@ -93,11 +95,11 @@ export function FlangeSizingPanel() {
       <PanelSection title={sizing.label}>
         <p className="text-[11px] text-slate-400">
           Pipe {mm(sizing.pipeOdM, 1)} × {mm(sizing.pipeWallM, 2)}, {show(form.pressureMpa, "MPa", units, 2)} at {show(form.temperatureC, "°C", units, 0)}
-          {form.bendingMomentKnm ? `, ${show(form.bendingMomentKnm, "kN·m", units)}` : ""}{form.axialForceKn ? `, ${show(form.axialForceKn, "kN", units)}` : ""}
+          {pipingText(form, units)}
         </p>
-        {pipeWallUtilization > 1 && (
+        {pipeWallUse > 1 && (
           <p role="status" className="text-[11px] text-amber-300">
-            The pipe wall itself is at {pct(pipeWallUtilization)} of its allowable stress under these loads. Choose a thicker wall; Para. 4.16 does not check this.
+            The pipe wall itself is at {pct(pipeWallUse)} of its allowable stress under these loads. Choose a thicker wall; Para. 4.16 does not check this.
           </p>
         )}
         {candidates.length === 0 ? (

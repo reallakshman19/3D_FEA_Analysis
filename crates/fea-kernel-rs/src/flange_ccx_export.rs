@@ -80,6 +80,11 @@ pub struct FlangeCcxExportConfig {
     pub external_bending_my_nm: f64,
     pub external_bending_mz_nm: f64,
     pub external_torsion_tx_nm: f64,
+    /// Shear force across the pipe. All piping loads act at the middle of the gasket face.
+    #[serde(default)]
+    pub external_shear_x_n: f64,
+    #[serde(default)]
+    pub external_shear_y_n: f64,
     /// Factored collapse multiplier (defaults to 1.5 for Para. 5.2.3, 2.4 for Para. 5.2.4).
     pub collapse_load_factor: Option<f64>,
     pub gasket_law: GasketContactLaw,
@@ -268,6 +273,8 @@ pub fn export_flange_calculix_deck(
         external_bending_my_nm: config.external_bending_my_nm,
         external_bending_mz_nm: config.external_bending_mz_nm,
         external_torsion_tx_nm: config.external_torsion_tx_nm,
+        external_shear_x_n: config.external_shear_x_n,
+        external_shear_y_n: config.external_shear_y_n,
         gasket_law: config.gasket_law.clone(),
         max_contact_iterations: None,
         pcg_tolerance: None,
@@ -675,6 +682,8 @@ mod tests {
                 external_bending_my_nm: 0.0,
                 external_bending_mz_nm: 0.0,
                 external_torsion_tx_nm: 0.0,
+                external_shear_x_n: 0.0,
+                external_shear_y_n: 0.0,
                 collapse_load_factor: None, // defaults to 2.4 for Para. 5.2.4
                 gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
             },

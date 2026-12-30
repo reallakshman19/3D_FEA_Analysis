@@ -1,6 +1,9 @@
-/** Keeps the flange inputs in the browser, so a reload does not lose them. Results are not kept. */
+/** Keeps the flange inputs and the templates in the browser, so a reload does not lose them. Results are not kept. */
+
+import type { FlangeTemplate } from "./flangeTypes";
 
 const KEY = "g3d.flange.inputs.v1";
+const TEMPLATES_KEY = "g3d.flange.templates.v1";
 
 const store = (): Storage | null => {
   try {
@@ -50,4 +53,34 @@ export function forgetFlangeInputs(): void {
   } catch {
     // Nothing was kept.
   }
+}
+
+/** Saved templates of the right shape; null where the browser keeps nothing. Their inputs are checked when one is opened. */
+export function readTemplates(): FlangeTemplate[] | null {
+  const kept = store();
+  if (!kept) return null;
+  try {
+    return templatesIn(JSON.parse(kept.getItem(TEMPLATES_KEY) ?? "[]"));
+  } catch {
+    return [];
+  }
+}
+
+/** False if the browser refused, because its storage is full or blocked. */
+export function writeTemplates(templates: FlangeTemplate[]): boolean {
+  const kept = store();
+  if (!kept) return false;
+  try {
+    kept.setItem(TEMPLATES_KEY, JSON.stringify(templates));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function templatesIn(list: unknown): FlangeTemplate[] {
+  if (!Array.isArray(list)) return [];
+  return list.filter((t: Partial<FlangeTemplate> | null): t is FlangeTemplate =>
+    typeof t === "object" && t !== null && typeof t.id === "string" && typeof t.name === "string" && t.name.trim() !== "" &&
+    ["catalog", "design", "special"].includes(t.mode as string) && typeof t.form === "object" && t.form !== null);
 }

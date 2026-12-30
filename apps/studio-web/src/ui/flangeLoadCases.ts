@@ -2,11 +2,14 @@ import type { FlangeUiActions } from "@g3d/core-contracts";
 import type { CatalogFormState, FlangeDesign, LoadCase, LoadCase3d, LoadCaseCheck } from "../state/flangeTypes";
 import { useFlangeStore } from "../state/useFlangeStore";
 import { buildCodeComparison, ruleLabel } from "./flangeCodeComparison";
-import { meshKey, resolveFlangeDesign, solveKey } from "./flangeDesign";
+import { isChanged, meshKey, resolveFlangeDesign, solveKey } from "./flangeDesign";
+import { slipUse } from "./flangeGasketCheck";
 import { ruleUse } from "./flangeLimits";
+import { pipeWallCheck, pipingOf } from "./flangePiping";
 
-const loadsOf = ({ pressureMpa, temperatureC, axialForceKn, bendingMomentKnm }: Omit<LoadCase, "id" | "name">) =>
-  ({ pressureMpa, temperatureC, axialForceKn, bendingMomentKnm });
+/** Loads of a case, or of the form. */
+export const loadsOf = (l: Omit<LoadCase, "id" | "name">): Omit<LoadCase, "id" | "name"> =>
+  ({ pressureMpa: l.pressureMpa, temperatureC: l.temperatureC, ...pipingOf(l) });
 
 /** The loads in the form as a load case. */
 export function currentLoads(form: CatalogFormState, design: FlangeDesign | null): Omit<LoadCase, "id" | "name"> {
@@ -38,12 +41,18 @@ async function checkCase(actions: FlangeUiActions, c: LoadCase, design: FlangeDe
   // A pressure above the rating is not allowed for a standard flange, whatever 4.16 gives.
   const overRated = rating?.rows[0].status === "fail";
   // A standard flange within its rating needs no 4.16 calculation.
-  const withinRating = ratingUse !== null && ratingUse <= 1 + 1e-9 && Object.keys(useFlangeStore.getState().catalogForm.dimensionOverridesMm).length === 0;
+  const withinRating = ratingUse !== null && ratingUse <= 1 + 1e-9 && !isChanged(useFlangeStore.getState().catalogForm);
+  const wall = pipeWallCheck(design);
+  const pipeUse = wall === null ? null : wall.limitPa === null ? Infinity : wall.stressPa / wall.limitPa;
+  const slip = slipUse(design);
+  const joint: LoadCaseCheck["status"] = overRated ? "fail" : withinRating || (worst !== null && worst.use <= 1 + 1e-9) ? "pass" : worst === null ? "open" : "fail";
+  const slips = slip !== null && slip > 1;
   return {
-    id: c.id, name: c.name, loads: loadsOf(c), key: solveKey(design), ratingUse,
+    id: c.id, name: c.name, loads: loadsOf(c), key: solveKey(design), ratingUse, pipeUse, slipUse: slip,
     use: worst?.use ?? null,
     governing: worst ? `${ruleLabel(worst.ruleId)}, ${worst.when === "seating" ? "gasket seating" : "operating"}` : "",
-    status: overRated ? "fail" : withinRating || (worst !== null && worst.use <= 1 + 1e-9) ? "pass" : worst === null ? "open" : "fail",
+    // Friction gives a verdict only once the user has confirmed its value.
+    status: joint === "fail" || (pipeUse !== null && pipeUse > 1 + 1e-9) || (slips && design.gasketLimits.confirmed) ? "fail" : slips ? "open" : joint,
   };
 }
 
@@ -79,8 +88,9 @@ export async function runLoadCases3d(
     const key = solveKey(design);
     if (store().loadCase3d[key]) continue;
     store().setBusy(`Load case ${i + 1} of ${cases.length}, ${cases[i].name}: solving...`);
-    // The mesh depends on the loads only through the choice of half a pitch or half a flange.
-    const meshId = JSON.stringify({ ...JSON.parse(meshKey(design)), loadHint: null, sectorMode: null }) + String(design.meshCfg.loadHint.inPlaneBendingMyNm !== 0);
+    // The mesh depends on the loads only through the part of the flange it covers.
+    const { resolvedSector } = await actions.estimateMeshMemory(design.meshCfg);
+    const meshId = JSON.stringify({ ...JSON.parse(meshKey(design)), loadHint: null, sectorMode: null }) + resolvedSector;
     if (kept?.key !== meshId) kept = { key: meshId, mesh: await actions.generateTet10Mesh(design.meshCfg) };
     const contact = await solve(design, kept.mesh);
     const report = await actions.evaluateViii2416(design.input416);

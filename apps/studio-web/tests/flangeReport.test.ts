@@ -128,8 +128,8 @@ describe("calculation report", () => {
   it("shows US units, the load cases and the largest pressures", async () => {
     store().setUnits("us");
     store().setLoadCases([
-      { id: 1, name: "Start-up", pressureMpa: 1, temperatureC: 20, axialForceKn: 0, bendingMomentKnm: 0 },
-      { id: 2, name: "Upset", pressureMpa: 9, temperatureC: 100, axialForceKn: 10, bendingMomentKnm: 0 },
+      { id: 1, name: "Start-up", pressureMpa: 1, temperatureC: 20, axialForceKn: 0, bendingMomentKnm: 0, shearXKn: 0, shearYKn: 0, bendingMomentYKnm: 0, torsionKnm: 0 },
+      { id: 2, name: "Upset", pressureMpa: 9, temperatureC: 100, axialForceKn: 10, bendingMomentKnm: 0, shearXKn: 0, shearYKn: 0, bendingMomentYKnm: 0, torsionKnm: 0 },
     ]);
     const { html } = await buildCatalogReport(actions);
     for (const text of ["145 psi", "68 °F", "Start-up", "Upset", "Largest allowable pressure", "Gasket tightness and crushing", "Units are N, mm and MPa in this section"]) {

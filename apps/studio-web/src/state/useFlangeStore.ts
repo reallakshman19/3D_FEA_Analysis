@@ -11,38 +11,14 @@ import type {
   SpecialFlangeSpec,
 } from "@g3d/core-contracts";
 import { create } from "zustand";
-import { forgetFlangeInputs, readFlangeInputs, withDefaults, writeFlangeInputs } from "./flangeStorage";
+import { forgetFlangeInputs, readFlangeInputs, readTemplates, withDefaults, writeFlangeInputs } from "./flangeStorage";
 import type {
-  CatalogFormState, DesignFormState, FlangeDesign, FlangeReportInfo, FlangeUnits, LoadCase, LoadCase3d, LoadCaseCheck,
-  MeshCheckResult, PressureLimits, SizingOutcome,
+  CatalogFormState, DesignFormState, FlangeDesign, FlangeReportInfo, FlangeTemplate, FlangeUnits, LoadCase, LoadCase3d, LoadCaseCheck,
+  MeshCheckResult, PressureLimits, SizedFlange, SizingOutcome, SpecialFormState,
 } from "./flangeTypes";
 
 export type FlangeSubMode = "catalog" | "design" | "special" | "lafea";
-export type SpecialKindChoice = "reverse" | "blind" | "flatFaceMmc";
-
-export interface SpecialFormState {
-  kind: SpecialKindChoice;
-  twoBodyMating: boolean;
-  thermalEnabled: boolean;
-  pressureMpa: number;
-  boltPreloadKn: number;
-  bodyATempC: number;
-  bodyBTempC: number;
-  boltTempC: number;
-  outerRadiusMm: number;
-  boreMm: number;
-  boltCircleMm: number;
-  thicknessMm: number;
-  boltCount: number;
-  boltSizeIn: string;
-  gasketIdMm: number;
-  gasketOdMm: number;
-  hubSmallG0Mm: number;
-  hubLargeG1Mm: number;
-  hubLengthMm: number;
-  /** Database flange the dimensions were taken from; null once they are typed. */
-  sourceFlange: string | null;
-}
+export type { SpecialFormState, SpecialKindChoice } from "./flangeTypes";
 
 export interface FlangeWorkspaceState {
   subMode: FlangeSubMode;
@@ -53,6 +29,12 @@ export interface FlangeWorkspaceState {
   designForm: DesignFormState;
   reportInfo: FlangeReportInfo;
   loadCases: LoadCase[];
+  /** Saved in this browser. */
+  templates: FlangeTemplate[];
+  /** The template the inputs came from. */
+  openTemplateId: string | null;
+  /** The inputs that opening a template replaced. */
+  beforeTemplate: { template: FlangeTemplate; openTemplateId: string | null } | null;
   /** Checks of `loadCases` for the current joint, in the same order. */
   loadCaseChecks: LoadCaseCheck[];
   /** 3D results of load cases by the `solveKey` they belong to. */
@@ -89,6 +71,10 @@ export interface FlangeWorkspaceState {
   setUnits: (units: FlangeUnits) => void;
   setView: (view: "joint" | "model") => void;
   setLoadCases: (cases: LoadCase[]) => void;
+  setTemplates: (templates: FlangeTemplate[]) => void;
+  setOpenTemplate: (id: string | null) => void;
+  /** Puts the inputs of a template on its screen. */
+  loadTemplate: (template: FlangeTemplate, id: string | null, before: FlangeWorkspaceState["beforeTemplate"]) => void;
   setLoadCaseChecks: (checks: LoadCaseCheck[]) => void;
   setLoadCase3d: (key: string, result: LoadCase3d) => void;
   /** Back to the values the app starts with. */
@@ -144,8 +130,13 @@ export const INITIAL_CATALOG_FORM: CatalogFormState = {
   pressureMpa: 4.0,
   temperatureC: 200,
   axialForceKn: 0,
+  shearXKn: 0,
+  shearYKn: 0,
   bendingMomentKnm: 0,
+  bendingMomentYKnm: 0,
+  torsionKnm: 0,
   corrosionMm: 0,
+  millTolerancePct: 12.5,
   gasketPresetId: "sw_graphite",
   useCustomGasket: false,
   customGasketIdMm: 0,
@@ -154,6 +145,7 @@ export const INITIAL_CATALOG_FORM: CatalogFormState = {
   gasketSeatingMinMpa: 138,
   gasketServiceMinMpa: 97,
   gasketMaxMpa: 276,
+  gasketFriction: 0.1,
   relaxationPct: 30,
   gasketLimitsConfirmed: false,
   sectorMode: "auto",
@@ -170,6 +162,8 @@ export const INITIAL_CATALOG_FORM: CatalogFormState = {
   boltMaterialId: "sa193_b7",
   attachmentWeldQualified: true,
   dimensionOverridesMm: {},
+  boltCountTyped: null,
+  boltSizeTyped: null,
 };
 
 const INITIAL_DESIGN_FORM: DesignFormState = {
@@ -179,9 +173,14 @@ const INITIAL_DESIGN_FORM: DesignFormState = {
   wallMm: 10,
   pressureMpa: 4,
   temperatureC: 200,
-  bendingMomentKnm: 0,
   axialForceKn: 0,
+  shearXKn: 0,
+  shearYKn: 0,
+  bendingMomentKnm: 0,
+  bendingMomentYKnm: 0,
+  torsionKnm: 0,
   corrosionMm: 0,
+  millTolerancePct: 12.5,
   materialId: "sa105",
   boltMaterialId: "sa193_b7",
   gasketPresetId: "sw_graphite",
@@ -227,31 +226,65 @@ const STANDARD_INPUTS = {
   designForm: INITIAL_DESIGN_FORM,
   reportInfo: INITIAL_REPORT_INFO,
   loadCases: [] as LoadCase[],
+  openTemplateId: null as string | null,
 };
 
-const isLoadCase = (c: unknown): c is LoadCase => {
-  const v = c as LoadCase;
-  return typeof c === "object" && c !== null && typeof v.name === "string" &&
-    [v.id, v.pressureMpa, v.temperatureC, v.axialForceKn, v.bendingMomentKnm].every(Number.isFinite);
+const NO_PIPING = { axialForceKn: 0, shearXKn: 0, shearYKn: 0, bendingMomentKnm: 0, bendingMomentYKnm: 0, torsionKnm: 0 };
+
+const cleanLoadCases = (cases: unknown): LoadCase[] => (Array.isArray(cases) ? cases : []).flatMap((c: Partial<LoadCase> | null) => {
+  if (typeof c !== "object" || c === null || typeof c.name !== "string" || ![c.id, c.pressureMpa, c.temperatureC].every(Number.isFinite)) return [];
+  const { id, name, pressureMpa, temperatureC } = c as LoadCase;
+  return [{ id, name, pressureMpa, temperatureC, ...withDefaults(NO_PIPING, c) }];
+});
+
+const isSizedFlange = (v: unknown): v is SizedFlange => {
+  const s = v as SizedFlange;
+  if (typeof v !== "object" || v === null || typeof s.geometry !== "object" || s.geometry === null) return false;
+  const { outsideDiameterAM: a, boreDiameterBM: b, boltCircleCM: c, ringThicknessTM: t, hubSmallG0M: g0, hubLargeG1M: g1, boltCount: n } = s.geometry;
+  return [s.label, s.fileName, s.boltSizeIn].every((x) => typeof x === "string") && [a, b, c, t, g0, g1, n, s.corrosionMm].every(Number.isFinite);
 };
+
+/** Saved values of the right kind, and the standard ones in the place of the rest. */
+export function cleanCatalogForm(saved: unknown): CatalogFormState {
+  const form = withDefaults(INITIAL_CATALOG_FORM, saved);
+  return {
+    ...form,
+    sized: isSizedFlange(form.sized) ? form.sized : null,
+    boltCountTyped: Number.isFinite(form.boltCountTyped) ? form.boltCountTyped : null,
+    boltSizeTyped: typeof form.boltSizeTyped === "string" ? form.boltSizeTyped : null,
+  };
+}
+
+export const cleanDesignForm = (saved: unknown): DesignFormState => ({
+  ...withDefaults(INITIAL_DESIGN_FORM, saved),
+  // Null means that the bore is typed.
+  ...((saved as DesignFormState | undefined)?.npsInch === null ? { npsInch: null } : {}),
+});
+
+/** A template with inputs this version of the app can use. */
+export function cleanTemplate(t: FlangeTemplate): FlangeTemplate {
+  const form = t.mode === "catalog" ? cleanCatalogForm(t.form) : t.mode === "design" ? cleanDesignForm(t.form) : withDefaults(INITIAL_SPECIAL_FORM, t.form);
+  return { id: t.id, name: t.name, mode: t.mode, form, loadCases: t.mode === "catalog" ? cleanLoadCases(t.loadCases) : [] };
+}
 
 function savedInputs(): typeof STANDARD_INPUTS {
   const saved = readFlangeInputs();
   const inputs = withDefaults(STANDARD_INPUTS, saved);
-  const { sized } = inputs.catalogForm;
   return {
     ...inputs,
     subMode: ["catalog", "design", "special", "lafea"].includes(inputs.subMode) ? inputs.subMode : "catalog",
     units: inputs.units === "us" ? "us" : "metric",
-    loadCases: inputs.loadCases.filter(isLoadCase),
-    // Null means that the bore is typed.
-    designForm: { ...inputs.designForm, ...((saved.designForm as DesignFormState | undefined)?.npsInch === null ? { npsInch: null } : {}) },
-    catalogForm: { ...inputs.catalogForm, sized: typeof sized?.geometry?.outsideDiameterAM === "number" ? sized : null },
+    loadCases: cleanLoadCases(inputs.loadCases),
+    designForm: cleanDesignForm(saved.designForm),
+    catalogForm: cleanCatalogForm(saved.catalogForm),
+    openTemplateId: typeof inputs.openTemplateId === "string" ? inputs.openTemplateId : null,
   };
 }
 
 export const useFlangeStore = create<FlangeWorkspaceState>((set) => ({
   ...savedInputs(),
+  templates: readTemplates() ?? [],
+  beforeTemplate: null,
   presets: [],
   loadCaseChecks: [],
   loadCase3d: {},
@@ -284,11 +317,21 @@ export const useFlangeStore = create<FlangeWorkspaceState>((set) => ({
   setUnits: (units) => set({ units }),
   setView: (view) => set({ view }),
   setLoadCases: (loadCases) => set({ loadCases }),
+  setTemplates: (templates) => set({ templates }),
+  setOpenTemplate: (openTemplateId) => set({ openTemplateId }),
+  loadTemplate: (template, openTemplateId, beforeTemplate) => {
+    const { mode, form, loadCases } = cleanTemplate(template);
+    set({
+      subMode: mode, openTemplateId, beforeTemplate, errorText: null,
+      ...(mode === "catalog" ? { catalogForm: form as CatalogFormState, loadCases }
+        : mode === "design" ? { designForm: form as DesignFormState } : { specialForm: form as SpecialFormState }),
+    });
+  },
   setLoadCaseChecks: (loadCaseChecks) => set({ loadCaseChecks }),
   setLoadCase3d: (key, result) => set((s) => ({ loadCase3d: { ...s.loadCase3d, [key]: result } })),
   resetInputs: () => {
     forgetFlangeInputs();
-    set(STANDARD_INPUTS);
+    set({ ...STANDARD_INPUTS, beforeTemplate: null });
   },
   setPresets: (presets) => set({ presets }),
   patchCatalogForm: (patch) =>

@@ -16,6 +16,9 @@ export interface FlangeLoadSymmetryHint {
   inPlaneBendingMyNm: number;
   outOfPlaneBendingMzNm: number;
   torsionTxNm: number;
+  /** Shear force across the pipe, along the plane of symmetry of half a flange and across it. */
+  shearXN?: number;
+  shearYN?: number;
 }
 
 export type FlangeSectorMode =

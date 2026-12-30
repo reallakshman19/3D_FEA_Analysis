@@ -1,10 +1,10 @@
 import type { FlangeUiActions } from "@g3d/core-contracts";
 import { useEffect } from "react";
 import { useFlangeStore } from "../state/useFlangeStore";
-import { GASKET_PRESET_OPTIONS } from "./flangeDefaults";
-import { Field, Group, INPUT, NumberField } from "./flangeFormParts";
+import { BOLT_SIZES_IN, GASKET_PRESET_OPTIONS } from "./flangeDefaults";
+import { Field, Group, INPUT, NumberField, PipingLoadFields } from "./flangeFormParts";
 import { BOLT_MATERIALS, FLANGE_MATERIALS, materialLabel } from "./flangeMaterialDb";
-import { BOLT_SIZES_IN, refreshSizing } from "./flangeSizing";
+import { refreshSizing } from "./flangeSizing";
 
 const TYPED_BORE = "typed";
 
@@ -34,9 +34,9 @@ export function FlangeSizingForm({ actions }: { actions: FlangeUiActions | null 
         <div className="grid grid-cols-2 gap-2">
           <NumberField label="Design pressure" unit="MPa" min={0} step={0.25} value={f.pressureMpa} onChange={(pressureMpa) => patch({ pressureMpa })} />
           <NumberField label="Design temperature" unit="°C" step={5} value={f.temperatureC} onChange={(temperatureC) => patch({ temperatureC })} />
-          <NumberField label="Bending moment" unit="kN·m" min={0} step={5} value={f.bendingMomentKnm} onChange={(bendingMomentKnm) => patch({ bendingMomentKnm })} />
-          <NumberField label="Axial force (pull is +)" unit="kN" step={5} value={f.axialForceKn} onChange={(axialForceKn) => patch({ axialForceKn })} />
         </div>
+        <PipingLoadFields loads={f} onChange={patch} />
+        <p className="text-[10px] text-slate-400">Para. 4.16 has no rule for shear and torsion. They count in the pipe wall here, and in the gasket friction and the 3D analysis once the flange is opened.</p>
       </Group>
 
       <Group title="Pipe" open>
@@ -63,6 +63,7 @@ export function FlangeSizingForm({ actions }: { actions: FlangeUiActions | null 
           </Field>
           <NumberField label="Wall" unit="mm" min={1} step={0.5} disabled={f.wallAuto} value={f.wallAuto ? wallMm : f.wallMm}
             onChange={(typed) => patch({ wallMm: typed })} />
+          <NumberField label="Mill tolerance, %" min={0} max={50} step={0.5} value={f.millTolerancePct} onChange={(millTolerancePct) => patch({ millTolerancePct })} />
           {f.npsInch === null && (
             <NumberField label="Corrosion allowance" unit="mm" min={0} max={12} step={0.5} value={f.corrosionMm} onChange={(corrosionMm) => patch({ corrosionMm })} />
           )}

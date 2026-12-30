@@ -163,6 +163,11 @@ pub struct FlangeContactStudyConfig {
     pub external_bending_my_nm: f64,
     pub external_bending_mz_nm: f64,
     pub external_torsion_tx_nm: f64,
+    /// Shear force across the pipe. All piping loads act at the middle of the gasket face.
+    #[serde(default)]
+    pub external_shear_x_n: f64,
+    #[serde(default)]
+    pub external_shear_y_n: f64,
     pub gasket_law: GasketContactLaw,
     pub max_contact_iterations: Option<usize>,
     pub pcg_tolerance: Option<f64>,
@@ -1290,18 +1295,15 @@ pub(crate) fn check_sector_carries_loads(
     sector: ResolvedSectorMode,
     config: &FlangeContactStudyConfig,
 ) -> Result<(), FlangeContactError> {
-    let on = |m: f64| m.abs() > 1e-3; // N·m
-    let (my, mz, torsion) = (
-        on(config.external_bending_my_nm),
-        on(config.external_bending_mz_nm),
-        on(config.external_torsion_tx_nm),
-    );
+    let on = |m: f64| m.abs() > 1e-3; // N·m or N
+    let in_plane = on(config.external_bending_my_nm) || on(config.external_shear_x_n);
+    let others = on(config.external_bending_mz_nm) || on(config.external_torsion_tx_nm) || on(config.external_shear_y_n);
     let reason = match sector {
-        ResolvedSectorMode::SingleBoltHalfSector if my || mz || torsion => {
-            "Half a bolt pitch cannot carry a bending moment or torsion. Use the half or full flange model."
+        ResolvedSectorMode::SingleBoltHalfSector if in_plane || others => {
+            "Half a bolt pitch cannot carry a bending moment, a shear force or torsion. Use the half or full flange model."
         }
-        ResolvedSectorMode::HalfModel180 if mz || torsion => {
-            "The half flange model carries bending in its symmetry plane only. Use the full flange model."
+        ResolvedSectorMode::HalfModel180 if others => {
+            "The half flange model carries bending and shear in its symmetry plane only. Use the full flange model."
         }
         _ => return Ok(()),
     };
@@ -1329,20 +1331,39 @@ pub(crate) fn add_pipe_cut_face_loads(
     let sigma_axial = total_axial_sector_n / total_area;
 
     let ix_full = (mesh.beam_to_solid_coupling.section_ix_iy_m4 / sec_frac.max(1e-9)).max(1e-12);
-    let j_full = (mesh.beam_to_solid_coupling.polar_j_m4 / sec_frac.max(1e-9)).max(1e-12);
 
-    for (nid, ai) in nodal_areas {
-        let x = coords[nid * 3];
-        let y = coords[nid * 3 + 1];
-        let sigma_bend = (config.external_bending_my_nm * x + config.external_bending_mz_nm * y) / ix_full;
-        rhs[nid * 3 + 2] += (sigma_axial + sigma_bend) * ai;
+    // The gasket holds the shear force and the torsion by friction. Spread over its face they balance
+    // those on the pipe, so the nodes that only stop the model from drifting take no force.
+    let (gasket_areas, _) = compute_tri6_nodal_areas(coords, find_region(mesh, "gasket_contact_band")?);
+    let (shear_x, shear_y) = (config.external_shear_x_n, config.external_shear_y_n);
+    let mean_z = |nodes: &[(usize, f64)]| {
+        let (sum, area) = nodes.iter().fold((0.0, 0.0), |(s, a), &(n, ai)| (s + coords[n * 3 + 2] * ai, a + ai));
+        sum / area
+    };
+    let arm = mean_z(&nodal_areas) - mean_z(&gasket_areas);
+    // Shear at the end of the pipe bends it; this leaves the given moments at the gasket face.
+    let (my, mz) = (
+        config.external_bending_my_nm + shear_x * arm,
+        config.external_bending_mz_nm + shear_y * arm,
+    );
+    for &(nid, ai) in &nodal_areas {
+        let (x, y) = (coords[nid * 3], coords[nid * 3 + 1]);
+        rhs[nid * 3 + 2] += (sigma_axial + (my * x + mz * y) / ix_full) * ai;
+    }
 
-        if mesh.resolved_sector == ResolvedSectorMode::FullModel360
-            && config.external_torsion_tx_nm.abs() > 1e-12
-        {
-            let tau_scale = config.external_torsion_tx_nm / j_full;
-            rhs[nid * 3] += (-tau_scale * y) * ai;
-            rhs[nid * 3 + 1] += (tau_scale * x) * ai;
+    let torsion = config.external_torsion_tx_nm;
+    if shear_x == 0.0 && shear_y == 0.0 && torsion == 0.0 {
+        return Ok(());
+    }
+    for (nodes, sign) in [(&nodal_areas, 1.0), (&gasket_areas, -1.0)] {
+        let (area, polar) = nodes.iter().fold((0.0, 0.0), |(a, j), &(n, ai)| {
+            (a + ai, j + ai * (coords[n * 3].powi(2) + coords[n * 3 + 1].powi(2)))
+        });
+        // Half a flange carries half the shear; torsion only comes here with the full flange.
+        let (tx, ty, twist) = (shear_x * sec_frac / area, shear_y * sec_frac / area, torsion / polar);
+        for &(nid, ai) in nodes {
+            rhs[nid * 3] += sign * (tx - twist * coords[nid * 3 + 1]) * ai;
+            rhs[nid * 3 + 1] += sign * (ty + twist * coords[nid * 3]) * ai;
         }
     }
     Ok(())
@@ -2471,6 +2492,8 @@ mod tests {
             external_bending_my_nm: my_nm,
             external_bending_mz_nm: 0.0,
             external_torsion_tx_nm: 0.0,
+            external_shear_x_n: 0.0,
+            external_shear_y_n: 0.0,
             gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
             max_contact_iterations: Some(25),
             pcg_tolerance: Some(1e-8),
@@ -2529,6 +2552,80 @@ mod tests {
         2.0 * mesh.node_coords_f64[n * 3].hypot(mesh.node_coords_f64[n * 3 + 1])
     }
 
+    /// Forces and moments about the middle of the gasket face, for the whole flange.
+    fn resultant(mesh: &FlangeTet10Mesh, rhs: &[f64]) -> ([f64; 3], [f64; 3]) {
+        let gasket = find_region(mesh, "gasket_contact_band").unwrap();
+        let z0 = mesh.node_coords_f64[gasket.node_indices[0] as usize * 3 + 2];
+        let (mut f, mut m) = ([0.0; 3], [0.0; 3]);
+        for (p, q) in mesh.node_coords_f64.chunks_exact(3).zip(rhs.chunks_exact(3)) {
+            let r = [p[0], p[1], p[2] - z0];
+            for k in 0..3 {
+                f[k] += q[k];
+                m[k] += r[(k + 1) % 3] * q[(k + 2) % 3] - r[(k + 2) % 3] * q[(k + 1) % 3];
+            }
+        }
+        (f, m)
+    }
+
+    #[test]
+    fn shear_and_torsion_balance_on_the_gasket_face_and_leave_the_given_moments_there() {
+        for (mode, my, mz, vy, torsion) in [
+            (FlangeSectorMode::HalfModel180, 3_000.0, 0.0, 0.0, 0.0),
+            (FlangeSectorMode::FullModel360, 3_000.0, -1_000.0, 7_000.0, 2_000.0),
+        ] {
+            let (mesh, mut cfg) = nps4_cl300_study(mode, my);
+            cfg.internal_pressure_pa = 0.0;
+            cfg.external_bending_mz_nm = mz;
+            cfg.external_shear_x_n = 20_000.0;
+            cfg.external_shear_y_n = vy;
+            cfg.external_torsion_tx_nm = torsion;
+            let mut rhs = vec![0.0; mesh.node_coords_f64.len()];
+            add_pipe_cut_face_loads(&mesh.node_coords_f64, &mesh, &cfg, &mut rhs).unwrap();
+            let (f, m) = resultant(&mesh, &rhs);
+            let share = mesh.beam_to_solid_coupling.sector_fraction;
+            // Nothing is left for the nodes that stop the model from drifting.
+            assert!(f[0].abs() < 1e-6 && f[1].abs() < 1e-6, "{f:?}");
+            if mode == FlangeSectorMode::FullModel360 {
+                assert!(m[2].abs() < 1e-6, "{m:?}");
+                assert!((m[0] / mz - 1.0).abs() < 0.03, "{m:?}");
+            }
+            // The pull on the +x side is a negative moment about y. The faceted pipe is 2 % off the round one.
+            assert!((-m[1] / (my * share) - 1.0).abs() < 0.05, "{m:?}");
+        }
+    }
+
+    /// Shear at the gasket face bends the pipe with the distance from it; torsion adds T r / J.
+    #[test]
+    fn shear_and_torsion_reach_the_pipe_as_in_a_beam() {
+        let solve = |mode, vx, torsion| {
+            let (mesh, mut cfg) = nps4_cl300_study(mode, 0.0);
+            cfg.external_shear_x_n = vx;
+            cfg.external_torsion_tx_nm = torsion;
+            let report = solve_flange_2step_contact(&mesh, &cfg).unwrap();
+            let line = report.step2_operating.part5_scl_results.iter()
+                .find(|s| s.scl_id == "SCL_WN_HUB_SMALL_END").unwrap().clone();
+            (line, cfg.geometry)
+        };
+        let (none, g) = solve(FlangeSectorMode::HalfModel180, 0.0, 0.0);
+        let (ri, ro) = (0.5 * g.bore_diameter_b_m, 0.5 * g.bore_diameter_b_m + g.hub_small_g0_m);
+        let inertia = 0.25 * PI * (ro.powi(4) - ri.powi(4));
+        let middle = 0.5 * (ri + ro);
+
+        let shear = 60_000.0;
+        let (sheared, _) = solve(FlangeSectorMode::HalfModel180, shear, 0.0);
+        let distance = g.raised_face_height_m + g.ring_thickness_t_m + g.hub_length_h_m;
+        let beam = shear * distance * middle / inertia;
+        let added = sheared.cyl_membrane_rr_tt_zz_pa[2] - none.cyl_membrane_rr_tt_zz_pa[2];
+        assert!((added / beam - 1.0).abs() < 0.15, "added {:.1} MPa, beam {:.1} MPa", added / 1e6, beam / 1e6);
+
+        let torsion = 8_000.0;
+        let (plain, _) = solve(FlangeSectorMode::FullModel360, 0.0, 0.0);
+        let (twisted, _) = solve(FlangeSectorMode::FullModel360, 0.0, torsion);
+        let beam = torsion * middle / (2.0 * inertia);
+        let tau = ((twisted.membrane_von_mises_pa.powi(2) - plain.membrane_von_mises_pa.powi(2)) / 3.0).sqrt();
+        assert!((tau / beam - 1.0).abs() < 0.15, "{:.1} MPa, beam {:.1} MPa", tau / 1e6, beam / 1e6);
+    }
+
     #[test]
     fn a_model_refuses_loads_its_symmetry_would_drop() {
         let refused = |mode, my, mz| {
@@ -2538,6 +2635,9 @@ mod tests {
         };
         assert!(refused(FlangeSectorMode::SingleBoltHalfSector, 500.0, 0.0));
         assert!(refused(FlangeSectorMode::HalfModel180, 500.0, 500.0));
+        let (mesh, mut cfg) = nps4_cl300_study(FlangeSectorMode::HalfModel180, 0.0);
+        cfg.external_shear_y_n = 500.0;
+        assert!(solve_flange_2step_contact(&mesh, &cfg).is_err());
     }
 
     #[test]
@@ -2587,6 +2687,8 @@ mod tests {
             external_bending_my_nm: 0.0,
             external_bending_mz_nm: 0.0,
             external_torsion_tx_nm: 0.0,
+            external_shear_x_n: 0.0,
+            external_shear_y_n: 0.0,
             gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
             max_contact_iterations: Some(25),
             pcg_tolerance: Some(1e-8),
@@ -2809,6 +2911,8 @@ mod tests {
             external_bending_my_nm: 0.0,
             external_bending_mz_nm: 0.0,
             external_torsion_tx_nm: 0.0,
+            external_shear_x_n: 0.0,
+            external_shear_y_n: 0.0,
             gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
             max_contact_iterations: Some(30),
             pcg_tolerance: Some(1e-8),
@@ -2850,6 +2954,8 @@ mod tests {
                 external_bending_my_nm: 0.0,
                 external_bending_mz_nm: 0.0,
                 external_torsion_tx_nm: 0.0,
+                external_shear_x_n: 0.0,
+                external_shear_y_n: 0.0,
                 collapse_load_factor: None,
                 gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
             },
@@ -2903,6 +3009,8 @@ mod tests {
                 external_bending_my_nm: 0.0,
                 external_bending_mz_nm: 0.0,
                 external_torsion_tx_nm: 0.0,
+                external_shear_x_n: 0.0,
+                external_shear_y_n: 0.0,
                 gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
                 max_contact_iterations: Some(30),
                 pcg_tolerance: None,
@@ -2968,6 +3076,8 @@ mod tests {
                 external_bending_my_nm: 0.0,
                 external_bending_mz_nm: 0.0,
                 external_torsion_tx_nm: 0.0,
+                external_shear_x_n: 0.0,
+                external_shear_y_n: 0.0,
                 gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
                 max_contact_iterations: Some(30),
                 pcg_tolerance: None,

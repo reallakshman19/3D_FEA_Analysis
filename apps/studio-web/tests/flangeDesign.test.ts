@@ -93,7 +93,7 @@ describe("filling in a flange", () => {
   it("bores a large flange to the wall its pressure needs and still treats it as standard", async () => {
     const d = await design({ standard: "asmeB1647SeriesAEd2020", npsInch: "36", pressureClass: 300 });
     const wall = d.spec.hubSmallG0M;
-    const need = requiredPipeWallM(d.pressurePa, d.spec.pipeOdM, d.flangeMaterial.operating.basicAllowablePa!, 0);
+    const need = requiredPipeWallM(d.pressurePa, d.spec.pipeOdM, d.flangeMaterial.operating.basicAllowablePa!, 0, 12.5);
     expect(wall).toBeGreaterThanOrEqual(need);
     expect(wall - need).toBeLessThan(0.0011);
     const report = await actions.evaluateViii2416(d.input416);
@@ -163,7 +163,7 @@ describe("mesh, analysis and code comparison", () => {
     const { design: d, viii2Report: report, contactReport: contact } = store();
     expect(store().solveKey).toBe(solveKey(d!));
     const groups = buildCodeComparison(d!, report!, contact);
-    expect(groups.map((g) => g.id)).toEqual(["rating", "operating", "seating", "gasket", "feaOperating", "feaSeating"]);
+    expect(groups.map((g) => g.id)).toEqual(["rating", "operating", "seating", "pipeWall", "gasket", "feaOperating", "feaSeating"]);
     const ruleRows = groups.filter((g) => g.id === "operating" || g.id === "seating").flatMap((g) => g.rows);
     expect(ruleRows).toHaveLength(13);
     expect(ruleRows.every((r) => r.status === "pass")).toBe(report!.overallVerdict.status === "pass");

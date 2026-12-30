@@ -1,4 +1,5 @@
 import type {
+  BoltTableRow,
   CatalogPresetEntry,
   FlangeCustomOverrides,
   FlangeGeometrySpec,
@@ -10,8 +11,9 @@ import type {
   ResolvedSectorMode,
 } from "@g3d/core-contracts";
 import type { CatalogFormState, FlangeDesign, FlangeDimensionKey, FlangeUnits } from "../state/flangeTypes";
-import { DEFAULT_GASKET_BY_CLASS, GASKET_PRESET_OPTIONS, toDensityObject } from "./flangeDefaults";
+import { DEFAULT_GASKET_BY_CLASS, GASKET_PRESET_OPTIONS, inches, toDensityObject } from "./flangeDefaults";
 import { automaticMesh } from "./flangeAutoMesh";
+import { bendingKnm, shearKn, solverPiping } from "./flangePiping";
 import { boltMaterialAt, flangeMaterialAt } from "./flangeMaterialDb";
 import { showLength } from "./flangeUnits";
 
@@ -41,9 +43,9 @@ export function nearestCatalogChoice(
   return { standard, flangeType, npsInch, pressureClass };
 }
 
-/** Wall needed for internal pressure, ASME B31.3 Eq. (3a) with E = W = 1, Y = 0.4 and 12.5 % mill tolerance. */
-export function requiredPipeWallM(pressurePa: number, pipeOdM: number, allowablePa: number, corrosionM: number): number {
-  return (Math.max(pressurePa, 0) * pipeOdM / (2 * (allowablePa + 0.4 * pressurePa)) + corrosionM) / 0.875;
+/** Wall needed for internal pressure, ASME B31.3 Eq. (3a) with E = W = 1 and Y = 0.4, as it has to be ordered. */
+export function requiredPipeWallM(pressurePa: number, pipeOdM: number, allowablePa: number, corrosionM: number, millTolerancePct: number): number {
+  return (Math.max(pressurePa, 0) * pipeOdM / (2 * (allowablePa + 0.4 * pressurePa)) + corrosionM) / (1 - millTolerancePct / 100);
 }
 
 const DIMENSION_OVERRIDES: Record<FlangeDimensionKey, keyof FlangeCustomOverrides & keyof FlangeGeometrySpec> = {
@@ -60,17 +62,78 @@ const DIMENSION_OVERRIDES: Record<FlangeDimensionKey, keyof FlangeCustomOverride
   boltHole: "boltHoleDiaM",
 };
 
-export function buildOverrides(form: CatalogFormState): FlangeCustomOverrides | null {
+/** Dimensions or bolts were typed over those of the database or the design. */
+export const isChanged = (f: CatalogFormState): boolean =>
+  Object.keys(f.dimensionOverridesMm).length > 0 || f.boltCountTyped !== null || f.boltSizeTyped !== null;
+
+const boltTables = new WeakMap<object, Promise<BoltTableRow[]>>();
+
+/** Every bolt size with its root area and wrench clearances. */
+export function boltTable(actions: Pick<FlangeUiActions, "listReferenceTables">): Promise<BoltTableRow[]> {
+  const known = boltTables.get(actions);
+  if (known) return known;
+  const loading = actions.listReferenceTables().then((t) => t.bolts);
+  loading.catch(() => boltTables.delete(actions));
+  boltTables.set(actions, loading);
+  return loading;
+}
+
+interface TypedBolts { count: number; sizeIn: string; diaM: number; rootAreaM2: number; holeM: number }
+
+/** The bolts of the form, or null while it keeps the given ones. */
+async function typedBolts(actions: FlangeUiActions, form: CatalogFormState, given: { count: number; sizeIn: string }): Promise<TypedBolts | null> {
+  if (form.boltCountTyped === null && form.boltSizeTyped === null) return null;
+  const count = form.boltCountTyped ?? given.count;
+  if (!Number.isInteger(count) || count < 4 || count > 120) throw new Error("Type a whole number of bolts from 4 to 120.");
+  const sizeIn = form.boltSizeTyped ?? given.sizeIn;
+  const row = (await boltTable(actions)).find((b) => b.sizeIn === sizeIn);
+  if (!row) throw new Error(`${sizeIn} in. bolts are not in the table.`);
+  const diaM = inches(sizeIn) * 0.0254;
+  // Holes are 1/8 in. larger than the bolt, as in ASME B16.5.
+  return { count, sizeIn, diaM, rootAreaM2: row.rootAreaMm2 * 1e-6, holeM: diaM + 0.125 * 0.0254 };
+}
+
+/** Bolts that cannot be made are an error; those without room for the usual wrench give a note. */
+export function boltRoomNotes(spec: FlangeGeometrySpec, sizeIn: string, table: BoltTableRow[]): string[] {
+  const { boltCircleCM: c, boltHoleDiaM: hole, outsideDiameterAM: a } = spec;
+  const hubOd = spec.boreDiameterBM + 2 * spec.hubLargeG1M;
+  const spacing = c * Math.sin(Math.PI / spec.boltCount);
+  const toHub = 0.5 * (c - hubOd);
+  const toEdge = 0.5 * (a - c);
+  if (spacing <= hole) throw new Error("The bolt holes run into each other. Use fewer or smaller bolts, or a larger bolt circle.");
+  if (toEdge <= 0.5 * hole) throw new Error("The bolt holes cut the outside edge. Use a smaller bolt circle or a larger outside diameter.");
+  if (toHub <= 0.5 * hole) throw new Error("The bolt holes cut the hub. Use a larger bolt circle or a thinner hub.");
+  const row = table.find((b) => b.sizeIn === sizeIn);
+  if (!row) return [];
+  const mm = (m: number) => (m * 1e3).toFixed(0);
+  return ([
+    ["between bolts", spacing, row.spacingIn], ["from bolt to hub", toHub, row.toHubIn], ["from bolt to outside edge", toEdge, row.toEdgeIn],
+  ] as const).filter(([, have, need]) => have < need * 0.0254 - 1e-4)
+    .map(([what, have, need]) => `Little room for a wrench: ${mm(have)} mm ${what}, usually at least ${mm(need * 0.0254)} mm for ${sizeIn} in. bolts.`);
+}
+
+export function buildOverrides(form: CatalogFormState, bolts: TypedBolts | null = null): FlangeCustomOverrides | null {
   const out: Partial<Record<keyof FlangeCustomOverrides, number>> = {};
   for (const [key, mm] of Object.entries(form.dimensionOverridesMm)) {
     if (mm !== undefined && Number.isFinite(mm)) out[DIMENSION_OVERRIDES[key as FlangeDimensionKey]] = mm * 1e-3;
+  }
+  if (bolts) {
+    out.boltCount = bolts.count;
+    out.boltNominalDiaM = bolts.diaM;
+    out.singleBoltRootAreaM2 = bolts.rootAreaM2;
+    out.boltHoleDiaM ??= bolts.holeM;
   }
   if (form.corrosionMm > 0) out.corrosionAllowanceM = form.corrosionMm * 1e-3;
   return Object.keys(out).length > 0 ? (out as FlangeCustomOverrides) : null;
 }
 
-function withTypedDimensions(spec: FlangeGeometrySpec, typedMm: CatalogFormState["dimensionOverridesMm"]): FlangeGeometrySpec {
-  const out = { ...spec } as FlangeGeometrySpec & Record<string, unknown>;
+function withTypedDimensions(
+  spec: FlangeGeometrySpec, typedMm: CatalogFormState["dimensionOverridesMm"], bolts: TypedBolts | null,
+): FlangeGeometrySpec {
+  const out = {
+    ...spec,
+    ...(bolts ? { boltCount: bolts.count, boltNominalDiaM: bolts.diaM, singleBoltRootAreaM2: bolts.rootAreaM2, boltHoleDiaM: bolts.holeM } : {}),
+  } as FlangeGeometrySpec & Record<string, unknown>;
   for (const [key, mm] of Object.entries(typedMm)) {
     if (mm !== undefined && Number.isFinite(mm)) out[DIMENSION_OVERRIDES[key as FlangeDimensionKey]] = (mm * 1e-3) as never;
   }
@@ -144,6 +207,7 @@ async function databaseFlange(
   actions: FlangeUiActions,
   form: CatalogFormState,
   entry: CatalogPresetEntry,
+  bolts: TypedBolts | null,
   pressurePa: number,
   allowable: number | null,
 ): Promise<{ label: string; spec: FlangeGeometrySpec }> {
@@ -155,13 +219,13 @@ async function databaseFlange(
       pressureClass: form.pressureClass,
       pipeSchedule,
       pipeWallM,
-      overrides: buildOverrides(form),
+      overrides: buildOverrides(form, bolts),
     });
   if (form.pipeWall === "typed") {
     return { label: `${form.pipeWallMm} mm`, spec: await resolve("sch40Std", form.pipeWallMm * 1e-3) };
   }
   if (form.pipeWall !== "auto") return { label: SCHEDULE_LABELS[form.pipeWall], spec: await resolve(form.pipeWall) };
-  const need = requiredPipeWallM(pressurePa, entry.pipeOdMm * 1e-3, allowable ?? 138e6, form.corrosionMm * 1e-3);
+  const need = requiredPipeWallM(pressurePa, entry.pipeOdMm * 1e-3, allowable ?? 138e6, form.corrosionMm * 1e-3, form.millTolerancePct);
   return autoPipeWall(resolve, need, form.corrosionMm * 1e-3);
 }
 
@@ -177,6 +241,7 @@ export async function resolveFlangeDesign(
       p.npsInch === form.npsInch && p.pressureClass === form.pressureClass,
   );
   if (entry === undefined) throw new Error(`NPS ${form.npsInch} Class ${form.pressureClass} is not in the flange database.`);
+  if (!(form.millTolerancePct >= 0 && form.millTolerancePct <= 50)) throw new Error("Type a mill tolerance from 0 to 50 %.");
   const notes: string[] = [];
   const flangeMaterial = flangeMaterialAt(form.materialId, form.temperatureC);
   const allowable = flangeMaterial.operating.basicAllowablePa;
@@ -196,18 +261,28 @@ export async function resolveFlangeDesign(
   }
   const pressurePa = form.pressureAuto && ratedPressurePa !== null ? ratedPressurePa : form.pressureMpa * 1e6;
 
+  const given = { count: sized?.geometry.boltCount ?? entry!.boltCount, sizeIn: sized?.boltSizeIn ?? entry!.boltSizeIn };
+  const bolts = await typedBolts(actions, form, given);
+  const boltSizeIn = bolts?.sizeIn ?? given.sizeIn;
   const pipeWall = sized
-    ? { label: "", spec: withTypedDimensions(sized.geometry, form.dimensionOverridesMm) }
-    : await databaseFlange(actions, form, entry!, pressurePa, allowable);
-  const boltSizeIn = sized?.boltSizeIn ?? entry!.boltSizeIn;
+    ? { label: "", spec: withTypedDimensions(sized.geometry, form.dimensionOverridesMm, bolts) }
+    : await databaseFlange(actions, form, entry!, bolts, pressurePa, allowable);
   const { spec } = pipeWall;
+  const changed = isChanged(form);
+  if (changed) notes.push(...boltRoomNotes(spec, boltSizeIn, await boltTable(actions)));
+  const corrosionMm = sized?.corrosionMm ?? form.corrosionMm;
+  const neededWallM = allowable === null || pressurePa < 0 ? null
+    : requiredPipeWallM(pressurePa, spec.boreDiameterBM + 2 * spec.hubSmallG0M, allowable, corrosionMm * 1e-3, form.millTolerancePct);
 
   const boltMaterial = boltMaterialAt(form.boltMaterialId, spec.boltNominalDiaM, form.temperatureC);
   if (boltMaterial.yieldPa === null) {
     notes.push(`${boltMaterial.label} is not listed for ${boltSizeIn} in. bolts.`);
   }
-  if (form.bendingMomentKnm !== 0 && form.sectorMode === "singleBoltHalfSector") {
-    notes.push("Half a bolt pitch cannot carry a bending moment. Set the mesh model to Auto or Half flange.");
+  const piping = solverPiping(form);
+  if (form.sectorMode === "singleBoltHalfSector" && (piping.inPlaneBendingMyNm || piping.shearXN || piping.shearYN || piping.torsionTxNm)) {
+    notes.push("Half a bolt pitch cannot carry a bending moment, a shear force or torsion. Set the mesh model to Auto.");
+  } else if (form.sectorMode === "halfModel180" && (piping.shearYN || piping.torsionTxNm)) {
+    notes.push("Half a flange cannot carry torsion, or a shear force across the bending. Set the mesh model to Auto.");
   }
   const gasket = buildGasket(entry, spec, form);
   const gasketLaw = (GASKET_PRESET_OPTIONS.find((g) => g.id === form.gasketPresetId) ?? GASKET_PRESET_OPTIONS[0]).law;
@@ -220,12 +295,7 @@ export async function resolveFlangeDesign(
     loadHint: {
       internalPressurePa: pressurePa,
       boltPreloadN: totalBoltPreloadN,
-      axialForceN: form.axialForceKn * 1e3,
-      // The joint is the same all round, so only the size counts. A positive moment pulls on the
-      // side where the stress lines are.
-      inPlaneBendingMyNm: Math.abs(form.bendingMomentKnm) * 1e3,
-      outOfPlaneBendingMzNm: 0,
-      torsionTxNm: 0,
+      ...piping,
     },
     density: toDensityObject(form.density),
     pipeStubLengthM: null,
@@ -239,9 +309,13 @@ export async function resolveFlangeDesign(
     label: sized?.label ?? `NPS ${form.npsInch} Class ${form.pressureClass}`,
     fileName: sized?.fileName ?? `flange_nps${form.npsInch.replace(/\D+/g, "_")}_cl${form.pressureClass}`,
     boltSizeIn,
-    corrosionMm: sized?.corrosionMm ?? form.corrosionMm,
+    changed,
+    corrosionMm,
+    millTolerancePct: form.millTolerancePct,
     spec,
     pipeWallLabel: pipeWall.label,
+    neededWallM,
+    piping: { shearN: shearKn(form) * 1e3, torsionNm: Math.abs(form.torsionKnm) * 1e3 },
     flangeMaterial,
     boltMaterial,
     ratedPressurePa,
@@ -250,7 +324,7 @@ export async function resolveFlangeDesign(
     gasketLaw,
     gasketLimits: {
       seatingMinPa: form.gasketSeatingMinMpa * 1e6, serviceMinPa: form.gasketServiceMinMpa * 1e6,
-      maxPa: form.gasketMaxMpa * 1e6, relaxationPct: form.relaxationPct, confirmed: form.gasketLimitsConfirmed,
+      maxPa: form.gasketMaxMpa * 1e6, relaxationPct: form.relaxationPct, friction: form.gasketFriction, confirmed: form.gasketLimitsConfirmed,
     },
     targetBoltStressPa,
     totalBoltPreloadN,
@@ -264,7 +338,7 @@ export async function resolveFlangeDesign(
         designPressurePa: pressurePa,
         designTemperatureC: form.temperatureC,
         externalAxialForceN: form.axialForceKn * 1e3,
-        externalBendingMomentNm: form.bendingMomentKnm * 1e3,
+        externalBendingMomentNm: bendingKnm(form) * 1e3,
         externalMomentMethod: "viii2Eq41616TorsionalReduction",
       },
       flangeAllowableOperating: flangeMaterial.operating,

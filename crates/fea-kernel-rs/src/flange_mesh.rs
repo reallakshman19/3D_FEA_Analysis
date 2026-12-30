@@ -89,6 +89,10 @@ pub struct FlangeLoadSymmetryHint {
     pub in_plane_bending_my_nm: f64,
     pub out_of_plane_bending_mz_nm: f64,
     pub torsion_tx_nm: f64,
+    #[serde(default)]
+    pub shear_x_n: f64,
+    #[serde(default)]
+    pub shear_y_n: f64,
 }
 
 /// Symmetry sector mode for mesh economy inside browser WASM memory limits.
@@ -350,10 +354,10 @@ pub fn select_flange_sector_mode(
             let has_my = hint.in_plane_bending_my_nm.abs() > tol_m;
             let has_mz = hint.out_of_plane_bending_mz_nm.abs() > tol_m;
             let has_t = hint.torsion_tx_nm.abs() > tol_m;
-            // The half model is symmetric about y = 0, so it carries bending My only.
-            if has_t || has_mz {
+            // The half model is symmetric about y = 0, so it carries bending My and shear along x only.
+            if has_t || has_mz || hint.shear_y_n.abs() > tol_m {
                 ResolvedSectorMode::FullModel360
-            } else if has_my {
+            } else if has_my || hint.shear_x_n.abs() > tol_m {
                 ResolvedSectorMode::HalfModel180
             } else {
                 ResolvedSectorMode::SingleBoltHalfSector
@@ -2601,6 +2605,13 @@ mod tests {
             select_flange_sector_mode(FlangeSectorMode::Auto, &torsion),
             ResolvedSectorMode::FullModel360
         );
+
+        for (shear_x_n, shear_y_n, expected) in
+            [(500.0, 0.0, ResolvedSectorMode::HalfModel180), (0.0, 500.0, ResolvedSectorMode::FullModel360)]
+        {
+            let shear = FlangeLoadSymmetryHint { shear_x_n, shear_y_n, ..axi };
+            assert_eq!(select_flange_sector_mode(FlangeSectorMode::Auto, &shear), expected);
+        }
     }
 
     #[test]

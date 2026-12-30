@@ -1,5 +1,6 @@
 import type { FlangeUiActions, FlangeViii2416Report } from "@g3d/core-contracts";
 import type { FlangeDesign, PressureLimits } from "../state/flangeTypes";
+import { pipeWallLoads, pipeWallStresses } from "./flangePiping";
 
 /** Highest use of a Para. 4.16 limit; Infinity for a check that cannot pass, null while inputs are missing. */
 export function ruleUse(report: FlangeViii2416Report): { use: number; ruleId: string; when: "operating" | "seating" } | null {
@@ -20,11 +21,10 @@ function pipeWallPressure(d: FlangeDesign): number | null {
   const s = d.input416.flangeAllowableOperating.basicAllowablePa;
   if (s === null || d.spec.flangeType !== "weldNeck") return null;
   const { boreDiameterBM: b, hubSmallG0M: g0 } = d.spec;
-  const { externalAxialForceN: f, externalBendingMomentNm: m } = d.input416.loads;
-  const od = b + 2 * g0;
   const wall = Math.PI * g0 * (b + g0);
-  const piping = Math.max(f, 0) / wall + (32 * od * Math.abs(m)) / (Math.PI * (od ** 4 - b ** 4));
-  const along = (s - piping) * wall / (0.25 * Math.PI * b ** 2);
+  const piping = pipeWallStresses(b, g0, { ...pipeWallLoads(d), pressurePa: 0 });
+  const left = Math.sqrt(Math.max(0, s ** 2 - 4 * piping.shear ** 2)) - piping.along;
+  const along = left * wall / (0.25 * Math.PI * b ** 2);
   const hoop = (2 * s * g0) / (b + g0);
   return Math.max(0, Math.min(hoop, along));
 }
@@ -59,7 +59,8 @@ export async function pressureLimits(
   const piping = "external_equivalent_pressure_pa" in pt ? pt.external_equivalent_pressure_pa : 0;
   return {
     rulePa,
-    ratingPa: d.ratedPressurePa === null ? null : Math.max(0, d.ratedPressurePa - piping),
+    // The rating belongs to the standard flange only.
+    ratingPa: d.ratedPressurePa === null || d.changed ? null : Math.max(0, d.ratedPressurePa - piping),
     pipeWallPa: pipeWallPressure(d),
   };
 }

@@ -4,6 +4,7 @@ import { useFlangeStore, type SpecialFormState, type SpecialKindChoice } from ".
 import { FlangeCatalogForm } from "./FlangeCatalogForm";
 import { NumberField } from "./flangeFormParts";
 import { FlangeSizingForm } from "./FlangeSizingForm";
+import { FlangeTemplates } from "./FlangeTemplates";
 import {
   exportSpecialArtifacts,
   fillSpecialFromDatabase,
@@ -111,12 +112,14 @@ export function FlangeLeftPanel({ loadFlangeActions }: FlangeLeftPanelProps) {
         </label>
         <button type="button" title="The inputs are kept in this browser. This brings back the values the app starts with."
           onClick={() => {
-            if (window.confirm("Clear all flange inputs, load cases and the title block?")) s.resetInputs();
+            if (window.confirm("Clear all flange inputs, load cases and the title block? Your templates stay.")) s.resetInputs();
           }}
           className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] hover:bg-slate-700">
           Clear inputs
         </button>
       </div>
+
+      <FlangeTemplates />
 
       {s.units === "us" && <p className="mb-2 text-[10px] text-slate-400">The colour scale and labels in the 3D view stay in MPa and mm.</p>}
 

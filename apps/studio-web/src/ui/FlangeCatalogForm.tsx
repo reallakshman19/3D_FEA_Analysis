@@ -6,14 +6,15 @@ import type {
   FlangeUiActions,
   PipeSchedule,
 } from "@g3d/core-contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CatalogFormState, FlangeDimensionKey } from "../state/flangeTypes";
 import { useFlangeStore } from "../state/useFlangeStore";
-import { GASKET_PRESET_OPTIONS } from "./flangeDefaults";
-import { describeMesh, nearestCatalogChoice, SCHEDULE_LABELS, startingLocalSizes, typedMeshSizes } from "./flangeDesign";
+import { BOLT_SIZES_IN, GASKET_PRESET_OPTIONS } from "./flangeDefaults";
+import { describeMesh, isChanged, nearestCatalogChoice, SCHEDULE_LABELS, startingLocalSizes, typedMeshSizes } from "./flangeDesign";
 import { BOLT_MATERIALS, FLANGE_MATERIALS, materialLabel } from "./flangeMaterialDb";
-import { Field, Group, INPUT, NumberField, NumberInput, SECONDARY } from "./flangeFormParts";
+import { Field, Group, INPUT, NumberField, NumberInput, PipingLoadFields, SECONDARY } from "./flangeFormParts";
 import { LoadCaseForm } from "./FlangeLoadCases";
+import { pipeWallCheck } from "./flangePiping";
 import { show, showLength } from "./flangeUnits";
 import { refreshLoadCases } from "./flangeLoadCases";
 import {
@@ -26,6 +27,9 @@ import {
   runCatalogMesh,
   runCatalogMeshCheck,
 } from "./flangeRunners";
+
+/** Dimensions and bolts as the database or the design gives them. */
+const GIVEN_SIZES: Partial<CatalogFormState> = { dimensionOverridesMm: {}, boltCountTyped: null, boltSizeTyped: null };
 
 const DIMENSIONS: [key: FlangeDimensionKey, label: string, read: (s: FlangeGeometrySpec) => number][] = [
   ["outsideDiameter", "Outside diameter A", (s) => s.outsideDiameterAM],
@@ -63,7 +67,7 @@ function MeshSize({ est, hubFillet }: { est: FlangeMeshMemoryEstimate; hubFillet
   }
   return (
     <p className={`text-[11px] ${est.fitsBrowserWasmBudget ? "text-slate-400" : "text-amber-300"}`}>
-      {size}{est.resolvedSector !== "singleBoltHalfSector" && est.estimatedDofCount > 40_000 ? " This is half a flange: expect one to two minutes." : ""}{est.fitsBrowserWasmBudget ? "" : " The run can take minutes and may need more memory than the browser allows."}
+      {size}{est.resolvedSector !== "singleBoltHalfSector" && est.estimatedDofCount > 40_000 ? ` This is ${est.resolvedSector === "halfModel180" ? "half a" : "a full"} flange: expect one to two minutes.` : ""}{est.fitsBrowserWasmBudget ? "" : " The run can take minutes and may need more memory than the browser allows."}
     </p>
   );
 }
@@ -75,6 +79,11 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
   const d = s.design;
   const [editDimensions, setEditDimensions] = useState(false);
   const { sized } = f;
+  const wall = d && pipeWallCheck(d);
+  // A size that does not work leaves no design; the last one keeps the fields in place to correct it.
+  const last = useRef(d);
+  if (d) last.current = d;
+  const shown = d ?? last.current;
   const ready = actions !== null && s.presets.length > 0;
 
   useEffect(() => {
@@ -97,7 +106,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
       p.standard === next.standard && p.flangeType === next.flangeType && p.npsInch === next.npsInch && p.pressureClass === next.pressureClass);
     s.patchCatalogForm({
       ...next,
-      dimensionOverridesMm: {},
+      ...GIVEN_SIZES,
       useCustomGasket: false,
       ...(entry && !f.meshAuto && f.localRefinement ? startingLocalSizes(entry.flangeThicknessMm, s.memoryEstimate?.resolvedSector) : {}),
     });
@@ -108,11 +117,11 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
     <div className="space-y-2">
       {sized && (
         <div className="space-y-1.5 rounded border border-violet-700/60 bg-violet-950/40 p-2 text-[11px]">
-          <p><span className="font-semibold text-violet-100">{sized.label}</span>, {sized.geometry.boltCount} × {sized.boltSizeIn} in. bolts. It is not a standard flange.</p>
+          <p><span className="font-semibold text-violet-100">{sized.label}</span>, {d?.spec.boltCount ?? sized.geometry.boltCount} × {d?.boltSizeIn ?? sized.boltSizeIn} in. bolts. It is not a standard flange.</p>
           <div className="flex gap-1.5">
             <button type="button" onClick={() => s.setSubMode("design")} className={`${SECONDARY} flex-1`}>Back to the design</button>
             <button type="button" className={`${SECONDARY} flex-1`}
-              onClick={() => s.patchCatalogForm({ sized: null, dimensionOverridesMm: {}, useCustomGasket: false })}>
+              onClick={() => s.patchCatalogForm({ sized: null, ...GIVEN_SIZES, useCustomGasket: false })}>
               Use a database flange
             </button>
           </div>
@@ -184,14 +193,16 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
             onChange={(pressureMpa) => s.patchCatalogForm({ pressureMpa })} />
           <NumberField label="Bolt preload, % of yield" min={15} max={80} step={5} value={f.boltPreloadPctSy}
             onChange={(boltPreloadPctSy) => s.patchCatalogForm({ boltPreloadPctSy })} />
-          <NumberField label="Axial force" unit="kN" step={5} value={f.axialForceKn} onChange={(axialForceKn) => s.patchCatalogForm({ axialForceKn })} />
-          <NumberField label="Bending moment" unit="kN·m" step={5} value={f.bendingMomentKnm} onChange={(bendingMomentKnm) => s.patchCatalogForm({ bendingMomentKnm })} />
         </div>
+        <PipingLoadFields loads={f} onChange={s.patchCatalogForm} />
+        {(f.shearXKn !== 0 || f.shearYKn !== 0 || f.torsionKnm !== 0) && (
+          <p className="text-[10px] text-amber-200">Para. 4.16 has no rule for shear and torsion. They are checked against the friction on the gasket and in the pipe wall, and are in the 3D analysis.</p>
+        )}
       </Group>
 
       <LoadCaseForm actions={actions} busy={busy} />
 
-      <Group title={`Dimensions${d ? ` (${Object.keys(f.dimensionOverridesMm).length ? "changed" : sized ? "as designed" : "from the database"})` : ""}`}>
+      <Group title={`Dimensions and bolts${d ? ` (${isChanged(f) ? "changed" : sized ? "as designed" : "from the database"})` : ""}`}>
         {!sized && (
           <div className="grid grid-cols-2 gap-2">
             <Field label="Pipe wall">
@@ -209,9 +220,17 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
               <NumberField label="Wall" unit="mm" min={1} step={0.5} value={f.pipeWallMm} onChange={(pipeWallMm) => s.patchCatalogForm({ pipeWallMm })} />
             )}
             <NumberField label="Corrosion allowance" unit="mm" min={0} max={12} step={0.5} value={f.corrosionMm} onChange={(corrosionMm) => s.patchCatalogForm({ corrosionMm })} />
+            {f.flangeType === "weldNeck" && (
+              <NumberField label="Mill tolerance, %" min={0} max={50} step={0.5} value={f.millTolerancePct} onChange={(millTolerancePct) => s.patchCatalogForm({ millTolerancePct })} />
+            )}
           </div>
         )}
-        {d && (
+        {wall && wall.neededM !== null && (
+          <p className={`text-[11px] ${wall.wallM < wall.neededM - 1e-9 ? "text-rose-300" : "text-slate-400"}`}>
+            Pipe wall {showLength(wall.wallM, units, 2)}; the pressure needs {showLength(wall.neededM, units, 2)} with corrosion and mill tolerance.
+          </p>
+        )}
+        {shown && (
           <>
             <table className="w-full text-[11px]">
               <tbody>
@@ -221,30 +240,43 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
                     <td className="w-24 py-0.5 text-right font-mono">
                       {editDimensions ? (
                         <NumberInput unit="mm" step={0.1} label={label} className={`${INPUT} text-right`}
-                          value={f.dimensionOverridesMm[key] ?? Number((read(d.spec) * 1e3).toFixed(2))}
+                          value={f.dimensionOverridesMm[key] ?? Number((read(shown.spec) * 1e3).toFixed(2))}
                           onChange={(mm) => s.patchCatalogForm({ dimensionOverridesMm: { ...f.dimensionOverridesMm, [key]: mm } })} />
-                      ) : showLength(read(d.spec), units)}
+                      ) : showLength(read(shown.spec), units)}
                     </td>
                   </tr>
                 ))}
                 <tr className="border-t border-slate-900">
-                  <td className="py-0.5 text-slate-400">Bolts</td>
-                  <td className="py-0.5 text-right font-mono">{d.spec.boltCount} × {d.boltSizeIn} in.</td>
+                  <td className={`py-0.5 ${f.boltCountTyped === null ? "text-slate-400" : "text-amber-200"}`}>Number of bolts</td>
+                  <td className="py-0.5 text-right font-mono">
+                    {editDimensions
+                      ? <NumberInput label="Number of bolts" min={4} max={120} step={4} className={`${INPUT} text-right`} value={f.boltCountTyped ?? shown.spec.boltCount}
+                          onChange={(boltCountTyped) => s.patchCatalogForm({ boltCountTyped })} />
+                      : shown.spec.boltCount}
+                  </td>
+                </tr>
+                <tr className="border-t border-slate-900">
+                  <td className={`py-0.5 ${f.boltSizeTyped === null ? "text-slate-400" : "text-amber-200"}`}>Bolt size</td>
+                  <td className="py-0.5 text-right font-mono">
+                    {editDimensions ? (
+                      <select aria-label="Bolt size" value={f.boltSizeTyped ?? shown.boltSizeIn} onChange={(e) => s.patchCatalogForm({ boltSizeTyped: e.target.value })} className={INPUT}>
+                        {BOLT_SIZES_IN.map((b) => <option key={b} value={b}>{b} in.</option>)}
+                      </select>
+                    ) : `${shown.boltSizeIn} in.`}
+                  </td>
                 </tr>
               </tbody>
             </table>
-            <div className="flex gap-1.5">
-              <button type="button" onClick={() => setEditDimensions((v) => !v)} className={`${SECONDARY} flex-1`}>
-                {editDimensions ? "Done" : "Change dimensions"}
-              </button>
-              {Object.keys(f.dimensionOverridesMm).length > 0 && (
-                <button type="button" onClick={() => s.patchCatalogForm({ dimensionOverridesMm: {} })} className={`${SECONDARY} flex-1`}>
-                  {sized ? "Back to the designed values" : "Back to database values"}
-                </button>
-              )}
-            </div>
-            {d.entry && <p className="text-[10px] text-slate-500">Source: {d.entry.source}. Check against your own copy of the standard.</p>}
+            <button type="button" onClick={() => setEditDimensions((v) => !v)} className={`${SECONDARY} w-full`}>
+              {editDimensions ? "Done" : "Change dimensions and bolts"}
+            </button>
+            {shown.entry && <p className="text-[10px] text-slate-500">Source: {shown.entry.source}. Check against your own copy of the standard.</p>}
           </>
+        )}
+        {isChanged(f) && (
+          <button type="button" onClick={() => s.patchCatalogForm(GIVEN_SIZES)} className={`${SECONDARY} w-full`}>
+            {sized ? "Back to the designed values" : "Back to database values"}
+          </button>
         )}
       </Group>
 
@@ -289,6 +321,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
             <div className="grid grid-cols-2 gap-2">
               <NumberField label="Smallest to seat" unit="MPa" min={0} step={5} value={f.gasketSeatingMinMpa} onChange={(gasketSeatingMinMpa) => s.patchCatalogForm({ gasketSeatingMinMpa })} />
               <NumberField label="Smallest in service" unit="MPa" min={0} step={5} value={f.gasketServiceMinMpa} onChange={(gasketServiceMinMpa) => s.patchCatalogForm({ gasketServiceMinMpa })} />
+              <NumberField label="Friction coefficient" min={0} max={1} step={0.01} value={f.gasketFriction} onChange={(gasketFriction) => s.patchCatalogForm({ gasketFriction })} />
               <NumberField label="Largest (0: none)" unit="MPa" min={0} step={5} value={f.gasketMaxMpa} onChange={(gasketMaxMpa) => s.patchCatalogForm({ gasketMaxMpa })} />
               <NumberField label="Bolt load lost later, %" min={0} max={80} step={5} value={f.relaxationPct} onChange={(relaxationPct) => s.patchCatalogForm({ relaxationPct })} />
             </div>
@@ -297,7 +330,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
               These are the limits of my gasket&apos;s maker
             </label>
             <p className="text-[10px] text-amber-300">
-              The starting values are example figures quoted from ASME PCC-1, Appendix O. They are not for your gasket: type the values of its maker.
+              The starting values are example figures quoted from ASME PCC-1, Appendix O. The friction coefficient is a low value for graphite. They are not for your gasket: type the values of its maker.
             </p>
           </div>
         </details>

@@ -179,6 +179,8 @@ export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Re
   know("P", external ? "External pressure" : "Design pressure", "MPa", Math.abs(loads.designPressurePa) * MPA);
   know("FA", "Axial force from the piping, pull positive", "N", loads.externalAxialForceN);
   know("ME", "Bending moment from the piping", "N·mm", Math.abs(loads.externalBendingMomentNm) * MM);
+  know("VE", "Shear force from the piping", "N", design.piping.shearN);
+  know("TE", "Torsion from the piping", "N·mm", design.piping.torsionNm * MM);
   know("A", "Outside diameter", "mm", spec.outsideDiameterAM * MM);
   know("B", "Bore", "mm", spec.boreDiameterBM * MM);
   know("C", "Bolt circle", "mm", spec.boltCircleCM * MM);
@@ -349,9 +351,11 @@ export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Re
         step("Sc", "Hoop stress", "MPa", "P * (B + g0) / (2 * g0)"),
         step("Zp", "Section modulus", "mm³", "pi * (Do^4 - B^4) / (32 * Do)"),
         step("Sl", "Stress along the pipe", "MPa", "(pi / 4 * B^2 * P + max(FA, 0)) / (pi * g0 * (B + g0)) + ME / Zp"),
+        step("Sv", "Shear stress", "MPa", "TE / (2 * Zp) + 2 * VE / (pi * g0 * (B + g0))"),
+        step("Se", "Stress along the pipe with shear", "MPa", "sqrt(Sl^2 + 4 * Sv^2)"),
       ],
     };
-    pipeWall = { section, stressMpa: Math.max(values.Sc, values.Sl), limitMpa: values.Sfo };
+    pipeWall = { section, stressMpa: Math.max(values.Sc, values.Se), limitMpa: values.Sfo };
   }
 
   return { given, sections, tightening, pipeWall, compared, largestDifference };

@@ -5,6 +5,7 @@
  */
 
 import type {
+  BoltTableRow,
   FlangeGeometrySpec,
   FlangeViii2416Input,
   FlangeSizingRequest,
@@ -50,6 +51,9 @@ export interface FlangeContactStudyConfig {
   externalBendingMyNm: number;
   externalBendingMzNm: number;
   externalTorsionTxNm: number;
+  /** All piping loads act at the middle of the gasket face. */
+  externalShearXN?: number;
+  externalShearYN?: number;
   gasketLaw: GasketContactLaw;
   maxContactIterations: number | null;
   pcgTolerance: number | null;
@@ -151,6 +155,9 @@ export interface FlangeCcxExportConfig {
   externalBendingMyNm: number;
   externalBendingMzNm: number;
   externalTorsionTxNm: number;
+  /** All piping loads act at the middle of the gasket face. */
+  externalShearXN?: number;
+  externalShearYN?: number;
   collapseLoadFactor: number | null;
   gasketLaw: GasketContactLaw;
 }
@@ -367,7 +374,7 @@ export interface FlangeViewportArtifacts {
 
 export interface FlangeReferenceTables {
   /** Root areas and wrench clearances. */
-  bolts: { sizeIn: string; rootAreaMm2: number; spacingIn: number; toHubIn: number; toEdgeIn: number }[];
+  bolts: BoltTableRow[];
   ratings: { materialGroup: string; pressureClass: number; temperatureC: number; pressureBar: number }[];
 }
 
