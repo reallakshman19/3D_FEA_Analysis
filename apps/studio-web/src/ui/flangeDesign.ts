@@ -44,7 +44,7 @@ export function requiredPipeWallM(pressurePa: number, pipeOdM: number, allowable
   return (Math.max(pressurePa, 0) * pipeOdM / (2 * (allowablePa + 0.4 * pressurePa)) + corrosionM) / 0.875;
 }
 
-const DIMENSION_OVERRIDES: Record<FlangeDimensionKey, keyof FlangeCustomOverrides> = {
+const DIMENSION_OVERRIDES: Record<FlangeDimensionKey, keyof FlangeCustomOverrides & keyof FlangeGeometrySpec> = {
   outsideDiameter: "outsideDiameterAM",
   bore: "boreDiameterBM",
   boltCircle: "boltCircleCM",
@@ -67,7 +67,15 @@ export function buildOverrides(form: CatalogFormState): FlangeCustomOverrides | 
   return Object.keys(out).length > 0 ? (out as FlangeCustomOverrides) : null;
 }
 
-function buildGasket(entry: CatalogPresetEntry, spec: FlangeGeometrySpec, form: CatalogFormState): GasketSpec416 {
+function withTypedDimensions(spec: FlangeGeometrySpec, typedMm: CatalogFormState["dimensionOverridesMm"]): FlangeGeometrySpec {
+  const out = { ...spec } as FlangeGeometrySpec & Record<string, unknown>;
+  for (const [key, mm] of Object.entries(typedMm)) {
+    if (mm !== undefined && Number.isFinite(mm)) out[DIMENSION_OVERRIDES[key as FlangeDimensionKey]] = (mm * 1e-3) as never;
+  }
+  return out;
+}
+
+function buildGasket(entry: CatalogPresetEntry | null, spec: FlangeGeometrySpec, form: CatalogFormState): GasketSpec416 {
   const preset = GASKET_PRESET_OPTIONS.find((g) => g.id === form.gasketPresetId) ?? GASKET_PRESET_OPTIONS[0];
   const base = DEFAULT_GASKET_BY_CLASS(spec.raisedFaceOdM, spec.boreDiameterBM, preset);
   if (form.useCustomGasket) {
@@ -78,6 +86,7 @@ function buildGasket(entry: CatalogPresetEntry, spec: FlangeGeometrySpec, form: 
       gasketOdM: form.customGasketOdMm * 1e-3,
     };
   }
+  if (!entry) return base;
   const idM = entry.gasketIdMm * 1e-3;
   const odM = entry.gasketOdMm * 1e-3;
   // A changed bore or raised face can leave the standard gasket off the face; then size it to the face.
@@ -129,34 +138,13 @@ async function autoPipeWall(
   return { label: `${wallMm} mm`, spec: await resolve("sch40Std", wallMm * 1e-3) };
 }
 
-export async function resolveFlangeDesign(
+async function databaseFlange(
   actions: FlangeUiActions,
   form: CatalogFormState,
-  presets: CatalogPresetEntry[],
-): Promise<FlangeDesign> {
-  const entry = presets.find(
-    (p) =>
-      p.standard === form.standard && p.flangeType === form.flangeType &&
-      p.npsInch === form.npsInch && p.pressureClass === form.pressureClass,
-  );
-  if (!entry) throw new Error(`NPS ${form.npsInch} Class ${form.pressureClass} is not in the flange database.`);
-  const notes: string[] = [];
-  const flangeMaterial = flangeMaterialAt(form.materialId, form.temperatureC);
-  const allowable = flangeMaterial.operating.basicAllowablePa;
-  if (allowable === null) {
-    notes.push(`${flangeMaterial.label} has no allowable stress in the table at ${form.temperatureC} C.`);
-  }
-
-  let ratedPressurePa: number | null = null;
-  try {
-    ratedPressurePa = await actions.ratedWorkingPressure(
-      entry.pressureClass, flangeMaterial.entry.ptGroup, form.temperatureC,
-    );
-  } catch (err) {
-    notes.push(err instanceof Error ? err.message : String(err));
-  }
-  const pressurePa = form.pressureAuto && ratedPressurePa !== null ? ratedPressurePa : form.pressureMpa * 1e6;
-
+  entry: CatalogPresetEntry,
+  pressurePa: number,
+  allowable: number | null,
+): Promise<{ label: string; spec: FlangeGeometrySpec }> {
   const resolve = (pipeSchedule: PipeSchedule, pipeWallM: number | null = null) =>
     actions.resolveCatalogFlange({
       standard: form.standard,
@@ -167,20 +155,54 @@ export async function resolveFlangeDesign(
       pipeWallM,
       overrides: buildOverrides(form),
     });
-  let pipeWall: { label: string; spec: FlangeGeometrySpec };
   if (form.pipeWall === "typed") {
-    pipeWall = { label: `${form.pipeWallMm} mm`, spec: await resolve("sch40Std", form.pipeWallMm * 1e-3) };
-  } else if (form.pipeWall !== "auto") {
-    pipeWall = { label: SCHEDULE_LABELS[form.pipeWall], spec: await resolve(form.pipeWall) };
-  } else {
-    const need = requiredPipeWallM(pressurePa, entry.pipeOdMm * 1e-3, allowable ?? 138e6, form.corrosionMm * 1e-3);
-    pipeWall = await autoPipeWall(resolve, need, form.corrosionMm * 1e-3);
+    return { label: `${form.pipeWallMm} mm`, spec: await resolve("sch40Std", form.pipeWallMm * 1e-3) };
   }
+  if (form.pipeWall !== "auto") return { label: SCHEDULE_LABELS[form.pipeWall], spec: await resolve(form.pipeWall) };
+  const need = requiredPipeWallM(pressurePa, entry.pipeOdMm * 1e-3, allowable ?? 138e6, form.corrosionMm * 1e-3);
+  return autoPipeWall(resolve, need, form.corrosionMm * 1e-3);
+}
+
+export async function resolveFlangeDesign(
+  actions: FlangeUiActions,
+  form: CatalogFormState,
+  presets: CatalogPresetEntry[],
+): Promise<FlangeDesign> {
+  const { sized } = form;
+  const entry = sized ? null : presets.find(
+    (p) =>
+      p.standard === form.standard && p.flangeType === form.flangeType &&
+      p.npsInch === form.npsInch && p.pressureClass === form.pressureClass,
+  );
+  if (entry === undefined) throw new Error(`NPS ${form.npsInch} Class ${form.pressureClass} is not in the flange database.`);
+  const notes: string[] = [];
+  const flangeMaterial = flangeMaterialAt(form.materialId, form.temperatureC);
+  const allowable = flangeMaterial.operating.basicAllowablePa;
+  if (allowable === null) {
+    notes.push(`${flangeMaterial.label} has no allowable stress in the table at ${form.temperatureC} C.`);
+  }
+
+  let ratedPressurePa: number | null = null;
+  if (entry) {
+    try {
+      ratedPressurePa = await actions.ratedWorkingPressure(
+        entry.pressureClass, flangeMaterial.entry.ptGroup, form.temperatureC,
+      );
+    } catch (err) {
+      notes.push(err instanceof Error ? err.message : String(err));
+    }
+  }
+  const pressurePa = form.pressureAuto && ratedPressurePa !== null ? ratedPressurePa : form.pressureMpa * 1e6;
+
+  const pipeWall = sized
+    ? { label: "", spec: withTypedDimensions(sized.geometry, form.dimensionOverridesMm) }
+    : await databaseFlange(actions, form, entry!, pressurePa, allowable);
+  const boltSizeIn = sized?.boltSizeIn ?? entry!.boltSizeIn;
   const { spec } = pipeWall;
 
   const boltMaterial = boltMaterialAt(form.boltMaterialId, spec.boltNominalDiaM, form.temperatureC);
   if (boltMaterial.yieldPa === null) {
-    notes.push(`${boltMaterial.label} is not listed for ${entry.boltSizeIn} in. bolts.`);
+    notes.push(`${boltMaterial.label} is not listed for ${boltSizeIn} in. bolts.`);
   }
   if (form.bendingMomentKnm !== 0 && form.sectorMode === "singleBoltHalfSector") {
     notes.push("Half a bolt pitch cannot carry a bending moment. Set the mesh model to Auto or Half flange.");
@@ -192,6 +214,9 @@ export async function resolveFlangeDesign(
 
   return {
     entry,
+    label: sized?.label ?? `NPS ${form.npsInch} Class ${form.pressureClass}`,
+    fileName: sized?.fileName ?? `flange_nps${form.npsInch.replace(/\D+/g, "_")}_cl${form.pressureClass}`,
+    boltSizeIn,
     spec,
     pipeWallLabel: pipeWall.label,
     flangeMaterial,

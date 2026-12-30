@@ -56,6 +56,8 @@ const RULE_LABELS: [suffix: string, label: string, basis: string][] = [
   ["RIGIDITY_J", "Rigidity index J", "4.16.11, ≤ 1.0"],
 ];
 
+export const ruleLabel = (ruleId: string): string => RULE_LABELS.find(([suffix]) => ruleId.endsWith(suffix))?.[1] ?? ruleId;
+
 function ruleRow(rule: FlangeRuleCheckResult): ComparisonRow {
   const [, label, basis] = RULE_LABELS.find(([suffix]) => rule.ruleId.endsWith(suffix)) ?? ["", rule.ruleId, rule.ruleCitation];
   const factor = rule.quantity === "areaM2" ? 1e6 : rule.quantity === "stressPa" ? 1e-6 : 1;
@@ -126,7 +128,8 @@ export function buildCodeComparison(
   const { externalAxialForceN, externalBendingMomentNm } = design.input416.loads;
   const pipingLoads = externalAxialForceN !== 0 || externalBendingMomentNm !== 0;
   const equivalent = "external_equivalent_pressure_pa" in pt ? pt.external_equivalent_pressure_pa / 1e6 : null;
-  groups.push({
+  // A flange that is not from a standard has no pressure-temperature rating.
+  if (design.entry) groups.push({
     id: "rating",
     title: `${design.entry.standard === "asmeB165Ed2020" ? "B16.5" : "B16.47"} pressure-temperature rating`,
     note: "reason" in pt

@@ -2,6 +2,7 @@ pub mod support_reaction_audit;
 pub mod code_checks;
 pub mod flange_db;
 pub mod flange_viii2_416;
+pub mod flange_sizing;
 pub mod flange_mesh;
 pub mod flange_occt_spec;
 pub mod flange_contact;

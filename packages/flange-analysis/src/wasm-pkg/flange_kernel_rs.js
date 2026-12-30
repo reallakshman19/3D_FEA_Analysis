@@ -1061,6 +1061,18 @@ export function run_thermal_wasm(node_coords_f64, elem_conn_u32, config_js) {
 }
 
 /**
+ * @param {any} req_js
+ * @returns {any}
+ */
+export function size_weld_neck_flange_wasm(req_js) {
+    const ret = wasm.size_weld_neck_flange_wasm(req_js);
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * @param {Float64Array | number[]} coords_f64
  * @param {Uint32Array | number[]} elem_conn_u32
  * @param {boolean} is_tet10

@@ -4,6 +4,7 @@ import { useFlangeStore } from "../state/useFlangeStore";
 import { FlangeAnalysisPanel } from "./FlangeAnalysisPanel";
 import { FlangeCodePanel } from "./FlangeCodePanel";
 import { FlangeMeshPanel } from "./FlangeMeshPanel";
+import { FlangeSizingPanel } from "./FlangeSizingPanel";
 import { formatMpa } from "./flangeDefaults";
 import { meshConfigOf, solveKey } from "./flangeDesign";
 import { EmptyNotice, PanelSection, StaleNotice, StepSwitch, ValueList } from "./flangePanelParts";
@@ -183,9 +184,10 @@ export function FlangeRightPanel({ loadFlangeActions }: FlangeRightPanelProps) {
     <div className="flex h-full flex-col space-y-3 overflow-y-auto p-3 text-xs text-slate-200">
       <h2 className="font-semibold text-white">Flange results</h2>
       {s.subMode === "catalog" && <CatalogResults switchStep={switchStep} />}
+      {s.subMode === "design" && <FlangeSizingPanel />}
       {s.subMode === "special" && <SpecialResults switchStep={switchStep} />}
       {s.subMode === "lafea" && <LafeaResults switchStep={switchStep} />}
-      {s.subMode !== "lafea" && <StaReceipt actions={actions} />}
+      {(s.subMode === "catalog" || s.subMode === "special") && <StaReceipt actions={actions} />}
     </div>
   );
 }
