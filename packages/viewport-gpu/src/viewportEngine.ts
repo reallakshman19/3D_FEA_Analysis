@@ -163,6 +163,14 @@ export class ViewportEngine {
     this.requestRender();
   }
 
+  /** Shows these parts in the place of the model, or the model again with null. */
+  setGuestMeshes(parts: readonly { id: string; mesh: MeshBufferPayload; options: ViewportMeshOptions }[] | null): void {
+    this.cadLayer.setGuests(parts);
+    if (this.feaLayer.isActive) this.cadLayer.setSolidsVisible(false, this.feaLayer.showUndeformedEdges);
+    this.refreshBcGlyphs();
+    this.requestRender();
+  }
+
   setMeshTransformTransient(nodeId: string, transform: Transform3D): void {
     this.cadLayer.setMeshTransform(nodeId, transform);
     this.requestRender();

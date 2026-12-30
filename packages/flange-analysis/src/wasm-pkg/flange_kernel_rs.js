@@ -786,6 +786,18 @@ export function list_catalog_flanges_wasm() {
 }
 
 /**
+ * The bolt and rating tables in use, for comparison with the standards.
+ * @returns {any}
+ */
+export function list_reference_tables_wasm() {
+    const ret = wasm.list_reference_tables_wasm();
+    if (ret[2]) {
+        throw takeFromExternrefTable0(ret[1]);
+    }
+    return takeFromExternrefTable0(ret[0]);
+}
+
+/**
  * @param {string} sta_text
  * @param {number} required_load_factor
  * @returns {any}

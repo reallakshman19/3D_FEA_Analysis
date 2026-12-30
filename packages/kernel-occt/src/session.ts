@@ -1,4 +1,4 @@
-import type { ClashPairResult, EvaluateNodeResult, Generic3dDocument, SolidNode } from "@g3d/core-contracts";
+import type { ClashPairResult, EvaluateNodeResult, FlangeGeometrySpec, Generic3dDocument, SolidNode } from "@g3d/core-contracts";
 import type { AnyShape, Shape3D } from "replicad";
 import { aabbOverlap, buildNodeCacheKey, checkBooleanVolumeConservation, hashStringHex } from "./invariants";
 import {
@@ -8,6 +8,7 @@ import {
   writeWrappedShapeToBRepBytes,
   type OcctInstance,
 } from "./occtRuntime";
+import { buildFlangeSolid } from "./flangeShape";
 import { buildBooleanShape, buildPrimitiveShape } from "./shapeBuilders";
 import {
   measureSolidProperties,
@@ -135,6 +136,17 @@ export class OcctKernelSession {
     }
     const blob = entry.shape.blobSTEP();
     return new Uint8Array(await blob.arrayBuffer());
+  }
+
+  async exportFlangeStep(spec: FlangeGeometrySpec): Promise<Uint8Array> {
+    if (!this.oc) await this.init();
+    const solid = buildFlangeSolid(spec);
+    try {
+      return new Uint8Array(await solid.blobSTEP().arrayBuffer());
+    } finally {
+      solid.delete();
+      this.sampleHeap();
+    }
   }
 
   async checkClashes(doc: Generic3dDocument, nodeIds: readonly string[]): Promise<ClashPairResult[]> {

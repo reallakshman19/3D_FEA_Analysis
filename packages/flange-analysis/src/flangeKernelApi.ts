@@ -15,6 +15,7 @@ import type {
   FlangeOcctBrepRecipe,
   FlangeSectorMode,
   FlangeTet10Mesh,
+  FlangeReferenceTables,
   FlangeSizingRequest,
   FlangeSizingResult,
   FlangeViii2416Input,
@@ -39,6 +40,10 @@ export class FlangeKernelDirectApi {
 
   listCatalogFlanges(): CatalogPresetEntry[] {
     return wasm.list_catalog_flanges_wasm() as CatalogPresetEntry[];
+  }
+
+  listReferenceTables(): FlangeReferenceTables {
+    return wasm.list_reference_tables_wasm() as FlangeReferenceTables;
   }
 
   resolveCatalogFlange(req: ResolveCatalogFlangeRequest): FlangeGeometrySpec {

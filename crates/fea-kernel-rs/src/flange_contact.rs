@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::f64::consts::PI;
 
 use faer::linalg::solvers::Solve;
+use faer::sparse::linalg::solvers::Llt;
 use faer::sparse::{SparseColMat, Triplet};
 use faer::{Mat, Side};
 use serde::{Deserialize, Serialize};
@@ -56,8 +57,8 @@ const GMSH_TET10_EDGES: [(usize, usize); 6] = [
 ];
 
 /// Maximum gasket nodes and DOFs for direct `faer` sparse Cholesky + Schur-complement condensation.
-pub(crate) const SCHUR_MAX_GASKET_NODES: usize = 450;
-pub(crate) const SCHUR_MAX_DOFS: usize = 75_000;
+pub(crate) const SCHUR_MAX_GASKET_NODES: usize = 600;
+pub(crate) const SCHUR_MAX_DOFS: usize = 130_000;
 
 /// Maximum allowable full-3D equilibrium residual before failing hard.
 const HARD_EQUILIBRIUM_RESIDUAL_LIMIT: f64 = 1e-3;
@@ -162,6 +163,11 @@ pub struct FlangeContactStudyConfig {
     pub external_bending_my_nm: f64,
     pub external_bending_mz_nm: f64,
     pub external_torsion_tx_nm: f64,
+    /// Shear force across the pipe. All piping loads act at the middle of the gasket face.
+    #[serde(default)]
+    pub external_shear_x_n: f64,
+    #[serde(default)]
+    pub external_shear_y_n: f64,
     pub gasket_law: GasketContactLaw,
     pub max_contact_iterations: Option<usize>,
     pub pcg_tolerance: Option<f64>,
@@ -563,17 +569,14 @@ impl SymmetryFrame {
 /// Builds the exact rotated, constrained sparse lower-triangular matrix `K_ref = R*K*R^T + diag(extra_z)`
 /// factorized once with `faer` sparse Cholesky for Schur-complement contact condensation.
 struct SchurContactWorkspace {
-    n_dofs: usize,
     gasket_z_dofs: Vec<usize>,
     d0_ref: Vec<f64>,
-    /// Full-DOF basis matrix `Z = K_ref^-1 * E_g` stored as `m` column vectors of length `n_dofs`.
-    z_cols_loc: Vec<Vec<f64>>,
+    /// Factorised `K_ref`, kept to solve once more for the full displacements.
+    factor: Llt<usize, f64>,
     /// Exact condensed symmetric gasket stiffness `S_gg = C_gg^-1 - D0` (row-major `m x m`).
     s_gg: Vec<f64>,
-    /// Exact inverse of `C_gg` (`m x m`) to map any external load `u_g_ref` to `f_g_eff`.
-    c_gg_inv: Vec<f64>,
-    /// Reference displacement `u_ref_loc = K_ref^-1 * f_ext_loc`.
-    u_ref_loc: Vec<f64>,
+    /// External load in the nodes' own axes.
+    f_ref_loc: Vec<f64>,
     /// Effective condensed gasket force `f_g_eff = C_gg^-1 * u_g_ref`.
     f_g_eff: Vec<f64>,
 }
@@ -597,64 +600,61 @@ impl SchurContactWorkspace {
             extra_total[zdof] += d0_ref[idx];
         }
 
-        let mut trips: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(k_csr_glob.values.len());
+        let mut trips: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(k_csr_glob.values.len() / 2 + 2 * n_dofs);
         let n_nodes = n_dofs / 3;
 
-        // Group CSR entries by nodal (ni, nj) 3x3 blocks to apply R_i * K_ij * R_j^T cleanly
-        let mut block_map: HashMap<(usize, usize), [f64; 9]> = HashMap::new();
-        for r in 0..n_dofs {
-            let ni = r / 3;
-            let lr = r % 3;
-            for idx in k_csr_glob.row_ptr[r]..k_csr_glob.row_ptr[r + 1] {
-                let c = k_csr_glob.col_idx[idx];
-                let nj = c / 3;
-                if ni < nj {
-                    continue; // upper triangle mirrored from lower
-                }
-                let lc = c % 3;
-                let entry = block_map.entry((ni, nj)).or_insert([0.0; 9]);
-                entry[lr * 3 + lc] += k_csr_glob.values[idx];
-            }
-        }
-
-        for ((ni, nj), blk) in block_map {
-            let [ci, si] = frame.node_rot_cs[ni];
-            let [cj, sj] = frame.node_rot_cs[nj];
-            let ri = [ci, si, 0.0, -si, ci, 0.0, 0.0, 0.0, 1.0];
-            let rj = [cj, sj, 0.0, -sj, cj, 0.0, 0.0, 0.0, 1.0];
-
-            // tmp = R_i * blk
-            let mut tmp = [0.0; 9];
-            for r in 0..3 {
-                for c in 0..3 {
-                    tmp[r * 3 + c] = ri[r * 3] * blk[c]
-                        + ri[r * 3 + 1] * blk[3 + c]
-                        + ri[r * 3 + 2] * blk[6 + c];
-                }
-            }
-            // rot = tmp * R_j^T
-            let mut rot = [0.0; 9];
-            for r in 0..3 {
-                for c in 0..3 {
-                    rot[r * 3 + c] = tmp[r * 3] * rj[c * 3]
-                        + tmp[r * 3 + 1] * rj[c * 3 + 1]
-                        + tmp[r * 3 + 2] * rj[c * 3 + 2];
-                }
-            }
-
+        // One node row at a time: gather its 3x3 blocks K_ij and apply R_i * K_ij * R_j^T.
+        let mut row_blocks: BTreeMap<usize, [f64; 9]> = BTreeMap::new();
+        for ni in 0..n_nodes {
+            row_blocks.clear();
             for lr in 0..3 {
-                let gr = ni * 3 + lr;
-                if frame.fixed_local_dof[gr] {
-                    continue;
+                for idx in k_csr_glob.row_ptr[ni * 3 + lr]..k_csr_glob.row_ptr[ni * 3 + lr + 1] {
+                    let c = k_csr_glob.col_idx[idx];
+                    if c / 3 <= ni {
+                        // The upper triangle mirrors the lower.
+                        row_blocks.entry(c / 3).or_insert([0.0; 9])[lr * 3 + c % 3] += k_csr_glob.values[idx];
+                    }
                 }
-                for lc in 0..3 {
-                    let gc = nj * 3 + lc;
-                    if frame.fixed_local_dof[gc] || gr < gc {
+            }
+            for (&nj, blk) in &row_blocks {
+                let [ci, si] = frame.node_rot_cs[ni];
+                let [cj, sj] = frame.node_rot_cs[nj];
+                let ri = [ci, si, 0.0, -si, ci, 0.0, 0.0, 0.0, 1.0];
+                let rj = [cj, sj, 0.0, -sj, cj, 0.0, 0.0, 0.0, 1.0];
+
+                // tmp = R_i * blk
+                let mut tmp = [0.0; 9];
+                for r in 0..3 {
+                    for c in 0..3 {
+                        tmp[r * 3 + c] = ri[r * 3] * blk[c]
+                            + ri[r * 3 + 1] * blk[3 + c]
+                            + ri[r * 3 + 2] * blk[6 + c];
+                    }
+                }
+                // rot = tmp * R_j^T
+                let mut rot = [0.0; 9];
+                for r in 0..3 {
+                    for c in 0..3 {
+                        rot[r * 3 + c] = tmp[r * 3] * rj[c * 3]
+                            + tmp[r * 3 + 1] * rj[c * 3 + 1]
+                            + tmp[r * 3 + 2] * rj[c * 3 + 2];
+                    }
+                }
+
+                for lr in 0..3 {
+                    let gr = ni * 3 + lr;
+                    if frame.fixed_local_dof[gr] {
                         continue;
                     }
-                    let v = rot[lr * 3 + lc];
-                    if v.abs() > 1e-24 {
-                        trips.push(Triplet::new(gr, gc, v));
+                    for lc in 0..3 {
+                        let gc = nj * 3 + lc;
+                        if frame.fixed_local_dof[gc] || gr < gc {
+                            continue;
+                        }
+                        let v = rot[lr * 3 + lc];
+                        if v.abs() > 1e-24 {
+                            trips.push(Triplet::new(gr, gc, v));
+                        }
                     }
                 }
             }
@@ -670,36 +670,34 @@ impl SchurContactWorkspace {
 
         let k_sp = SparseColMat::<usize, f64>::try_new_from_triplets(n_dofs, n_dofs, &trips)
             .map_err(|e| format!("faer sparse K_ref build failed: {e:?}"))?;
+        drop(trips);
         let llt = k_sp
             .sp_cholesky(Side::Lower)
             .map_err(|e| format!("faer sparse Cholesky failed: {e:?}"))?;
 
-        // Single batched solve: columns 0..m are E_g unit vectors, column m is f_ext_loc
-        let rhs_loc = frame.global_to_local(rhs_glob);
-        let mut rhs_mat = Mat::<f64>::zeros(n_dofs, m + 1);
-        for (col, &zdof) in gasket_z_dofs.iter().enumerate() {
-            rhs_mat[(zdof, col)] = 1.0;
-        }
-        for r in 0..n_dofs {
-            if !frame.fixed_local_dof[r] {
-                rhs_mat[(r, m)] = rhs_loc[r];
-            }
-        }
-
-        let sol_mat = llt.solve(&rhs_mat);
-
-        let mut z_cols_loc = Vec::with_capacity(m);
+        // Solve for unit loads on the gasket nodes in batches; only the rows of those nodes are kept.
+        const BATCH: usize = 128;
         let mut c_gg = vec![0.0; m * m];
-        for col in 0..m {
-            let mut zc = vec![0.0; n_dofs];
-            for r in 0..n_dofs {
-                zc[r] = sol_mat[(r, col)];
+        for from in (0..m).step_by(BATCH) {
+            let count = BATCH.min(m - from);
+            let mut unit = Mat::<f64>::zeros(n_dofs, count);
+            for col in 0..count {
+                unit[(gasket_z_dofs[from + col], col)] = 1.0;
             }
-            for row in 0..m {
-                c_gg[row * m + col] = zc[gasket_z_dofs[row]];
+            llt.solve_in_place(&mut unit);
+            for col in 0..count {
+                for (row, &zdof) in gasket_z_dofs.iter().enumerate() {
+                    c_gg[row * m + from + col] = unit[(zdof, col)];
+                }
             }
-            z_cols_loc.push(zc);
         }
+        let mut f_ref_loc = frame.global_to_local(rhs_glob);
+        for (f, &fixed) in f_ref_loc.iter_mut().zip(&frame.fixed_local_dof) {
+            if fixed {
+                *f = 0.0;
+            }
+        }
+        let u_ref_loc = solve_one(&llt, &f_ref_loc);
         // Symmetrize C_gg to eliminate 1e-16 numerical asymmetry
         for i in 0..m {
             for j in (i + 1)..m {
@@ -717,10 +715,6 @@ impl SchurContactWorkspace {
             s_gg[i * m + i] -= d0_ref[i];
         }
 
-        let mut u_ref_loc = vec![0.0; n_dofs];
-        for r in 0..n_dofs {
-            u_ref_loc[r] = sol_mat[(r, m)];
-        }
         let mut u_g_ref = vec![0.0; m];
         for i in 0..m {
             u_g_ref[i] = u_ref_loc[gasket_z_dofs[i]];
@@ -734,15 +728,12 @@ impl SchurContactWorkspace {
             f_g_eff[i] = s;
         }
 
-        let _ = n_nodes;
         Ok(Self {
-            n_dofs,
             gasket_z_dofs,
             d0_ref,
-            z_cols_loc,
+            factor: llt,
             s_gg,
-            c_gg_inv,
-            u_ref_loc,
+            f_ref_loc,
             f_g_eff,
         })
     }
@@ -760,27 +751,23 @@ impl SchurContactWorkspace {
         Some(dense_cholesky_solve_with_factor(&l, &rhs, m))
     }
 
-    /// Reconstructs the exact full-3D global displacement vector in ONE linear combination:
-    /// `u_loc = u_ref_loc + Z * (r_g - (D_act - D0) * u_g)`, then `u_glob = R^T * u_loc`.
+    /// The full displacements `u_loc = K_ref^-1 * (f + E_g * (r_g - (D_act - D0) * u_g))`, turned back to x, y, z.
     fn reconstruct_global_u(&self, frame: &SymmetryFrame, d_act: &[f64], r_g: &[f64], u_g: &[f64]) -> Vec<f64> {
-        let m = self.gasket_z_dofs.len();
-        let mut u_loc = self.u_ref_loc.clone();
-        for j in 0..m {
-            let qj = r_g[j] - (d_act[j] - self.d0_ref[j]) * u_g[j];
-            if qj.abs() > 1e-24 {
-                let zc = &self.z_cols_loc[j];
-                for r in 0..self.n_dofs {
-                    u_loc[r] += qj * zc[r];
-                }
-            }
+        let mut load = self.f_ref_loc.clone();
+        for (j, &zdof) in self.gasket_z_dofs.iter().enumerate() {
+            load[zdof] += r_g[j] - (d_act[j] - self.d0_ref[j]) * u_g[j];
         }
-        frame.local_to_global(&u_loc)
+        frame.local_to_global(&solve_one(&self.factor, &load))
     }
+}
 
-    #[allow(dead_code)]
-    fn _c_gg_inv_ref(&self) -> &[f64] {
-        &self.c_gg_inv
+fn solve_one(factor: &Llt<usize, f64>, load: &[f64]) -> Vec<f64> {
+    let mut x = Mat::<f64>::zeros(load.len(), 1);
+    for (r, &v) in load.iter().enumerate() {
+        x[(r, 0)] = v;
     }
+    factor.solve_in_place(&mut x);
+    (0..load.len()).map(|r| x[(r, 0)]).collect()
 }
 
 fn solve_projected_pcg(
@@ -1176,8 +1163,10 @@ pub fn compute_curved_tri6_area(pts: &[[f64; 3]; 6]) -> f64 {
     area
 }
 
-/// Computes positive-definite nodal tributary areas on a curved Tri6 surface using exact
-/// 6-point Dunavant curved surface area (`1/12` per corner, `1/4` per mid-edge).
+/// The area each node of a Tri6 surface carries: a third of the triangle at each mid-side node and
+/// none at the corners. This is the mid-side quadrature rule, so an even pressure gives exactly its
+/// consistent nodal forces and a foundation on the surface has a diagonal stiffness. Any share at the
+/// corners would put a false stress under the surface that no mesh refinement removes.
 pub(crate) fn compute_tri6_nodal_areas(
     coords: &[f64],
     region: &FlangeNamedRegion,
@@ -1197,11 +1186,8 @@ pub(crate) fn compute_tri6_nodal_areas(
         }
         let area = compute_curved_tri6_area(&pts);
         total_area += area;
-        for &cid in &n[0..3] {
-            *area_map.entry(cid).or_insert(0.0) += area / 12.0;
-        }
         for &mid in &n[3..6] {
-            *area_map.entry(mid).or_insert(0.0) += area / 4.0;
+            *area_map.entry(mid).or_insert(0.0) += area / 3.0;
         }
     }
 
@@ -1309,18 +1295,15 @@ pub(crate) fn check_sector_carries_loads(
     sector: ResolvedSectorMode,
     config: &FlangeContactStudyConfig,
 ) -> Result<(), FlangeContactError> {
-    let on = |m: f64| m.abs() > 1e-3; // N·m
-    let (my, mz, torsion) = (
-        on(config.external_bending_my_nm),
-        on(config.external_bending_mz_nm),
-        on(config.external_torsion_tx_nm),
-    );
+    let on = |m: f64| m.abs() > 1e-3; // N·m or N
+    let in_plane = on(config.external_bending_my_nm) || on(config.external_shear_x_n);
+    let others = on(config.external_bending_mz_nm) || on(config.external_torsion_tx_nm) || on(config.external_shear_y_n);
     let reason = match sector {
-        ResolvedSectorMode::SingleBoltHalfSector if my || mz || torsion => {
-            "Half a bolt pitch cannot carry a bending moment or torsion. Use the half or full flange model."
+        ResolvedSectorMode::SingleBoltHalfSector if in_plane || others => {
+            "Half a bolt pitch cannot carry a bending moment, a shear force or torsion. Use the half or full flange model."
         }
-        ResolvedSectorMode::HalfModel180 if mz || torsion => {
-            "The half flange model carries bending in its symmetry plane only. Use the full flange model."
+        ResolvedSectorMode::HalfModel180 if others => {
+            "The half flange model carries bending and shear in its symmetry plane only. Use the full flange model."
         }
         _ => return Ok(()),
     };
@@ -1348,20 +1331,39 @@ pub(crate) fn add_pipe_cut_face_loads(
     let sigma_axial = total_axial_sector_n / total_area;
 
     let ix_full = (mesh.beam_to_solid_coupling.section_ix_iy_m4 / sec_frac.max(1e-9)).max(1e-12);
-    let j_full = (mesh.beam_to_solid_coupling.polar_j_m4 / sec_frac.max(1e-9)).max(1e-12);
 
-    for (nid, ai) in nodal_areas {
-        let x = coords[nid * 3];
-        let y = coords[nid * 3 + 1];
-        let sigma_bend = (config.external_bending_my_nm * x + config.external_bending_mz_nm * y) / ix_full;
-        rhs[nid * 3 + 2] += (sigma_axial + sigma_bend) * ai;
+    // The gasket holds the shear force and the torsion by friction. Spread over its face they balance
+    // those on the pipe, so the nodes that only stop the model from drifting take no force.
+    let (gasket_areas, _) = compute_tri6_nodal_areas(coords, find_region(mesh, "gasket_contact_band")?);
+    let (shear_x, shear_y) = (config.external_shear_x_n, config.external_shear_y_n);
+    let mean_z = |nodes: &[(usize, f64)]| {
+        let (sum, area) = nodes.iter().fold((0.0, 0.0), |(s, a), &(n, ai)| (s + coords[n * 3 + 2] * ai, a + ai));
+        sum / area
+    };
+    let arm = mean_z(&nodal_areas) - mean_z(&gasket_areas);
+    // Shear at the end of the pipe bends it; this leaves the given moments at the gasket face.
+    let (my, mz) = (
+        config.external_bending_my_nm + shear_x * arm,
+        config.external_bending_mz_nm + shear_y * arm,
+    );
+    for &(nid, ai) in &nodal_areas {
+        let (x, y) = (coords[nid * 3], coords[nid * 3 + 1]);
+        rhs[nid * 3 + 2] += (sigma_axial + (my * x + mz * y) / ix_full) * ai;
+    }
 
-        if mesh.resolved_sector == ResolvedSectorMode::FullModel360
-            && config.external_torsion_tx_nm.abs() > 1e-12
-        {
-            let tau_scale = config.external_torsion_tx_nm / j_full;
-            rhs[nid * 3] += (-tau_scale * y) * ai;
-            rhs[nid * 3 + 1] += (tau_scale * x) * ai;
+    let torsion = config.external_torsion_tx_nm;
+    if shear_x == 0.0 && shear_y == 0.0 && torsion == 0.0 {
+        return Ok(());
+    }
+    for (nodes, sign) in [(&nodal_areas, 1.0), (&gasket_areas, -1.0)] {
+        let (area, polar) = nodes.iter().fold((0.0, 0.0), |(a, j), &(n, ai)| {
+            (a + ai, j + ai * (coords[n * 3].powi(2) + coords[n * 3 + 1].powi(2)))
+        });
+        // Half a flange carries half the shear; torsion only comes here with the full flange.
+        let (tx, ty, twist) = (shear_x * sec_frac / area, shear_y * sec_frac / area, torsion / polar);
+        for &(nid, ai) in nodes {
+            rhs[nid * 3] += sign * (tx - twist * coords[nid * 3 + 1]) * ai;
+            rhs[nid * 3 + 1] += sign * (ty + twist * coords[nid * 3]) * ai;
         }
     }
     Ok(())
@@ -1902,11 +1904,13 @@ pub fn solve_flange_2step_contact(
     )?;
 
     let sec_frac = mesh.beam_to_solid_coupling.sector_fraction;
-    let k_load = config.gasket_law.loading_modulus_pa / config.gasket_law.thickness_m;
+    // One flange against the middle of the gasket: it squeezes half the gasket thickness.
+    let gasket_depth_m = 0.5 * config.gasket_law.thickness_m;
+    let k_load = config.gasket_law.loading_modulus_pa / gasket_depth_m;
 
     let l_bolt_half = config.geometry.ring_thickness_t_m
         + config.geometry.raised_face_height_m.max(0.0)
-        + 0.5 * config.gasket_law.thickness_m;
+        + gasket_depth_m;
     let total_bolt_root_area_full =
         (config.geometry.bolt_count as f64) * config.geometry.single_bolt_root_area_m2;
     let k_bolt_sector =
@@ -2031,7 +2035,7 @@ pub fn solve_flange_2step_contact(
         let sig1 = k_load * cl;
         sigma_s1[idx] = sig1;
         let e_un = config.gasket_law.effective_unloading_modulus_pa(sig1);
-        let k_un = e_un / config.gasket_law.thickness_m;
+        let k_un = e_un / gasket_depth_m;
         k_unload_node[idx] = k_un;
         g_lift[idx] = cl * (1.0 - k_load / k_un);
     }
@@ -2474,6 +2478,7 @@ mod tests {
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
             local_refinement: None,
+            mesh_bolt_holes: false,
         })
         .unwrap();
         let cfg = FlangeContactStudyConfig {
@@ -2487,6 +2492,8 @@ mod tests {
             external_bending_my_nm: my_nm,
             external_bending_mz_nm: 0.0,
             external_torsion_tx_nm: 0.0,
+            external_shear_x_n: 0.0,
+            external_shear_y_n: 0.0,
             gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
             max_contact_iterations: Some(25),
             pcg_tolerance: Some(1e-8),
@@ -2545,6 +2552,80 @@ mod tests {
         2.0 * mesh.node_coords_f64[n * 3].hypot(mesh.node_coords_f64[n * 3 + 1])
     }
 
+    /// Forces and moments about the middle of the gasket face, for the whole flange.
+    fn resultant(mesh: &FlangeTet10Mesh, rhs: &[f64]) -> ([f64; 3], [f64; 3]) {
+        let gasket = find_region(mesh, "gasket_contact_band").unwrap();
+        let z0 = mesh.node_coords_f64[gasket.node_indices[0] as usize * 3 + 2];
+        let (mut f, mut m) = ([0.0; 3], [0.0; 3]);
+        for (p, q) in mesh.node_coords_f64.chunks_exact(3).zip(rhs.chunks_exact(3)) {
+            let r = [p[0], p[1], p[2] - z0];
+            for k in 0..3 {
+                f[k] += q[k];
+                m[k] += r[(k + 1) % 3] * q[(k + 2) % 3] - r[(k + 2) % 3] * q[(k + 1) % 3];
+            }
+        }
+        (f, m)
+    }
+
+    #[test]
+    fn shear_and_torsion_balance_on_the_gasket_face_and_leave_the_given_moments_there() {
+        for (mode, my, mz, vy, torsion) in [
+            (FlangeSectorMode::HalfModel180, 3_000.0, 0.0, 0.0, 0.0),
+            (FlangeSectorMode::FullModel360, 3_000.0, -1_000.0, 7_000.0, 2_000.0),
+        ] {
+            let (mesh, mut cfg) = nps4_cl300_study(mode, my);
+            cfg.internal_pressure_pa = 0.0;
+            cfg.external_bending_mz_nm = mz;
+            cfg.external_shear_x_n = 20_000.0;
+            cfg.external_shear_y_n = vy;
+            cfg.external_torsion_tx_nm = torsion;
+            let mut rhs = vec![0.0; mesh.node_coords_f64.len()];
+            add_pipe_cut_face_loads(&mesh.node_coords_f64, &mesh, &cfg, &mut rhs).unwrap();
+            let (f, m) = resultant(&mesh, &rhs);
+            let share = mesh.beam_to_solid_coupling.sector_fraction;
+            // Nothing is left for the nodes that stop the model from drifting.
+            assert!(f[0].abs() < 1e-6 && f[1].abs() < 1e-6, "{f:?}");
+            if mode == FlangeSectorMode::FullModel360 {
+                assert!(m[2].abs() < 1e-6, "{m:?}");
+                assert!((m[0] / mz - 1.0).abs() < 0.03, "{m:?}");
+            }
+            // The pull on the +x side is a negative moment about y. The faceted pipe is 2 % off the round one.
+            assert!((-m[1] / (my * share) - 1.0).abs() < 0.05, "{m:?}");
+        }
+    }
+
+    /// Shear at the gasket face bends the pipe with the distance from it; torsion adds T r / J.
+    #[test]
+    fn shear_and_torsion_reach_the_pipe_as_in_a_beam() {
+        let solve = |mode, vx, torsion| {
+            let (mesh, mut cfg) = nps4_cl300_study(mode, 0.0);
+            cfg.external_shear_x_n = vx;
+            cfg.external_torsion_tx_nm = torsion;
+            let report = solve_flange_2step_contact(&mesh, &cfg).unwrap();
+            let line = report.step2_operating.part5_scl_results.iter()
+                .find(|s| s.scl_id == "SCL_WN_HUB_SMALL_END").unwrap().clone();
+            (line, cfg.geometry)
+        };
+        let (none, g) = solve(FlangeSectorMode::HalfModel180, 0.0, 0.0);
+        let (ri, ro) = (0.5 * g.bore_diameter_b_m, 0.5 * g.bore_diameter_b_m + g.hub_small_g0_m);
+        let inertia = 0.25 * PI * (ro.powi(4) - ri.powi(4));
+        let middle = 0.5 * (ri + ro);
+
+        let shear = 60_000.0;
+        let (sheared, _) = solve(FlangeSectorMode::HalfModel180, shear, 0.0);
+        let distance = g.raised_face_height_m + g.ring_thickness_t_m + g.hub_length_h_m;
+        let beam = shear * distance * middle / inertia;
+        let added = sheared.cyl_membrane_rr_tt_zz_pa[2] - none.cyl_membrane_rr_tt_zz_pa[2];
+        assert!((added / beam - 1.0).abs() < 0.15, "added {:.1} MPa, beam {:.1} MPa", added / 1e6, beam / 1e6);
+
+        let torsion = 8_000.0;
+        let (plain, _) = solve(FlangeSectorMode::FullModel360, 0.0, 0.0);
+        let (twisted, _) = solve(FlangeSectorMode::FullModel360, 0.0, torsion);
+        let beam = torsion * middle / (2.0 * inertia);
+        let tau = ((twisted.membrane_von_mises_pa.powi(2) - plain.membrane_von_mises_pa.powi(2)) / 3.0).sqrt();
+        assert!((tau / beam - 1.0).abs() < 0.15, "{:.1} MPa, beam {:.1} MPa", tau / 1e6, beam / 1e6);
+    }
+
     #[test]
     fn a_model_refuses_loads_its_symmetry_would_drop() {
         let refused = |mode, my, mz| {
@@ -2554,6 +2635,9 @@ mod tests {
         };
         assert!(refused(FlangeSectorMode::SingleBoltHalfSector, 500.0, 0.0));
         assert!(refused(FlangeSectorMode::HalfModel180, 500.0, 500.0));
+        let (mesh, mut cfg) = nps4_cl300_study(FlangeSectorMode::HalfModel180, 0.0);
+        cfg.external_shear_y_n = 500.0;
+        assert!(solve_flange_2step_contact(&mesh, &cfg).is_err());
     }
 
     #[test]
@@ -2588,6 +2672,7 @@ mod tests {
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
             local_refinement: None,
+            mesh_bolt_holes: false,
         })
         .unwrap();
 
@@ -2602,6 +2687,8 @@ mod tests {
             external_bending_my_nm: 0.0,
             external_bending_mz_nm: 0.0,
             external_torsion_tx_nm: 0.0,
+            external_shear_x_n: 0.0,
+            external_shear_y_n: 0.0,
             gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
             max_contact_iterations: Some(25),
             pcg_tolerance: Some(1e-8),
@@ -2804,6 +2891,7 @@ mod tests {
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
             local_refinement: None,
+            mesh_bolt_holes: false,
         })
         .unwrap();
         assert_eq!(mesh.quality_audit.inverted_tet_count, 0);
@@ -2823,6 +2911,8 @@ mod tests {
             external_bending_my_nm: 0.0,
             external_bending_mz_nm: 0.0,
             external_torsion_tx_nm: 0.0,
+            external_shear_x_n: 0.0,
+            external_shear_y_n: 0.0,
             gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
             max_contact_iterations: Some(30),
             pcg_tolerance: Some(1e-8),
@@ -2864,6 +2954,8 @@ mod tests {
                 external_bending_my_nm: 0.0,
                 external_bending_mz_nm: 0.0,
                 external_torsion_tx_nm: 0.0,
+                external_shear_x_n: 0.0,
+                external_shear_y_n: 0.0,
                 collapse_load_factor: None,
                 gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
             },
@@ -2902,6 +2994,7 @@ mod tests {
                 pipe_stub_length_m: None,
                 wasm_memory_budget_bytes: None,
                 local_refinement: None,
+                mesh_bolt_holes: false,
             })
             .unwrap();
             let pressure = 4.0e6;
@@ -2916,6 +3009,8 @@ mod tests {
                 external_bending_my_nm: 0.0,
                 external_bending_mz_nm: 0.0,
                 external_torsion_tx_nm: 0.0,
+                external_shear_x_n: 0.0,
+                external_shear_y_n: 0.0,
                 gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
                 max_contact_iterations: Some(30),
                 pcg_tolerance: None,
@@ -2967,6 +3062,7 @@ mod tests {
                     growth_ratio: 1.6,
                     mesh_hub_fillet,
                 }),
+                mesh_bolt_holes: false,
             })
             .unwrap();
             let report = solve_flange_2step_contact(&mesh, &FlangeContactStudyConfig {
@@ -2980,6 +3076,8 @@ mod tests {
                 external_bending_my_nm: 0.0,
                 external_bending_mz_nm: 0.0,
                 external_torsion_tx_nm: 0.0,
+                external_shear_x_n: 0.0,
+                external_shear_y_n: 0.0,
                 gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
                 max_contact_iterations: Some(30),
                 pcg_tolerance: None,
@@ -3010,6 +3108,7 @@ mod tests {
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
             local_refinement: None,
+            mesh_bolt_holes: false,
         })
         .unwrap();
         let n = mesh.node_coords_f64.len() / 3;

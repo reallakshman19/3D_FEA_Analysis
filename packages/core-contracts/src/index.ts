@@ -56,5 +56,6 @@ export * from "./quadraticBenchmarks";
 export * from "./bondedQuadratic";
 export * from "./codeQualification";
 export * from "./flangeAnalysis";
+export * from "./flangeProfile";
 export * from "./flangeMeshContracts";
 export * from "./flangeSimulationContracts";

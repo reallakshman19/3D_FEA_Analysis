@@ -93,6 +93,26 @@ function cited(
   };
 }
 
+/** Every tabulated value, in ksi and Msi against °F, for comparison with ASME II-D. */
+export function materialTableRows(): { item: string; quantity: string; at: string; value: number; unit: string }[] {
+  const over = (item: string, quantity: string, unit: string, temps: number[], values: number[]) =>
+    values.map((value, i) => ({ item, quantity, at: `${temps[i]} °F`, value, unit }));
+  return [
+    ...FLANGE_MATERIALS.flatMap((m) => [
+      ...over(materialLabel(m), "Allowable stress, II-D Table 1A", "ksi", STRESS_TEMPS_F, m.allowableKsi),
+      { item: materialLabel(m), quantity: "Yield strength", at: "room temperature", value: m.yieldKsi, unit: "ksi" },
+      ...over(materialLabel(m), "Elastic modulus, II-D Table TM-1", "Msi", MODULUS_TEMPS_F, MODULUS_MSI[m.modulus]),
+    ]),
+    ...BOLT_MATERIALS.flatMap((m) => m.sizes.flatMap((size) => {
+      const item = `${materialLabel(m)}, up to ${size.maxDiaIn} in.`;
+      return [
+        ...over(item, "Allowable stress, II-D Table 3", "ksi", STRESS_TEMPS_F, size.allowableKsi),
+        { item, quantity: "Yield strength", at: "room temperature", value: size.yieldKsi, unit: "ksi" },
+      ];
+    })),
+  ];
+}
+
 export function flangeMaterialAt(id: string, tempC: number): ResolvedFlangeMaterial {
   const entry = FLANGE_MATERIALS.find((m) => m.id === id) ?? FLANGE_MATERIALS[0];
   const s = (t: number) => scaled(lookup(STRESS_TEMPS_F, entry.allowableKsi, t), KSI);

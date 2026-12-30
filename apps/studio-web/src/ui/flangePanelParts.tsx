@@ -49,8 +49,8 @@ export function QualityTable({ rows }: { rows: QualityRow[] }) {
             <td className="py-0.5">{r.label}</td>
             <td className="py-0.5 text-right font-mono">{r.value}</td>
             <td className="py-0.5 text-right font-mono text-slate-400">{r.target}</td>
-            <td className={`w-10 py-0.5 text-right text-[10px] font-semibold ${r.ok ? "text-emerald-300" : "text-amber-300"}`}>
-              {r.ok ? "OK" : "Check"}
+            <td className={`w-10 py-0.5 text-right text-[10px] font-semibold ${r.ok === null ? "text-slate-500" : r.ok ? "text-emerald-300" : "text-amber-300"}`}>
+              {r.ok === null ? "Info" : r.ok ? "OK" : "Check"}
             </td>
           </tr>
         ))}

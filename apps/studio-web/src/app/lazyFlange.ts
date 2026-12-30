@@ -1,5 +1,6 @@
 import type {
   FlangeContactStepResult,
+  FlangeGeometrySpec,
   FlangeTet10Mesh,
   FlangeUiActions,
   SpecialAssemblyStepResult,
@@ -8,12 +9,13 @@ import type {
 let cachedActions: Promise<FlangeUiActions> | null = null;
 
 /** Lazily loads `@g3d/flange-analysis` + its Rust WASM worker only when entering the Flange Analysis tab. */
-export function getFlangeUiActions(): Promise<FlangeUiActions> {
+export function getFlangeUiActions(kernel: { exportFlangeStep(spec: FlangeGeometrySpec): Promise<Uint8Array> }): Promise<FlangeUiActions> {
   if (!cachedActions) {
     cachedActions = import("@g3d/flange-analysis").then((mod) => {
       const client = new mod.FlangeAnalysisClient();
       return {
         listCatalogFlanges: () => client.listCatalogFlanges(),
+        listReferenceTables: () => client.listReferenceTables(),
         resolveCatalogFlange: (req) => client.resolveCatalogFlange(req),
         ratedWorkingPressure: (cls, group, tempC) => client.ratedWorkingPressure(cls, group, tempC),
         evaluateViii2416: (input) => client.evaluateViii2416(input),
@@ -34,6 +36,7 @@ export function getFlangeUiActions(): Promise<FlangeUiActions> {
         exportSpecialCcx: (req) => client.exportSpecialCcx(req),
         runLafeaBenchmark: (density) => client.runLafeaBenchmark(density),
         dispose: () => client.dispose(),
+        exportFlangeStep: (spec) => kernel.exportFlangeStep(spec),
         buildMeshOnlyArtifacts: (mesh: FlangeTet10Mesh) => mod.flangeMeshOnlyArtifacts(mesh),
         buildViewportArtifacts: (
           mesh: FlangeTet10Mesh,

@@ -119,8 +119,8 @@ describe("taking a designed flange further", () => {
     expect(design.boltSizeIn).toBe(best.boltSizeIn);
     expect(report.overallVerdict.status).toBe("pass");
     const groups = buildCodeComparison(design, report, null);
-    expect(groups.map((g) => g.id)).toEqual(["operating", "seating"]);
-    expect(Math.max(...groups.flatMap((g) => g.rows.map((r) => r.utilization ?? 9)))).toBeLessThanOrEqual(best.utilization + 1e-9);
+    expect(groups.map((g) => g.id)).toEqual(["operating", "seating", "pipeWall", "gasket"]);
+    expect(Math.max(...groups.filter((g) => g.id !== "gasket").flatMap((g) => g.rows.map((r) => r.utilization ?? 9)))).toBeLessThanOrEqual(best.utilization + 1e-9);
     expect(store().catalogForm.boltPreloadPctSy).toBe(50);
 
     // A typed dimension changes the designed flange too.
@@ -137,7 +137,7 @@ describe("taking a designed flange further", () => {
     expect(store().errorText).toBeNull();
     const { step1BoltSeating, step2Operating } = store().contactReport!;
     expect(step2Operating.converged).toBe(true);
-    // Formula and 3D model agree on the rotation at the tightening load; the 3D ring is softer by its bolt holes.
+    // Formula and 3D model agree roughly on the rotation at the tightening load. The 3D gasket load has a longer arm.
     await refreshFlangeDesign(actions);
     const { seating, loadsAndMoments } = store().viii2Report!;
     const formulaDeg = (0.3 * seating!.rigidityIndexJ * store().design!.totalBoltPreloadN) / loadsAndMoments!.designSeatingBoltLoadWgsN;

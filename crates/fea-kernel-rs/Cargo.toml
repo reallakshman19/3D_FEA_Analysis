@@ -10,7 +10,7 @@ crate-type = ["cdylib", "rlib"]
 [features]
 default = []
 ts-export = []
-wasm = ["dep:wasm-bindgen", "dep:js-sys", "dep:serde-wasm-bindgen"]
+wasm = ["dep:wasm-bindgen", "dep:js-sys", "dep:serde-wasm-bindgen", "dep:gemm"]
 wasm-threads = ["wasm", "dep:wasm-bindgen-rayon"]
 # Static-hosted generated module (no bundler bare-directory import).
 wasm-static-threads = ["wasm-threads", "wasm-bindgen-rayon/no-bundler"]
@@ -26,6 +26,8 @@ wasm-bindgen = { version = "0.2", optional = true }
 js-sys = { version = "0.3", optional = true }
 serde-wasm-bindgen = { version = "0.6", optional = true }
 wasm-bindgen-rayon = { version = "1.2", optional = true }
+# Only here to switch on the vector kernels of faer's matrix products, which are off by default on wasm.
+gemm = { version = "0.18", default-features = false, features = ["std", "wasm-simd128-enable"], optional = true }
 
 [profile.release]
 opt-level = 3

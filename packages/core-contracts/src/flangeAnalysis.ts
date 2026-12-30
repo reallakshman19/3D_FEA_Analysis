@@ -387,3 +387,12 @@ export interface FlangeViii2416Report {
   governingQuantity: FlangeRuleQuantity | null;
   overallVerdict: FlangeRuleVerdict;
 }
+
+/** Root area and wrench clearances of a bolt size. */
+export interface BoltTableRow {
+  sizeIn: string;
+  rootAreaMm2: number;
+  spacingIn: number;
+  toHubIn: number;
+  toEdgeIn: number;
+}

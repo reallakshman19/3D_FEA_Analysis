@@ -90,8 +90,8 @@ export function formatMpa(pa: number | null | undefined, digits = 2): string {
   return `${(pa / 1e6).toFixed(digits)} MPa`;
 }
 
-export function downloadTextFile(filename: string, content: string): void {
-  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+export function downloadTextFile(filename: string, content: string | Uint8Array, type = "text/plain"): void {
+  const blob = new Blob([content as BlobPart], { type: typeof content === "string" ? `${type};charset=utf-8` : type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -101,3 +101,15 @@ export function downloadTextFile(filename: string, content: string): void {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
+
+export const BOLT_SIZES_IN = [
+  "1/2", "5/8", "3/4", "7/8", "1", "1-1/8", "1-1/4", "1-3/8", "1-1/2", "1-5/8", "1-3/4", "1-7/8", "2",
+  "2-1/4", "2-1/2", "2-3/4", "3", "3-1/4", "3-1/2", "3-3/4", "4",
+];
+
+/** Diameter of a bolt size such as 1-1/8. */
+export const inches = (size: string) =>
+  size.split("-").reduce((sum, part) => {
+    const [a, b = "1"] = part.split("/");
+    return sum + Number(a) / Number(b);
+  }, 0);

@@ -16,6 +16,7 @@ import type {
   FlangeOcctBrepRecipe,
   FlangeSectorMode,
   FlangeTet10Mesh,
+  FlangeReferenceTables,
   FlangeSizingRequest,
   FlangeSizingResult,
   FlangeViii2416Input,
@@ -114,6 +115,10 @@ export class FlangeAnalysisClient implements FlangeAnalysisPort {
 
   listCatalogFlanges(): Promise<CatalogPresetEntry[]> {
     return this.call("listCatalogFlanges");
+  }
+
+  listReferenceTables(): Promise<FlangeReferenceTables> {
+    return this.call("listReferenceTables");
   }
 
   resolveCatalogFlange(req: ResolveCatalogFlangeRequest): Promise<FlangeGeometrySpec> {

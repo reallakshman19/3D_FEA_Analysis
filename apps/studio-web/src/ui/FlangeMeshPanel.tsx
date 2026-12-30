@@ -1,7 +1,8 @@
 import type { FlangeTet10Mesh } from "@g3d/core-contracts";
 import { useFlangeStore } from "../state/useFlangeStore";
 import { meshQualityRows, sclLabel } from "./flangeCodeComparison";
-import { meshConfigOf, meshKey } from "./flangeDesign";
+import { describeMesh, meshConfigOf, meshKey } from "./flangeDesign";
+import { showLength, showNumber, unitName } from "./flangeUnits";
 import { EmptyNotice, PanelSection, QualityTable, StaleNotice, ValueList } from "./flangePanelParts";
 
 const SECTOR_LABELS: Record<FlangeTet10Mesh["resolvedSector"], string> = {
@@ -33,7 +34,8 @@ export function FlangeMeshPanel() {
     );
   }
   const q = mesh.qualityAudit;
-  const local = s.meshKey ? meshConfigOf(s.meshKey).localRefinement : null;
+  const cfg = s.meshKey ? meshConfigOf(s.meshKey) : null;
+  const local = cfg?.localRefinement;
   return (
     <div className="space-y-3">
       {s.design && s.meshKey !== meshKey(s.design) && <StaleNotice what="mesh" />}
@@ -49,7 +51,7 @@ export function FlangeMeshPanel() {
         ]} />
       </PanelSection>
       <PanelSection title="Mesh quality">
-        <QualityTable rows={meshQualityRows(mesh)} />
+        <QualityTable rows={meshQualityRows(mesh, !!local)} />
         {!s.contactReport && (
           <p className="text-[10px] text-slate-400">The 3D view is coloured by element shape: 1 is a regular tetrahedron, 0 is flat.</p>
         )}
@@ -58,21 +60,19 @@ export function FlangeMeshPanel() {
             Small elements at the refined places are long around the flange, which lowers the scaled Jacobian. Judge them with Check the mesh.
           </p>
         )}
-        <p className="text-[10px] text-slate-400">
-          {local?.meshHubFillet ? "The hub fillet is meshed. The bolt holes are not." : "The hub fillet and the bolt holes are not meshed."}
-        </p>
+        {cfg && <p className="text-[10px] text-slate-400">{describeMesh(cfg, s.units)}</p>}
       </PanelSection>
       <PanelSection title="Load and support faces">
         <table className="w-full text-left text-[11px]">
           <thead className="text-[10px] text-slate-400">
-            <tr><th className="font-normal">Face</th><th className="text-right font-normal">Triangles</th><th className="text-right font-normal">Area, mm²</th></tr>
+            <tr><th className="font-normal">Face</th><th className="text-right font-normal">Triangles</th><th className="text-right font-normal">Area, {unitName("mm²", s.units)}</th></tr>
           </thead>
           <tbody>
             {mesh.namedRegions.filter((r) => r.faceCount > 0).map((r) => (
               <tr key={r.name} className="border-t border-slate-900">
                 <td className="py-0.5">{regionLabel(r.name)}</td>
                 <td className="py-0.5 text-right font-mono">{r.faceCount}</td>
-                <td className="py-0.5 text-right font-mono">{(r.areaM2 * 1e6).toFixed(0)}</td>
+                <td className="py-0.5 text-right font-mono">{showNumber(r.areaM2 * 1e6, "mm²", s.units, 0)}</td>
               </tr>
             ))}
           </tbody>
@@ -83,7 +83,7 @@ export function FlangeMeshPanel() {
           {mesh.part5Scls.map((scl) => (
             <li key={scl.id} className="flex justify-between gap-2" title={scl.description}>
               <span>{sclLabel(scl.id)}</span>
-              <span className="font-mono text-slate-400">{(scl.thicknessM * 1e3).toFixed(1)} mm</span>
+              <span className="font-mono text-slate-400">{showLength(scl.thicknessM, s.units)}</span>
             </li>
           ))}
         </ul>

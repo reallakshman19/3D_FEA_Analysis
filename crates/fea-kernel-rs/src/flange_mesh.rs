@@ -89,6 +89,10 @@ pub struct FlangeLoadSymmetryHint {
     pub in_plane_bending_my_nm: f64,
     pub out_of_plane_bending_mz_nm: f64,
     pub torsion_tx_nm: f64,
+    #[serde(default)]
+    pub shear_x_n: f64,
+    #[serde(default)]
+    pub shear_y_n: f64,
 }
 
 /// Symmetry sector mode for mesh economy inside browser WASM memory limits.
@@ -146,7 +150,7 @@ impl Default for FlangeMeshDensity {
 pub struct LocalMeshRefinement {
     /// First element beside the hub-to-ring corner (m).
     pub hub_corner_m: f64,
-    /// First element beside the gasket ID and OD (m).
+    /// First element beside the gasket ID and OD, and the edge of a tall raised face (m).
     pub gasket_edge_m: f64,
     /// First element beside the inner and outer edge of the bolt seat (m).
     pub bolt_seat_m: f64,
@@ -202,6 +206,10 @@ pub struct FlangeMeshConfig {
     /// Smaller elements at the hub corner, gasket edges and bolt seats. `None` meshes evenly.
     #[serde(default)]
     pub local_refinement: Option<LocalMeshRefinement>,
+    /// Meshes the bolt holes and loads the ring on the nut seats. `false` meshes a solid ring and
+    /// spreads the bolt load round the bolt circle.
+    #[serde(default)]
+    pub mesh_bolt_holes: bool,
 }
 
 /// ASME VIII-2 Part 5 Stress Classification Line (SCL) purpose.
@@ -346,10 +354,10 @@ pub fn select_flange_sector_mode(
             let has_my = hint.in_plane_bending_my_nm.abs() > tol_m;
             let has_mz = hint.out_of_plane_bending_mz_nm.abs() > tol_m;
             let has_t = hint.torsion_tx_nm.abs() > tol_m;
-            // The half model is symmetric about y = 0, so it carries bending My only.
-            if has_t || has_mz {
+            // The half model is symmetric about y = 0, so it carries bending My and shear along x only.
+            if has_t || has_mz || hint.shear_y_n.abs() > tol_m {
                 ResolvedSectorMode::FullModel360
-            } else if has_my {
+            } else if has_my || hint.shear_x_n.abs() > tol_m {
                 ResolvedSectorMode::HalfModel180
             } else {
                 ResolvedSectorMode::SingleBoltHalfSector
@@ -394,12 +402,31 @@ fn resolve_density_params(density: FlangeMeshDensity) -> (usize, usize, usize, u
     )
 }
 
+/// Steps per half bolt pitch that give at least `least` steps in all.
+fn least_steps(least: usize, pitches: usize) -> usize {
+    least.div_ceil(pitches).max(2)
+}
+
 fn resolve_angular_grid(
     spec: &FlangeGeometrySpec,
     sector: ResolvedSectorMode,
     steps_per_half_bolt: usize,
+    bolt_holes: bool,
 ) -> (f64, usize, bool) {
     let n_bolts = spec.bolt_count.max(4) as usize;
+    if bolt_holes {
+        // Every half bolt pitch gets the same steps, so that each hole sits on a mesh line.
+        let (span, pitches, least) = match sector {
+            ResolvedSectorMode::SingleBoltHalfSector => (PI / n_bolts as f64, 1, 2),
+            ResolvedSectorMode::HalfModel180 => (PI, n_bolts, 12),
+            ResolvedSectorMode::FullModel360 => (2.0 * PI, 2 * n_bolts, 24),
+        };
+        // Elements round the hole need an edge about as long as the seat is wide.
+        let arc = 0.5 * spec.bolt_circle_c_m * PI / n_bolts as f64;
+        let by_shape = (arc / (0.8 * bolt_seat_radius(spec))).ceil().min(6.0) as usize;
+        let steps = by_shape.max(if pitches == 1 { steps_per_half_bolt } else { 2 });
+        return (span, pitches * steps.max(least_steps(least, pitches)), sector == ResolvedSectorMode::FullModel360);
+    }
     match sector {
         ResolvedSectorMode::SingleBoltHalfSector => {
             let span = PI / (n_bolts as f64);
@@ -430,7 +457,7 @@ fn resolve_angular_grid(
 /// Exact number of elements, nodes and gasket nodes, from the first one and two angular steps of the mesh.
 fn count_mesh(config: &FlangeMeshConfig, sector: ResolvedSectorMode) -> Option<(usize, usize, usize)> {
     let ang = resolve_density_params(config.density).3;
-    let (angle, n_theta, periodic) = resolve_angular_grid(&config.geometry, sector, ang);
+    let (angle, n_theta, periodic) = resolve_angular_grid(&config.geometry, sector, ang, config.mesh_bolt_holes);
     let (r_in, r_out) = config.gasket.as_ref().map_or((0.0, 0.0), |g| (0.5 * g.gasket_id_m, 0.5 * g.gasket_od_m));
     let count = |steps: usize| {
         let mut b = Tet10Builder::new();
@@ -445,19 +472,45 @@ fn count_mesh(config: &FlangeMeshConfig, sector: ResolvedSectorMode) -> Option<(
                 .min_by(|a, b| (a - target).abs().total_cmp(&(b - target).abs()))
         };
         let (from, to) = (front_line(r_in)? - 1e-6, front_line(r_out)? + 1e-6);
-        let on_gasket = b.cyl_coords.iter().filter(|c| c[2].abs() < 1e-6 && c[0] > from && c[0] < to).count();
+        // The gasket acts on the mid-side nodes.
+        let corners: HashSet<u32> = b.tets.iter().flat_map(|t| t[..4].iter().copied()).collect();
+        let on_gasket = b
+            .cyl_coords
+            .iter()
+            .enumerate()
+            .filter(|(i, c)| c[2].abs() < 1e-6 && c[0] > from && c[0] < to && !corners.contains(&(*i as u32)))
+            .count();
         Some((b.tets.len(), b.cyl_coords.len(), on_gasket))
     };
-    let (one, two) = (count(1)?, count(2)?);
-    let total = |n1: usize, n2: usize| (n2 - n1) * n_theta + if periodic { 0 } else { 2 * n1 - n2 };
-    Some((one.0 * n_theta, total(one.1, two.1), total(one.2, two.2)))
+    let total = |n1: usize, n2: usize, units: usize| (n2 - n1) * units + if periodic { 0 } else { 2 * n1 - n2 };
+    if !config.mesh_bolt_holes {
+        let (one, two) = (count(1)?, count(2)?);
+        return Some((one.0 * n_theta, total(one.1, two.1, n_theta), total(one.2, two.2, n_theta)));
+    }
+    // With holes the pattern repeats every half bolt pitch, and the planes through a bolt and
+    // between two bolts have different numbers of nodes.
+    let pitches = (angle * config.geometry.bolt_count.max(4) as f64 / PI).round() as usize;
+    let steps = n_theta / pitches;
+    let one = count(steps)?;
+    if pitches == 1 {
+        return Some(one);
+    }
+    let (two, three) = (count(2 * steps)?, count(3 * steps)?);
+    let nodes = |n1: usize, n2: usize, n3: usize| {
+        let (with_bolt_plane, with_mid_plane) = (n2 - n1, n3 - n2);
+        let inside = with_bolt_plane + with_mid_plane - n1;
+        let (bolt_plane, mid_plane) = (with_bolt_plane - inside, with_mid_plane - inside);
+        let bolt_planes = pitches / 2 + usize::from(!periodic);
+        pitches * inside + bolt_planes * bolt_plane + pitches.div_ceil(2) * mid_plane
+    };
+    Some((one.0 * pitches, nodes(one.1, two.1, three.1), nodes(one.2, two.2, three.2)))
 }
 
 /// Pre-flight browser WASM peak memory estimator for a flange Tet10 static/contact solve.
 pub fn estimate_flange_tet10_memory(config: &FlangeMeshConfig) -> FlangeMeshMemoryEstimate {
     let resolved = select_flange_sector_mode(config.sector_mode, &config.load_hint);
     let (rw, ra, ha, ang, stub) = resolve_density_params(config.density);
-    let (_, n_theta, _) = resolve_angular_grid(&config.geometry, resolved, ang);
+    let (_, n_theta, _) = resolve_angular_grid(&config.geometry, resolved, ang, config.mesh_bolt_holes);
     let budget = config
         .wasm_memory_budget_bytes
         .unwrap_or(DEFAULT_WASM_MEMORY_BUDGET_BYTES);
@@ -528,6 +581,23 @@ impl Tet10Builder {
         }
     }
 
+    /// Sets the mid-edge node of `a` and `b`, unless the edge already has one.
+    fn set_mid_node(&mut self, a: u32, b: u32, x: f64, y: f64) {
+        let key = (a.min(b), a.max(b));
+        if !self.edge_mid_map.contains_key(&key) {
+            let z = 0.5 * (self.xyz(a)[2] + self.xyz(b)[2]);
+            let id = self.add_xyz_node(x, y, z);
+            self.edge_mid_map.insert(key, id);
+        }
+    }
+
+    fn add_xyz_node(&mut self, x: f64, y: f64, z: f64) -> u32 {
+        let id = self.cyl_coords.len() as u32;
+        self.cyl_coords.push([x.hypot(y), y.atan2(x), z]);
+        self.xyz_coords.extend([x, y, z]);
+        id
+    }
+
     fn add_cyl_node(&mut self, r: f64, theta: f64, z: f64) -> u32 {
         let id = self.cyl_coords.len() as u32;
         self.cyl_coords.push([r, theta, z]);
@@ -538,11 +608,24 @@ impl Tet10Builder {
     }
 
     fn alloc_grid_layer(&mut self, radii: &[f64], thetas: &[f64], z: f64) -> Vec<Vec<u32>> {
-        let n_ang_verts = thetas.len();
-        let mut grid = vec![vec![0u32; n_ang_verts]; radii.len()];
+        self.alloc_ring_layer(radii, thetas, z, None, 0)
+    }
+
+    /// `radii` starts at radial line `from`. Lines inside the bolt hole zones get `NO_NODE`.
+    fn alloc_ring_layer(
+        &mut self,
+        radii: &[f64],
+        thetas: &[f64],
+        z: f64,
+        holes: Option<&BoltHoleZone>,
+        from: usize,
+    ) -> Vec<Vec<u32>> {
+        let mut grid = vec![vec![NO_NODE; thetas.len()]; radii.len()];
         for (ir, &r) in radii.iter().enumerate() {
             for (it, &th) in thetas.iter().enumerate() {
-                grid[ir][it] = self.add_cyl_node(r, th, z);
+                if !holes.is_some_and(|h| h.hides(from + ir, it)) {
+                    grid[ir][it] = self.add_cyl_node(r, th, z);
+                }
             }
         }
         grid
@@ -825,6 +908,9 @@ impl HubFillet {
     }
 }
 
+/// Raised faces higher than this (Class 400 and up) get small elements at their edge.
+const TALL_RAISED_FACE_M: f64 = 0.004;
+
 /// Radius of the face each bolt bears on.
 fn bolt_seat_radius(spec: &FlangeGeometrySpec) -> f64 {
     (0.75 * spec.bolt_nominal_dia_m).max(0.55 * spec.bolt_hole_dia_m)
@@ -858,20 +944,25 @@ impl LocalSizes {
         let seat = bolt_seat_radius(spec);
         let seat_edges: Vec<f64> = [r_c - seat, r_c + seat]
             .into_iter()
-            .filter(|&r| l.bolt_seat_m > 0.0 && r > corner.1 + 1e-3 && r < r_a - 1e-3)
+            .filter(|&r| l.bolt_seat_m > 0.0 && !config.mesh_bolt_holes && r > corner.1 + 1e-3 && r < r_a - 1e-3)
             .collect();
         let mut radial = vec![(corner.0, corner.1, hub_size)];
         radial.extend(seat_edges.iter().map(|&r| (r, r, l.bolt_seat_m)));
         if let Some(g) = &config.gasket {
             radial.extend([g.gasket_id_m, g.gasket_od_m].map(|d| (0.5 * d, 0.5 * d, l.gasket_edge_m)));
         }
+        let mut ring_axial = vec![(0.0, 0.0, l.gasket_edge_m), (z_back, z_back, hub_size), (z_back, z_back, l.bolt_seat_m)];
+        // Behind a tall raised face the ring front has a sharp inside corner.
+        let h_rf = spec.raised_face_height_m;
+        if h_rf > TALL_RAISED_FACE_M {
+            let r_rf = raised_face_edge_m(config);
+            radial.push((r_rf, r_rf, l.gasket_edge_m));
+            ring_axial.push((h_rf, h_rf, l.gasket_edge_m));
+        }
         let q = l.growth_ratio;
         Self {
             radial: SizeField::new(&radial, q),
-            ring_axial: SizeField::new(
-                &[(0.0, 0.0, l.gasket_edge_m), (z_back, z_back, hub_size), (z_back, z_back, l.bolt_seat_m)],
-                q,
-            ),
+            ring_axial: SizeField::new(&ring_axial, q),
             hub_axial: SizeField::new(&[(z_hub, z_hub, hub_size)], q),
             seat_edges,
             hub_size,
@@ -879,10 +970,276 @@ impl LocalSizes {
     }
 }
 
+/// No node: the inside of the bolt hole zones, which have their own mesh.
+const NO_NODE: u32 = u32::MAX;
+
+/// The zone of the ring round each bolt hole. In plan it is a ring sector between two radial and two
+/// angular mesh lines, meshed from its edge inwards to the nut seat and the hole.
+#[derive(Debug, Clone, Copy)]
+struct BoltHoleZone {
+    bolt_circle_r: f64,
+    hole_r: f64,
+    seat_r: f64,
+    /// Innermost and outermost radial mesh line.
+    first: usize,
+    last: usize,
+    /// Angular steps of half a bolt pitch, and from the bolt to the side of the zone.
+    steps: usize,
+    side: usize,
+    /// Radial size of the elements beside the nut seat edge; 0 follows the size along the edge.
+    seat_size: f64,
+}
+
+/// How far the zone's edge stays from the bolt axis, in nut seat radii: wanted, and at least.
+const HOLE_ZONE_WANTED: f64 = 1.6;
+const HOLE_ZONE_LEAST: f64 = 1.15;
+/// Narrowest nut seat, in hole radii. The seat is made smaller where the raised face or the hub is close.
+const NARROWEST_SEAT: f64 = 1.12;
+
+impl BoltHoleZone {
+    /// Radial mesh lines that make room for the zones.
+    fn stations(spec: &FlangeGeometrySpec) -> Vec<(f64, StationRank)> {
+        let (r_c, reach) = (0.5 * spec.bolt_circle_c_m, HOLE_ZONE_WANTED * bolt_seat_radius(spec));
+        [-1.0, -0.5, 0.0, 0.5, 1.0].map(|share| (r_c + share * reach, StationRank::Filler)).to_vec()
+    }
+
+    /// `inner_limit` is the largest radius of the hub, raised face and gasket.
+    fn new(config: &FlangeMeshConfig, radii: &[f64], inner_limit: f64, half_pitch: f64, steps: usize) -> Result<Self, FlangeMeshError> {
+        let spec = &config.geometry;
+        let r_c = 0.5 * spec.bolt_circle_c_m;
+        let hole_r = 0.5 * spec.bolt_hole_dia_m;
+        let r_a = radii[radii.len() - 1];
+        let room = (r_c - inner_limit).min(r_a - r_c).min(r_c * half_pitch.sin());
+        let seat_r = bolt_seat_radius(spec).min(room / HOLE_ZONE_LEAST);
+        if !(hole_r > 1e-3 && seat_r >= NARROWEST_SEAT * hole_r) {
+            return Err(FlangeMeshError::InvalidGeometry(
+                "The bolt holes are too close to each other, the raised face, the gasket, the hub or the outside edge \
+                 to be meshed. Turn off the bolt holes in the mesh settings."
+                    .into(),
+            ));
+        }
+        let pick = |lines: Vec<usize>| {
+            let fits = |factor: f64| move |&i: &usize| (radii[i] - r_c).abs() >= factor * seat_r - 1e-6;
+            // The nearest line that is far enough, else the farthest there is.
+            lines.iter().copied().find(fits(HOLE_ZONE_WANTED - 0.05)).or(lines.iter().copied().rfind(fits(HOLE_ZONE_LEAST)))
+        };
+        let first = pick((0..radii.len()).rev().filter(|&i| radii[i] < r_c && radii[i] >= inner_limit - 1e-6).collect());
+        let last = pick((0..radii.len()).filter(|&i| radii[i] > r_c).collect());
+        let (Some(first), Some(mut last)) = (first, last) else {
+            return Err(FlangeMeshError::BuildFailed("No mesh lines beside the bolt holes.".into()));
+        };
+        // A thin strip outside the zone would only add flat elements.
+        if radii[radii.len() - 1] - radii[last] < 0.5 * seat_r {
+            last = radii.len() - 1;
+        }
+        let seat_size = config.local_refinement.map_or(0.0, |l| l.bolt_seat_m);
+        let step = r_c * half_pitch / steps as f64;
+        let side = ((HOLE_ZONE_WANTED * seat_r / step - 0.1).ceil() as usize).clamp(1, steps);
+        Ok(Self { bolt_circle_r: r_c, hole_r, seat_r, first, last, steps, side, seat_size })
+    }
+
+    /// Whether the cell from radial line `ir` and angular line `it` to the next ones is in a zone.
+    fn covers_cell(&self, ir: usize, it: usize) -> bool {
+        let from_bolt = it % (2 * self.steps);
+        (self.first..self.last).contains(&ir) && from_bolt.min(2 * self.steps - 1 - from_bolt) < self.side
+    }
+
+    /// Whether the node on radial line `ir` and angular line `it` lies inside a zone.
+    fn hides(&self, ir: usize, it: usize) -> bool {
+        let from_bolt = it % (2 * self.steps);
+        ir > self.first && ir < self.last && from_bolt.min(2 * self.steps - from_bolt) < self.side
+    }
+
+    /// Meshes the zones through the ring. `layers[iz][ir][it]` are the ring nodes at height `z[iz]`.
+    fn emit(&self, builder: &mut Tet10Builder, layers: &[Vec<Vec<u32>>], z: &[f64], n_theta: usize) {
+        let s = self.steps;
+        let n_verts = layers[0][self.first].len();
+        let mut on_bolt_plane: HashMap<(usize, usize, usize, usize), u32> = HashMap::new();
+        for half in 0..n_theta / s {
+            // The bolts are at the even half pitches; every other zone runs back from its bolt.
+            let forward = half % 2 == 0;
+            let at = |step: usize| if forward { half * s + step } else { (half + 1) * s - step };
+            let bolt_line = at(0);
+            // `(radial line, angular line)` round the edge, from the bolt plane inside to the one outside.
+            let mut edge: Vec<(usize, usize)> = (0..=self.side).map(|m| (self.first, at(m))).collect();
+            edge.extend((self.first + 1..=self.last).map(|ir| (ir, at(self.side))));
+            edge.extend((0..self.side).rev().map(|m| (self.last, at(m))));
+            let n = edge.len() - 1;
+            let bolt_node = builder.xyz(layers[0][self.first][bolt_line % n_verts]);
+            let angle = bolt_node[1].atan2(bolt_node[0]);
+            let (sin, cos) = angle.sin_cos();
+            let side = if forward { 1.0 } else { -1.0 };
+            let axis = [self.bolt_circle_r * cos, self.bolt_circle_r * sin];
+            // Edge points relative to the bolt axis: towards the bore, and away from the bolt plane.
+            let local: Vec<[f64; 2]> = edge
+                .iter()
+                .map(|&(ir, it)| {
+                    let p = builder.xyz(layers[0][ir][it % n_verts]);
+                    let (dx, dy) = (p[0] - axis[0], p[1] - axis[1]);
+                    [-(dx * cos + dy * sin), side * (dy * cos - dx * sin)]
+                })
+                .collect();
+            let phi: Vec<f64> = local
+                .iter()
+                .enumerate()
+                .map(|(k, p)| match k {
+                    0 => 0.0,
+                    k if k == n => PI,
+                    k => 0.5 * (p[1].atan2(p[0]) + PI * k as f64 / n as f64),
+                })
+                .collect();
+
+            // Rings of nodes, as `(radius if it is a circle, share of the way from the edge to the seat)`.
+            let arc = PI * self.seat_r / n as f64;
+            let size = if self.seat_size > 0.0 { self.seat_size } else { arc };
+            let gap = local.iter().map(|p| p[0].hypot(p[1]) - self.seat_r).sum::<f64>() / (n + 1) as f64;
+            let growth = config_growth(self.seat_size);
+            let outside = graded_shares(gap, size, growth);
+            let mut rings: Vec<(Option<f64>, f64)> = outside.iter().rev().map(|&f| (None, 1.0 - f)).collect();
+            rings.push((Some(self.seat_r), 1.0));
+            let seat_width = self.seat_r - self.hole_r;
+            let across = ((seat_width / size.min(arc)) - 0.4).ceil().max(1.0) as usize;
+            rings.extend((1..=across).map(|i| (Some(self.seat_r - seat_width * i as f64 / across as f64), 1.0)));
+
+            let spot = |ring: usize, k: usize| -> [f64; 2] {
+                let (radius, share) = rings[ring];
+                let rho = radius.unwrap_or(self.seat_r);
+                let on_circle = [rho * phi[k].cos(), rho * phi[k].sin()];
+                [0, 1].map(|c| local[k][c] + share * (on_circle[c] - local[k][c]))
+            };
+            // `nodes[iz][ring][k]`; ring 0 is the edge.
+            let mut nodes: Vec<Vec<Vec<u32>>> = Vec::with_capacity(z.len());
+            for (iz, &zi) in z.iter().enumerate() {
+                let mut layer = vec![edge.iter().map(|&(ir, it)| layers[iz][ir][it % n_verts]).collect::<Vec<u32>>()];
+                for ring in 0..rings.len() {
+                    let row = (0..=n)
+                        .map(|k| {
+                            let shared = (bolt_line % n_verts, iz, ring, k);
+                            let on_plane = k == 0 || k == n;
+                            if let Some(&id) = on_plane.then(|| on_bolt_plane.get(&shared)).flatten() {
+                                return id;
+                            }
+                            let [inward, off] = spot(ring, k);
+                            let (radial, tangent) = (-inward, if on_plane { 0.0 } else { side * off });
+                            let id = builder.add_xyz_node(
+                                axis[0] + radial * cos - tangent * sin,
+                                axis[1] + radial * sin + tangent * cos,
+                                zi,
+                            );
+                            if on_plane {
+                                on_bolt_plane.insert(shared, id);
+                            }
+                            id
+                        })
+                        .collect();
+                    layer.push(row);
+                }
+                nodes.push(layer);
+            }
+
+            // Any order of the nodes in plan that agrees with the neighbours gives matching diagonals:
+            // the edge in the order of the mesh lines, then ring by ring.
+            let order = |ring: usize, k: usize| if ring == 0 { (0, edge[k].0, edge[k].1) } else { (ring, k, 0) };
+            let place = |ring: usize, k: usize| if ring == 0 { local[k] } else { spot(ring - 1, k) };
+            // Middle of the side from `k` to `k + 1`: on the mesh line at the edge, on the circle at a circle,
+            // and in proportion between them.
+            let side_mid = |ring: usize, k: usize| -> [f64; 2] {
+                let on_edge = {
+                    let [p, q] = [k, k + 1].map(|k| {
+                        let (ir, it) = edge[k];
+                        builder.cyl_coords[layers[0][ir][it % n_verts] as usize]
+                    });
+                    let turn = (q[1] - p[1] + 3.0 * PI).rem_euclid(2.0 * PI) - PI;
+                    let (rho, theta) = (0.5 * (p[0] + q[0]), p[1] + 0.5 * turn - angle);
+                    [self.bolt_circle_r - rho * theta.cos(), side * rho * theta.sin()]
+                };
+                let (radius, share) = if ring == 0 { (None, 0.0) } else { rings[ring - 1] };
+                let (rho, half) = (radius.unwrap_or(self.seat_r), 0.5 * (phi[k] + phi[k + 1]));
+                let on_circle = [rho * half.cos(), rho * half.sin()];
+                [0, 1].map(|c| on_edge[c] + share * (on_circle[c] - on_edge[c]))
+            };
+            let average = |a: [f64; 2], b: [f64; 2]| [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
+            let mut curved: Vec<([(usize, usize); 2], [f64; 2])> = Vec::new();
+            for ring in 0..rings.len() {
+                for k in 0..=n {
+                    curved.push(([(ring, k), (ring + 1, k)], average(place(ring, k), place(ring + 1, k))));
+                    if k < n {
+                        let (inner, outer) = (side_mid(ring + 1, k), side_mid(ring, k));
+                        curved.push(([(ring + 1, k), (ring + 1, k + 1)], inner));
+                        curved.push(([(ring, k), (ring + 1, k + 1)], average(inner, outer)));
+                        curved.push(([(ring, k + 1), (ring + 1, k)], average(inner, outer)));
+                    }
+                }
+            }
+            let apart = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+            let mut mids: HashMap<[(usize, usize); 2], [f64; 2]> = HashMap::new();
+            for (mut ends, [inward, off]) in curved {
+                ends.sort_by_key(|&(ring, k)| order(ring, k));
+                let (radial, tangent) = (-inward, side * off);
+                mids.insert(ends, [axis[0] + radial * cos - tangent * sin, axis[1] + radial * sin + tangent * cos]);
+            }
+            for ring in 0..rings.len() {
+                for k in 0..n {
+                    let (a, b, c, d) = ((ring, k), (ring, k + 1), (ring + 1, k + 1), (ring + 1, k));
+                    let shorter = apart(place(a.0, a.1), place(c.0, c.1)) <= apart(place(b.0, b.1), place(d.0, d.1));
+                    let triangles = if shorter { [[a, b, c], [a, c, d]] } else { [[a, b, d], [b, c, d]] };
+                    for mut tri in triangles {
+                        tri.sort_by_key(|&(ring, k)| order(ring, k));
+                        for iz in 0..z.len() - 1 {
+                            let low = tri.map(|(ring, k)| nodes[iz][ring][k]);
+                            let high = tri.map(|(ring, k)| nodes[iz + 1][ring][k]);
+                            for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+                                if let Some(&[x, y]) = mids.get(&[tri[i], tri[j]]) {
+                                    builder.set_mid_node(low[i], low[j], x, y);
+                                    builder.set_mid_node(high[i], high[j], x, y);
+                                    builder.set_mid_node(low[i], high[j], x, y);
+                                }
+                            }
+                            builder.emit_tet(low[0], low[1], low[2], high[2]);
+                            builder.emit_tet(low[0], low[1], high[1], high[2]);
+                            builder.emit_tet(low[0], high[0], high[1], high[2]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Growth of the elements away from the nut seat edge: gentle when it is refined, else even.
+fn config_growth(seat_size: f64) -> f64 {
+    if seat_size > 0.0 { 1.6 } else { 1.3 }
+}
+
+/// Where to put lines between 0 and `length` so that elements start at `size` and grow by `growth`:
+/// the inner lines only, as shares of the length.
+fn graded_shares(length: f64, size: f64, growth: f64) -> Vec<f64> {
+    let mut n = 1;
+    while size * (growth.powi(n) - 1.0) / (growth - 1.0) < 0.8 * length {
+        n += 1;
+    }
+    let all = growth.powi(n) - 1.0;
+    (1..n).map(|i| (growth.powi(i) - 1.0) / all).collect()
+}
+
 /// Meshes the space between two layers of nodes `[ir][it]`, over the radial cells both have.
 fn emit_slab(builder: &mut Tet10Builder, lower: &[Vec<u32>], upper: &[Vec<u32>], n_theta: usize) {
+    emit_ring_slab(builder, lower, upper, n_theta, None);
+}
+
+/// As `emit_slab`, leaving out the zones round the bolt holes.
+fn emit_ring_slab(
+    builder: &mut Tet10Builder,
+    lower: &[Vec<u32>],
+    upper: &[Vec<u32>],
+    n_theta: usize,
+    holes: Option<&BoltHoleZone>,
+) {
     for ir in 0..lower.len().min(upper.len()) - 1 {
         for it in 0..n_theta {
+            if holes.is_some_and(|h| h.covers_cell(ir, it)) {
+                continue;
+            }
             let it_next = (it + 1) % lower[ir].len();
             builder.emit_hex([
                 lower[ir][it],
@@ -919,6 +1276,8 @@ fn emit_raised_face(
 }
 
 struct BuiltBody {
+    /// Radius of the nut seats; smaller than the nut where they would not fit.
+    seat_r: f64,
     socket: Option<SwGapMetadata>,
     /// Layers through the hub wall and through the ring thickness.
     wall_layers: usize,
@@ -949,6 +1308,54 @@ fn build_flange_body(
     }
 }
 
+/// Outside radius of the meshed raised face. The rim outside the gasket carries no load, so where it
+/// reaches under the nut seats it is cut back to make room for the elements round the bolt holes.
+fn raised_face_edge_m(config: &FlangeMeshConfig) -> f64 {
+    let spec = &config.geometry;
+    let edge = 0.5 * spec.raised_face_od_m;
+    match &config.gasket {
+        Some(g) if config.mesh_bolt_holes => {
+            let clear = 0.5 * spec.bolt_circle_c_m - 1.3 * bolt_seat_radius(spec);
+            edge.min(clear.max(0.5 * g.gasket_od_m))
+        }
+        _ => edge,
+    }
+}
+
+/// Adds the lines the size field asks for. The zones round the bolt holes have their own element sizes.
+fn refine_radii(config: &FlangeMeshConfig, field: &SizeField, radii: &[f64]) -> Vec<f64> {
+    if !config.mesh_bolt_holes {
+        return field.refine(radii);
+    }
+    let inside = 0.5 * config.geometry.bolt_circle_c_m - HOLE_ZONE_WANTED * bolt_seat_radius(&config.geometry);
+    let zone = radii.iter().position(|&r| r >= inside - 1e-6).unwrap_or(0);
+    let mut out = field.refine(&radii[..=zone]);
+    out.extend(&radii[zone + 1..]);
+    out
+}
+
+/// The bolt hole zones, if they are to be meshed.
+fn bolt_hole_zone(
+    config: &FlangeMeshConfig,
+    radii: &[f64],
+    r_hub: f64,
+    sector_angle_rad: f64,
+    n_theta: usize,
+) -> Result<Option<BoltHoleZone>, FlangeMeshError> {
+    if !config.mesh_bolt_holes {
+        return Ok(None);
+    }
+    let spec = &config.geometry;
+    let half_pitch = PI / spec.bolt_count.max(4) as f64;
+    let steps = (half_pitch / sector_angle_rad * n_theta as f64).round() as usize;
+    let face = if spec.raised_face_height_m > 1e-5 { raised_face_edge_m(config) } else { 0.0 };
+    let gasket = config.gasket.as_ref().map_or(0.0, |g| 0.5 * g.gasket_od_m);
+    // Merged mesh lines may lie a little inside the edge they stand for.
+    let line = |r: f64| radii[find_station_idx(radii, r)];
+    let limit = [r_hub, face, gasket].map(line).into_iter().fold(0.0, f64::max);
+    BoltHoleZone::new(config, radii, limit, half_pitch, steps).map(Some)
+}
+
 // ---------- Weld Neck (WN) Structured Conformal Builder ----------
 
 fn build_weld_neck_mesh(
@@ -970,7 +1377,7 @@ fn build_weld_neck_mesh(
     // The neck stands on the ring back up to the fillet toe.
     let r_hub_base = r_hub_corner + fillet.map_or(0.0, |f| f.toe);
     let r_pipe_od = r_i + spec.hub_small_g0_m;
-    let r_rf = (0.5 * spec.raised_face_od_m).clamp(r_i + 1e-3, 0.5 * spec.outside_diameter_a_m);
+    let r_rf = raised_face_edge_m(config).clamp(r_i + 1e-3, 0.5 * spec.outside_diameter_a_m);
     let r_c = 0.5 * spec.bolt_circle_c_m;
     let r_a = 0.5 * spec.outside_diameter_a_m;
     let h_rf = spec.raised_face_height_m.max(0.0);
@@ -997,19 +1404,23 @@ fn build_weld_neck_mesh(
         }
     }
     let bolt_half = (0.65 * spec.bolt_nominal_dia_m).max(0.5 * spec.bolt_hole_dia_m);
-    if r_c - bolt_half > r_hub_base + 1e-3 {
-        r_anchors.push((r_c - bolt_half, StationRank::Filler));
-    }
-    r_anchors.push((r_c, StationRank::Filler));
-    if r_c + bolt_half < r_a - 1e-3 {
-        r_anchors.push((r_c + bolt_half, StationRank::Filler));
+    if config.mesh_bolt_holes {
+        r_anchors.extend(BoltHoleZone::stations(spec).into_iter().filter(|s| s.0 > r_hub_base + 1e-3 && s.0 < r_a - 1e-3));
+    } else {
+        if r_c - bolt_half > r_hub_base + 1e-3 {
+            r_anchors.push((r_c - bolt_half, StationRank::Filler));
+        }
+        r_anchors.push((r_c, StationRank::Filler));
+        if r_c + bolt_half < r_a - 1e-3 {
+            r_anchors.push((r_c + bolt_half, StationRank::Filler));
+        }
     }
     r_anchors.push((r_a, StationRank::Edge));
     r_anchors.extend(sizes.seat_edges.iter().map(|&r| (r, StationRank::Edge)));
 
     let min_r_sep = (0.0015_f64).min(0.25 * spec.hub_small_g0_m);
     let r_ring = build_sorted_stations(&r_anchors, edge_merge_m(r_rf, sector_angle_rad / n_theta as f64), min_r_sep, 0.004);
-    let r_ring = sizes.radial.refine(&r_ring);
+    let r_ring = refine_radii(config, &sizes.radial, &r_ring);
     let idx_hub = find_station_idx(&r_ring, r_hub_base);
     if idx_hub < MIN_THROUGH_WALL_LAYERS {
         return Err(FlangeMeshError::BuildFailed(
@@ -1017,6 +1428,7 @@ fn build_weld_neck_mesh(
         ));
     }
     let idx_rf = find_station_idx(&r_ring, r_rf);
+    let holes = bolt_hole_zone(config, &r_ring, r_hub_base, sector_angle_rad, n_theta)?;
 
     // 2. Axial stations: [optional RF] -> [Flange Ring] -> [Hub fillet] -> [Tapered Hub] -> [Pipe Stub]
     let z_top = z_back + spec.hub_length_h_m;
@@ -1032,7 +1444,7 @@ fn build_weld_neck_mesh(
     // Allocate flange ring axial layers
     let mut ring_layers: Vec<Vec<Vec<u32>>> = Vec::with_capacity(z_ring.len());
     for &z in &z_ring {
-        ring_layers.push(builder.alloc_grid_layer(&r_ring, &thetas, z));
+        ring_layers.push(builder.alloc_ring_layer(&r_ring, &thetas, z, holes.as_ref(), 0));
     }
 
     // Optional Raised Face connecting conformally to ring_layers[0][0..=idx_rf]
@@ -1040,7 +1452,10 @@ fn build_weld_neck_mesh(
         emit_raised_face(builder, &r_ring[..=idx_rf], &thetas, h_rf, &ring_layers[0], &sizes.ring_axial, n_theta);
     }
     for w in ring_layers.windows(2) {
-        emit_slab(builder, &w[0], &w[1], n_theta);
+        emit_ring_slab(builder, &w[0], &w[1], n_theta, holes.as_ref());
+    }
+    if let Some(h) = &holes {
+        h.emit(builder, &ring_layers, &z_ring, n_theta);
     }
 
     // Hub and pipe share the base layer with the ring back; every layer keeps the same share of the wall.
@@ -1081,7 +1496,8 @@ fn build_weld_neck_mesh(
         emit_slab(builder, &w[0], &w[1], n_theta);
     }
 
-    Ok(BuiltBody { socket: None, wall_layers: idx_hub, ring_layers: z_ring.len() - 1 })
+    let seat_r = holes.map_or(bolt_seat_radius(spec), |h| h.seat_r);
+    Ok(BuiltBody { seat_r, socket: None, wall_layers: idx_hub, ring_layers: z_ring.len() - 1 })
 }
 
 // ---------- Socket Weld (SW) Explicit Un-Fused Gap + External Fillet Collar Builder ----------
@@ -1120,7 +1536,7 @@ fn build_socket_weld_mesh(
         ));
     }
     let r_hub_od = r_sw + spec.hub_large_g1_m;
-    let r_rf = (0.5 * spec.raised_face_od_m).clamp(r_i + 1e-3, 0.5 * spec.outside_diameter_a_m);
+    let r_rf = raised_face_edge_m(config).clamp(r_i + 1e-3, 0.5 * spec.outside_diameter_a_m);
     let r_c = 0.5 * spec.bolt_circle_c_m;
     let r_a = 0.5 * spec.outside_diameter_a_m;
 
@@ -1184,23 +1600,28 @@ fn build_socket_weld_mesh(
         }
     }
     let bolt_half = (0.65 * spec.bolt_nominal_dia_m).max(0.5 * spec.bolt_hole_dia_m);
-    if r_c - bolt_half > r_hub_od + 1e-3 {
-        r_anchors.push((r_c - bolt_half, StationRank::Filler));
-    }
-    r_anchors.push((r_c, StationRank::Filler));
-    if r_c + bolt_half < r_a - 1e-3 {
-        r_anchors.push((r_c + bolt_half, StationRank::Filler));
+    if config.mesh_bolt_holes {
+        r_anchors.extend(BoltHoleZone::stations(spec).into_iter().filter(|s| s.0 > r_hub_od + 1e-3 && s.0 < r_a - 1e-3));
+    } else {
+        if r_c - bolt_half > r_hub_od + 1e-3 {
+            r_anchors.push((r_c - bolt_half, StationRank::Filler));
+        }
+        r_anchors.push((r_c, StationRank::Filler));
+        if r_c + bolt_half < r_a - 1e-3 {
+            r_anchors.push((r_c + bolt_half, StationRank::Filler));
+        }
     }
     r_anchors.push((r_a, StationRank::Edge));
     r_anchors.extend(sizes.seat_edges.iter().map(|&r| (r, StationRank::Edge)));
 
     let min_r_sep = (0.0010_f64).min(0.25 * spec.hub_small_g0_m);
     let r_flange = build_sorted_stations(&r_anchors, edge_merge_m(r_rf, sector_angle_rad / n_theta as f64), min_r_sep, 0.004);
-    let r_flange = sizes.radial.refine(&r_flange);
+    let r_flange = refine_radii(config, &sizes.radial, &r_flange);
     let idx_sw = find_station_idx(&r_flange, r_sw);
     let idx_weld_od = find_station_idx(&r_flange, r_weld_od);
     let idx_hub_od = find_station_idx(&r_flange, r_hub_od);
     let idx_rf = find_station_idx(&r_flange, r_rf);
+    let holes = bolt_hole_zone(config, &r_flange, r_hub_od, sector_angle_rad, n_theta)?;
 
     // Axial stations in Flange Ring: split cleanly at z_cb_bottom if counterbore enters ring
     let cb_in_ring = z_cb_bottom < z_ring_back - 1e-4;
@@ -1226,7 +1647,19 @@ fn build_socket_weld_mesh(
     let mut ring_layers: Vec<(usize, Vec<Vec<u32>>)> = Vec::with_capacity(z_ring_pts.len());
     for (iz, &z) in z_ring_pts.iter().enumerate() {
         let r_start = if cb_in_ring && iz > idx_z_cb_ring { idx_sw } else { 0 };
-        ring_layers.push((r_start, builder.alloc_grid_layer(&r_flange[r_start..], &thetas, z)));
+        ring_layers.push((r_start, builder.alloc_ring_layer(&r_flange[r_start..], &thetas, z, holes.as_ref(), r_start)));
+    }
+    if let Some(h) = &holes {
+        // The zones lie outside the counterbore; pad the counterbored layers back to all radial lines.
+        let full: Vec<Vec<Vec<u32>>> = ring_layers
+            .iter()
+            .map(|(start, grid)| {
+                let mut lines = vec![vec![NO_NODE; n_ang_verts]; *start];
+                lines.extend(grid.iter().cloned());
+                lines
+            })
+            .collect();
+        h.emit(builder, &full, &z_ring_pts, n_theta);
     }
 
     let mut cb_bottom_nodes = HashSet::new();
@@ -1251,7 +1684,7 @@ fn build_socket_weld_mesh(
         for ir_abs in r_lo..(r_flange.len() - 1) {
             let i0 = ir_abs - s0;
             let i1 = ir_abs - s1;
-            for it in 0..n_theta {
+            for it in (0..n_theta).filter(|&it| !holes.is_some_and(|h| h.covers_cell(ir_abs, it))) {
                 let it_next = (it + 1) % n_ang_verts;
                 let h = [
                     g0[i0][it],
@@ -1474,7 +1907,8 @@ fn build_socket_weld_mesh(
         cb_bottom_nodes,
         root_notch_nodes,
     };
-    Ok(BuiltBody { socket: Some(socket), wall_layers: idx_hub_od - idx_sw, ring_layers: z_ring_pts.len() - 1 })
+    let seat_r = holes.map_or(bolt_seat_radius(spec), |h| h.seat_r);
+    Ok(BuiltBody { seat_r, socket: Some(socket), wall_layers: idx_hub_od - idx_sw, ring_layers: z_ring_pts.len() - 1 })
 }
 
 // ---------- Exterior Skin, Conformance Audit & NamedRegionSet Extraction ----------
@@ -1676,13 +2110,13 @@ pub fn generate_flange_tet10_mesh(
     let resolved_sector = select_flange_sector_mode(config.sector_mode, &config.load_hint);
     let ang = resolve_density_params(config.density).3;
     let (sector_angle_rad, n_theta, periodic) =
-        resolve_angular_grid(spec, resolved_sector, ang);
+        resolve_angular_grid(spec, resolved_sector, ang, config.mesh_bolt_holes);
 
     let req_decay = compute_pipe_decay_length_m(spec);
     let stub_len = config.pipe_stub_length_m.unwrap_or(req_decay).max(req_decay);
 
     let mut builder = Tet10Builder::new();
-    let BuiltBody { socket: sw_meta, wall_layers, ring_layers } =
+    let BuiltBody { seat_r: bolt_spot_rad, socket: sw_meta, wall_layers, ring_layers } =
         build_flange_body(&mut builder, config, n_theta, sector_angle_rad, periodic)?;
 
     let (ext_faces, non_conforming, min_sj, inverted) = extract_exterior_tri6_and_audit(&builder);
@@ -1721,7 +2155,6 @@ pub fn generate_flange_tet10_mesh(
         ),
     };
     let r_c = 0.5 * spec.bolt_circle_c_m;
-    let bolt_spot_rad = bolt_seat_radius(spec);
     let bolt_pitch_rad = 2.0 * PI / (spec.bolt_count.max(4) as f64);
 
     let mut wetted_bore = Vec::new();
@@ -1778,7 +2211,13 @@ pub fn generate_flange_tet10_mesh(
             let nearest_k = (f.centroid_theta / bolt_pitch_rad).round();
             let bolt_th = nearest_k * bolt_pitch_rad;
             let arc_dist = r_c * (f.centroid_theta - bolt_th).abs();
-            if dr.hypot(arc_dist) <= bolt_spot_rad * 1.35 || dr <= bolt_spot_rad {
+            if config.mesh_bolt_holes {
+                let (sin, cos) = bolt_th.sin_cos();
+                let on_seat = |p: &[f64; 3]| (p[0] - r_c * cos).hypot(p[1] - r_c * sin) <= bolt_spot_rad + 1e-6;
+                if f.corner_xyz.iter().all(on_seat) {
+                    bolt_spots.push(f);
+                }
+            } else if dr.hypot(arc_dist) <= bolt_spot_rad * 1.35 || dr <= bolt_spot_rad {
                 bolt_spots.push(f);
             }
         }
@@ -1937,7 +2376,9 @@ pub fn generate_flange_tet10_mesh(
 
     // --- Pre-Placed ASME VIII-2 Part 5 Stress Classification Lines (SCLs) ---
     let mut part5_scls = Vec::new();
-    let r_ring_mid = 0.5 * (r_i + spec.hub_large_g1_m + r_c);
+    // Between the hub and the bolt circle, or the edge of the hole where there is one.
+    let r_span = if config.mesh_bolt_holes { r_c - 0.5 * spec.bolt_hole_dia_m } else { r_c };
+    let r_ring_mid = 0.5 * (r_i + spec.hub_large_g1_m + r_span);
     let ring_scl = Part5SclPath {
         id: "SCL_RING_MIDPLANE".into(),
         description: "Flange ring through-thickness bending/radial SCL at mid-span between hub and bolt circle.".into(),
@@ -2164,6 +2605,13 @@ mod tests {
             select_flange_sector_mode(FlangeSectorMode::Auto, &torsion),
             ResolvedSectorMode::FullModel360
         );
+
+        for (shear_x_n, shear_y_n, expected) in
+            [(500.0, 0.0, ResolvedSectorMode::HalfModel180), (0.0, 500.0, ResolvedSectorMode::FullModel360)]
+        {
+            let shear = FlangeLoadSymmetryHint { shear_x_n, shear_y_n, ..axi };
+            assert_eq!(select_flange_sector_mode(FlangeSectorMode::Auto, &shear), expected);
+        }
     }
 
     #[test]
@@ -2192,6 +2640,7 @@ mod tests {
                 pipe_stub_length_m: None,
                 wasm_memory_budget_bytes: None,
                 local_refinement: None,
+                mesh_bolt_holes: false,
             })
             .expect("WN Tet10 mesh generation should succeed");
 
@@ -2266,6 +2715,7 @@ mod tests {
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
             local_refinement: None,
+            mesh_bolt_holes: false,
         })
         .expect("SW Tet10 mesh generation should succeed");
 
@@ -2309,6 +2759,7 @@ mod tests {
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
             local_refinement: local,
+            mesh_bolt_holes: false,
         }
     }
 
@@ -2346,7 +2797,8 @@ mod tests {
                 let est = estimate_flange_tet10_memory(&config);
                 assert_eq!((est.estimated_tet10_count, est.estimated_node_count), (q.tet10_count, q.node_count));
                 let region = mesh.named_regions.iter().find(|r| r.name == "gasket_contact_band").unwrap();
-                assert_eq!(est.estimated_gasket_node_count, region.node_indices.len());
+                let mid_sides: HashSet<u32> = region.tri6_indices.chunks_exact(6).flat_map(|f| f[3..].iter().copied()).collect();
+                assert_eq!(est.estimated_gasket_node_count, mid_sides.len());
 
                 // Mesh lines on the front and back of the ring, theta = 0. Quadratic elements have a
                 // node half way, so nodes are half an element apart.
@@ -2432,6 +2884,7 @@ mod tests {
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: Some(512 * 1024 * 1024), // tight 512 MiB cap
             local_refinement: None,
+            mesh_bolt_holes: false,
         });
 
         assert!(!est.fits_browser_wasm_budget);
@@ -2462,6 +2915,7 @@ mod tests {
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
             local_refinement: None,
+            mesh_bolt_holes: false,
         })
         .expect("2\" Cl 1500 SW thick-hub mesh should succeed");
 
@@ -2469,5 +2923,105 @@ mod tests {
         assert_eq!(mesh.quality_audit.non_conforming_interior_face_count, 0);
         assert_eq!(mesh.quality_audit.sw_gap_verified_unfused, Some(true));
         assert!(mesh.quality_audit.all_required_regions_non_empty);
+    }
+
+    /// Every database flange with its standard gasket.
+    fn catalog_configs(sector_mode: FlangeSectorMode, mesh_bolt_holes: bool) -> Vec<(String, FlangeMeshConfig)> {
+        crate::flange_db::list_catalog_presets()
+            .into_iter()
+            .map(|p| {
+                let geometry =
+                    resolve_catalog_flange(p.standard, p.flange_type, &p.nps_inch, p.pressure_class, PipeSchedule::Sch40Std, None)
+                        .unwrap();
+                let config = FlangeMeshConfig {
+                    geometry,
+                    gasket: Some(sample_gasket(p.gasket_id_mm * 1e-3, p.gasket_od_mm * 1e-3)),
+                    sector_mode,
+                    load_hint: FlangeLoadSymmetryHint::default(),
+                    density: FlangeMeshDensity::Coarse,
+                    pipe_stub_length_m: None,
+                    wasm_memory_budget_bytes: None,
+                    local_refinement: None,
+                    mesh_bolt_holes,
+                };
+                (format!("{:?} {:?} NPS {} Class {}", p.standard, p.flange_type, p.nps_inch, p.pressure_class), config)
+            })
+            .collect()
+    }
+
+    fn volume_m3(mesh: &FlangeTet10Mesh) -> f64 {
+        // Exact for straight-edged elements; the mid-edge nodes add the curvature through the quadratic map.
+        let node = |n: u32| {
+            let i = 3 * n as usize;
+            [mesh.node_coords_f64[i], mesh.node_coords_f64[i + 1], mesh.node_coords_f64[i + 2]]
+        };
+        mesh.tet10_conn
+            .chunks_exact(10)
+            .map(|t| {
+                let p: Vec<[f64; 3]> = t.iter().map(|&n| node(n)).collect();
+                // 4-point Gauss rule of the Jacobian determinant.
+                let (a, b) = (0.585_410_196_624_968_5, 0.138_196_601_125_010_5);
+                (0..4)
+                    .map(|g| {
+                        let l: [f64; 4] = std::array::from_fn(|i| if i == g { a } else { b });
+                        0.25 / 6.0 * jacobian_tet10(&p, l)
+                    })
+                    .sum::<f64>()
+            })
+            .sum()
+    }
+
+    /// Elements whose curved sides fold over at a corner.
+    fn folded(mesh: &FlangeTet10Mesh) -> usize {
+        mesh.tet10_conn
+            .chunks_exact(10)
+            .filter(|t| {
+                let p: Vec<[f64; 3]> =
+                    t.iter().map(|&n| std::array::from_fn(|c| mesh.node_coords_f64[3 * n as usize + c])).collect();
+                (0..4).any(|i| jacobian_tet10(&p, std::array::from_fn(|j| f64::from(i == j))) <= 0.0)
+            })
+            .count()
+    }
+
+    fn jacobian_tet10(p: &[[f64; 3]], l: [f64; 4]) -> f64 {
+        // dN/dL for corners and mid-edges in the Gmsh order.
+        let pairs = [(0, 1), (1, 2), (2, 0), (0, 3), (2, 3), (1, 3)];
+        let mut d = [[0.0; 3]; 4];
+        for i in 0..4 {
+            for c in 0..3 {
+                d[i][c] += (4.0 * l[i] - 1.0) * p[i][c];
+            }
+        }
+        for (m, &(i, j)) in pairs.iter().enumerate() {
+            for c in 0..3 {
+                d[i][c] += 4.0 * l[j] * p[4 + m][c];
+                d[j][c] += 4.0 * l[i] * p[4 + m][c];
+            }
+        }
+        det6v(d[0], d[1], d[2], d[3])
+    }
+
+    #[test]
+    fn bolt_holes_are_cut_out_of_every_database_flange() {
+        for (name, config) in catalog_configs(FlangeSectorMode::SingleBoltHalfSector, true) {
+            let holed = generate_flange_tet10_mesh(&config).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let q = &holed.quality_audit;
+            assert_eq!((q.inverted_tet_count, q.non_conforming_interior_face_count), (0, 0), "{name}");
+            let estimate = &holed.memory_estimate;
+            assert_eq!((estimate.estimated_node_count, estimate.estimated_tet10_count), (q.node_count, q.tet10_count), "{name}");
+            let solid = generate_flange_tet10_mesh(&FlangeMeshConfig { mesh_bolt_holes: false, ..config.clone() }).unwrap();
+            assert_eq!(folded(&holed), 0, "{name}");
+            let g = &config.geometry;
+            let half_hole = 0.5 * PI * (0.5 * g.bolt_hole_dia_m).powi(2) * g.ring_thickness_t_m;
+            let cut = volume_m3(&solid) - volume_m3(&holed);
+            // The rim of the raised face makes way for the nut seat where it would come too near the hole.
+            let trimmed = raised_face_edge_m(&config) < 0.5 * g.raised_face_od_m - 1e-6;
+            let most = if trimmed { 1.10 } else { 1.01 };
+            assert!((0.97..most).contains(&(cut / half_hole)), "{name}: cut {cut} for half a hole of {half_hole}");
+            let seat = holed.named_regions.iter().find(|r| r.name == "bolt_bearing_spots").unwrap();
+            let ring = 0.5 * PI * (bolt_seat_radius(g).powi(2) - (0.5 * g.bolt_hole_dia_m).powi(2));
+            // The seat is smaller where the hub or the raised face leaves no room for a full nut.
+            assert!((0.6..1.12).contains(&(seat.area_m2 / ring)), "{name}: seat {} for {ring}", seat.area_m2);
+        }
     }
 }
