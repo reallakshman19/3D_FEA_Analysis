@@ -1,4 +1,4 @@
-import {dotVec3,subVec3,shoeArrangementPlates,shoePlateBounds,shoeLineCentroid,type FeaResultPayload,type ShoeMeshProfile,type ShoeStudyResult,type ShoeStudySettings,type ShoeWeldStation,type Vec3,type VolumeMeshPayload} from "@g3d/core-contracts";
+import {dotVec3,subVec3,shoePlates,shoePad,shoePlateBounds,shoeLineCentroid,type FeaResultPayload,type ShoeMeshProfile,type ShoeStudyResult,type ShoeStudySettings,type ShoeWeldStation,type Vec3,type VolumeMeshPayload} from "@g3d/core-contracts";
 
 type Row=NonNullable<ShoeStudyResult["hotSpots"]>[number];
 type Face="top"|"bottom";
@@ -17,8 +17,8 @@ function project(raw:Float32Array,i:number,v:Vec3){
 }
 export function unpaddedShoeStations(p:ShoeMeshProfile,xs:number[],ss:number[],requested?:ShoeWeldStation[]):ShoeWeldStation[]{
  const d=p.dimensions,R=p.innerRadiusM+p.hostThicknessM/2,t=p.hostThicknessM,leg=d.weldLegM,xc=p.lengthM/2;
- if(!d.arrangement)return [];
- const plates=shoeArrangementPlates(d,d.arrangement),arc=(z:number)=>R*Math.asin(z/R);
+ if(!d.arrangement||shoePad(d))return []; // Stations assume plates welded straight to the pipe.
+ const plates=shoePlates(d),arc=(z:number)=>R*Math.asin(z/R);
  const boxes:Box[]=plates.map(a=>a.kind==="web"?{x0:xc+a.xM-a.lengthM/2,x1:xc+a.xM+a.lengthM/2,s0:arc(a.zM)-a.thicknessM/2,s1:arc(a.zM)+a.thicknessM/2}:{x0:xc+a.xM-a.thicknessM/2,x1:xc+a.xM+a.thicknessM/2,s0:arc(a.zM-a.lengthM/2),s1:arc(a.zM+a.lengthM/2)});
  const margin=leg+t,eps=2e-6,mid=(a:number,b:number)=>(a+b)/2,between=(v:number,a:number,b:number)=>v>a+margin&&v<b-margin;
  const points=(r:ShoeWeldStation)=>[.4,1].map(f=>[r.toeXM+(r.component==="axial"?r.sign*f*t:0),r.toeArcM+(r.component==="hoop"?r.sign*f*t:0)] as Pair);
@@ -85,7 +85,7 @@ export function sampleUnpaddedShoeStress(p:ShoeMeshProfile,s:ShoeStudySettings,m
    if(w>1e-10){if(!v||v.count<=0)return null;value+=w*v[face][n]/v.count;weight+=w;}
   }return weight>0?value/weight:null;
  };
- const plates=shoeArrangementPlates(p.dimensions,p.dimensions.arrangement),b=shoePlateBounds(plates),centroid=shoeLineCentroid(plates)[0]+p.lengthM/2,left=b.xMin+p.lengthM/2,right=b.xMax+p.lengthM/2;
+ const plates=shoePlates(p.dimensions),b=shoePlateBounds(plates),centroid=shoeLineCentroid(plates)[0]+p.lengthM/2,left=b.xMin+p.lengthM/2,right=b.xMax+p.lengthM/2;
  const ringKeys=[...rings.keys()].sort((a,b)=>a-b),nearest=(x:number)=>ringKeys.reduce((a,v)=>Math.abs(v-x)<Math.abs(a-x)?v:a,ringKeys[0]);
  const spans=[[nearest(left/3),nearest(2*left/3)],[nearest(right+(p.lengthM-right)/3),nearest(right+2*(p.lengthM-right)/3)]];
  const beamAt=(x:number,s:number,face:Face):number|null=>{

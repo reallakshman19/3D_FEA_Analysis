@@ -1,11 +1,11 @@
-import {shoeArrangementPlates,shoeLineCentroid,type ShoeMeshProfile,type Vec3} from "@g3d/core-contracts";
+import {shoePlates,shoeLineCentroid,type ShoeMeshProfile,type Vec3} from "@g3d/core-contracts";
 import type {GmshApi} from "./gmshRuntime";
 type Rect={x0:number;x1:number;z0:number;z1:number};
 const dot=(a:readonly number[],b:readonly number[])=>a.reduce((s,v,k)=>s+v*b[k],0);
 
 export function shoePhysicalPlan(p:ShoeMeshProfile){
  const d=p.dimensions;if(!d.arrangement)throw Error("Explicit unpadded shoe required.");
- const L=p.lengthM,ro=p.innerRadiusM+p.hostThicknessM,top=ro+d.heightM,plates=shoeArrangementPlates(d,d.arrangement);
+ const L=p.lengthM,ro=p.innerRadiusM+p.hostThicknessM,top=ro+d.heightM,plates=shoePlates(d);
  const rects:Rect[]=plates.map(a=>{const w=a.kind==="web"?a.lengthM:a.thicknessM,h=a.kind==="web"?a.thicknessM:a.lengthM;
   return {x0:L/2+a.xM-w/2,x1:L/2+a.xM+w/2,z0:a.zM-h/2,z1:a.zM+h/2};});
  const xs=[...new Set(rects.flatMap(a=>[a.x0,a.x1]))].sort((a,b)=>a-b),zs=[...new Set(rects.flatMap(a=>[a.z0,a.z1]))].sort((a,b)=>a-b);

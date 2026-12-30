@@ -28,10 +28,10 @@ export async function exportQuadraticShoe(kernel:SolidKernelPort,doc:Generic3dDo
  if(node?.type!=="boolean"||node.metadata?.pvKind!=="pipe_shoe"||node.modifiers.length||node.transform.position.some(x=>Math.abs(x)>1e-10)||node.transform.rotation.some((x,i)=>Math.abs(x-[0,0,0,1][i])>1e-10)||node.transform.scale.some(x=>Math.abs(x-1)>1e-10))throw Error("Select an unmodified, unrotated, origin-aligned padded Type E physical CAD shoe.");
  (await import("../ui/shoeGeometryMatch")).assertShoeMatchesDimensions(doc,node);
  const material=doc.materials[node.materialId]?.engineering;if(!material)throw Error("Assign engineering elastic material.");
- const profile=(await import("./shoeMeshProfile")).shoeMeshProfile(node)!;
+ const profile=(await import("./shoeMeshProfile")).shoeMeshProfile(node)!,{welds:_welds,...dimensions}=profile.dimensions;
  if(!kernel.exportBRep)throw Error("Lossless CAD export unavailable.");
  const mesher=await loadMesherOnDemand();if(!mesher.meshQuadraticShoe)throw Error("Quadratic shoe mesher unavailable.");
- const mesh=await mesher.meshQuadraticShoe(await kernel.exportBRep(doc,nodeId,"brep"),{innerM:profile.innerRadiusM,outerM:profile.innerRadiusM+profile.hostThicknessM,lengthM:profile.lengthM,dimensions:profile.dimensions,...options});
+ const mesh=await mesher.meshQuadraticShoe(await kernel.exportBRep(doc,nodeId,"brep"),{innerM:profile.innerRadiusM,outerM:profile.innerRadiusM+profile.hostThicknessM,lengthM:profile.lengthM,dimensions,...options});
  const {quadraticShoeDeck}=await import("@g3d/exporter-fea"),d=quadraticShoeDeck(mesh,material);
  return {deck:d.text,receipt:{schema:"g3d-quadratic-shoe-W-export/1",status:"mesh_and_external_deck_only",nodeId,meshSha256:await engineeringSha(mesh),mesh,load:d.load}};
 }

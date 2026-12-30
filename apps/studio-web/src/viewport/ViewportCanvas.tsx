@@ -26,6 +26,7 @@ import {
   type StandardViewPreset,
   type ViewportFeaStyle,
   type ViewportPickHit,
+  type WeldLine,
 } from "@g3d/viewport-gpu";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { historyManager, useSceneStore } from "../state";
@@ -57,6 +58,7 @@ export interface ViewportCanvasHandle {
 export interface ViewportCanvasProps {
   kernel?: SolidKernelPort;
   meshZones?:readonly MeshRefinementZone[];
+  weldLines?:readonly WeldLine[];
   hideViewCube?: boolean;
   onPickSelect?: (hit: ViewportPickHit | null, additive: boolean) => void;
   onFeaPinRequest?: (hit: FeaProbeHit, mesh: VolumeMeshPayload) => void;
@@ -132,11 +134,13 @@ async function syncDocumentToViewport(
 }
 
 export const ViewportCanvas = forwardRef<ViewportCanvasHandle, ViewportCanvasProps>(
-  function ViewportCanvas({ kernel, hideViewCube = false, onPickSelect, onFeaPinRequest, onStatusMessage,meshZones }, ref) {
+  function ViewportCanvas({ kernel, hideViewCube = false, onPickSelect, onFeaPinRequest, onStatusMessage,meshZones,weldLines }, ref) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const engineRef = useRef<ViewportEngine | null>(null);
     const zonesRef=useRef(meshZones);
     useEffect(()=>{zonesRef.current=meshZones;engineRef.current?.setMeshZones(meshZones??[]);},[meshZones]);
+    const weldsRef=useRef(weldLines);
+    useEffect(()=>{weldsRef.current=weldLines;engineRef.current?.setWeldLines(weldLines??[]);},[weldLines]);
     const viewCubeRef = useRef<ViewCubeHandle | null>(null);
     const statsHudRef = useRef<HTMLDivElement | null>(null);
     const hoverHudRef = useRef<HTMLSpanElement | null>(null);
@@ -276,7 +280,7 @@ export const ViewportCanvas = forwardRef<ViewportCanvasHandle, ViewportCanvasPro
           });
 
           if (disposed) { engine.dispose(); return; }
-          engineRef.current = engine;engine.setMeshZones(zonesRef.current??[]);
+          engineRef.current = engine;engine.setMeshZones(zonesRef.current??[]);engine.setWeldLines(weldsRef.current??[]);
           const initialDoc = useSceneStore.getState().document;
           if (initialDoc.activeCamera) engine.setCamera(initialDoc.activeCamera);
           void syncDocumentToViewport(engine, kernel, initialDoc, syncedIds, nodeSignatures, syncAbort.signal, onStatusRef.current);

@@ -1,4 +1,4 @@
-import {shoeArrangementPlates,shoePlateBounds,type FeaMeshSettings,type ShoeMeshProfile,type Vec3,type VolumeMeshPayload,type PhysicalGroupSet} from "@g3d/core-contracts";
+import {shoePlates,shoePad,shoePlateBounds,type FeaMeshSettings,type ShoeMeshProfile,type Vec3,type VolumeMeshPayload,type PhysicalGroupSet} from "@g3d/core-contracts";
 import {projectCylinderZones,addSpanKeys,spanSize} from "./structuredZoneSizing";
 import {inspectShellTopology} from "./shellTopology";
 import {shoePlateLevels} from "./shoeShellMesh";
@@ -7,7 +7,8 @@ import {shoePlateLevels} from "./shoeShellMesh";
 export function unpaddedShoeShellMesh(p:ShoeMeshProfile,s:FeaMeshSettings):VolumeMeshPayload{
  const d=p.dimensions,t=p.hostThicknessM,R=p.innerRadiusM+t/2,L=p.lengthM,xc=L/2,top=R+t/2+d.heightM;
  if(!d.arrangement)throw Error("Unpadded shoe arrangement required.");
- const plates=shoeArrangementPlates(d,d.arrangement),b=shoePlateBounds(plates),seam=Math.PI*R,arc=(z:number)=>R*Math.asin(z/R),zAt=(ss:number)=>R*Math.sin(ss/R);
+ if(shoePad(d))throw Error("Shell FE cannot model a pad on this shoe layout yet.");
+ const plates=shoePlates(d),b=shoePlateBounds(plates),seam=Math.PI*R,arc=(z:number)=>R*Math.asin(z/R),zAt=(ss:number)=>R*Math.sin(ss/R);
  if(!(b.xMin+xc>0&&b.xMax+xc<L&&Math.max(Math.abs(b.zMin),Math.abs(b.zMax))<.9*R))throw Error("Unpadded shoe exceeds source carrier shell span.");
  const coarse=s.maxElementSizeM??Math.min(R*.2,.04),fine=s.localJunctionElementSizeM??Math.min(t*.5,coarse);
  if(!(fine>0&&coarse>=fine))throw Error("Invalid shoe mesh sizes.");
