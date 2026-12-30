@@ -3,6 +3,7 @@ import {exportQuadraticSpool,inspectQuadraticCad,exportQuadraticShoe,exportQuadr
 import {sampleTrunnionHotspots} from "./trunnionHotspotSampling";
 import {closedTrunnionProjection} from "./trunnionShellRoute";
 import {shoeMeshProfile} from "./shoeMeshProfile";
+import {assertShoeMatchesDimensions} from "../ui/shoeGeometryMatch";
 import {sampleBranchStress} from "./branchStressSampling";
 import {
   validateSkirtJunctionMesh,validatePhysicalSectorStudy,validatePhysicalSectorMesh,skirtImposedTemperature,validateSkirtBenchmark,createCancelToken,attachmentGeometryKey,projectHarmonicAmplitude,measureBranchFlex,measureBearing,meshZoneGeometryKey,validateMeshZone,
@@ -119,6 +120,8 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
         if(nozzleProfile&&study.branchFlex?.connection==="branch"&&(isGeneralShell||study.meshSettings.elementOrder===2))nozzleProfile.exactBranchMidsurface=true;
         if(nozzleProfile&&isGeneralShell&&(!nozzleProfile.padThicknessM||nozzleProfile.padUnrolledWidthM))nozzleProfile.trunnionProjectionM=closedTrunnionProjection(targetNode,study);
         if(isGeneralShell&&nozzleProfile?.padUnrolledWidthM&&!nozzleProfile.trunnionProjectionM)throw Error("Wrapped-pad shell FE requires centred hollow trunnion with source end/cap groups and cap wrench; other load configurations require qualification.");
+        // Shell mesh, shoe loads and stress stations come from the dimensions, not the drawn plates.
+        if(isGeneralShell||study.shoeStudy)assertShoeMatchesDimensions(doc,targetNode);
         const shoeProfile=shoeMeshProfile(targetNode);
         if(shoeProfile?.dimensions.arrangement&&!isGeneralShell&&study.meshSettings.elementOrder!==2)throw Error("Unpadded physical shoe requires Tet10; Tet4 is not qualified.");
         const curvedProfile=curvedMeshProfile(targetNode,isGeneralShell&&Boolean(study.meshSettings.useEquivalentRigidFootprint));

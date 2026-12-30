@@ -117,6 +117,7 @@ export function PropertiesInspector({
       {/* Domain-Friendly PV & Piping Input Section */}
       {isPvNode && (
         <PvPipingInspectorSection
+          doc={doc}
           node={node}
           material={mat ?? findMaterialPreset("materialId" in node ? node.materialId : "")}
           displayUnit={unit}
