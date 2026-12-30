@@ -1,13 +1,13 @@
 import {useState} from "react";
-import {parseShoe,shoeArrangementPlates,calculateShoeHand,type ShoeHandInput,type ShoeHandPlate,type SolidNode} from "@g3d/core-contracts";
+import {parseShoe,shoePlates,shoePad,calculateShoeHand,type ShoeHandInput,type ShoeHandPlate,type SolidNode} from "@g3d/core-contracts";
 type Numeric=Exclude<keyof ShoeHandInput,"plates"|"pad"|"thermal"|"totalLimit">;
 const fields:Array<[Numeric,string]>=[["outerDiameter","Outside dia mm"],["wall","Nominal wall mm"],["corrosion","Corrosion mm"],["millTolerancePct","Mill tolerance %"],["height","Force height mm"],["leg","Weld leg mm"],["W","W vertical N"],["WL","WL axial N"],["WC","WC across N"],["pressure","Pressure MPa"],["Sc","Cold allowable MPa"],["Sh","Hot allowable MPa"],["factorCold","Cold factor"],["factorHot","Hot factor"],["shoeAllowable","Shoe/weld allowable MPa"]];
 const pfields=["length","width","thickness","millTolerancePct"] as const;
 export default function ShoeEmpiricalPanel({node}:{node:SolidNode}){
  const d=parseShoe(node.metadata?.pvShoe),mm=(x:number)=>1000*x;
- const initPlates=():ShoeHandPlate[]=>d.arrangement?shoeArrangementPlates(d,d.arrangement).map(p=>({kind:p.kind,x:mm(p.xM),z:mm(p.zM),length:mm(p.lengthM),thickness:mm(p.thicknessM),bothFaces:d.arrangement==="A"})):[{kind:"web",x:0,z:0,length:mm(d.webLengthM),thickness:mm(d.webThicknessM)},...[-1,1].map(k=>({kind:"gusset" as const,x:mm(k*d.gussetSpacingM/2),z:0,length:mm(d.gussetSpanM),thickness:mm(d.gussetThicknessM)}))];
+ const initPlates=():ShoeHandPlate[]=>shoePlates(d).map(p=>({kind:p.kind,x:mm(p.xM),z:mm(p.zM),length:mm(p.lengthM),thickness:mm(p.thicknessM),...(d.arrangement?{bothFaces:shoePlates(d).length===1}:{})}));
  const [plates,P]=useState(initPlates),[values,V]=useState<Partial<Record<Numeric,string>>>({outerDiameter:String(mm(Number(node.metadata?.pvIdM)+2*Number(node.metadata?.pvWtM))),wall:String(mm(Number(node.metadata?.pvWtM))),height:String(mm(d.heightM)),leg:String(mm(d.weldLegM))});
- const [padOn,B]=useState(!d.arrangement),[pad,Q]=useState<Record<(typeof pfields)[number],string>>({length:String(mm(d.padLengthM)),width:String(mm(d.padArcWidthM)),thickness:String(mm(d.padThicknessM)),millTolerancePct:""});
+ const [padOn,B]=useState(Boolean(shoePad(d))),[pad,Q]=useState<Record<(typeof pfields)[number],string>>({length:String(mm(d.padLengthM)),width:String(mm(d.padArcWidthM)),thickness:String(mm(d.padThicknessM)),millTolerancePct:""});
  const [thermal,T]=useState(false),[totalLimit,C]=useState(false),[computed,S]=useState<{input:ShoeHandInput;result:ReturnType<typeof calculateShoeHand>}|null>(null),[err,E]=useState("");
  const clear=()=>{S(null);E("");};
  const editPlate=(i:number,v:Partial<ShoeHandPlate>)=>{P(plates.map((p,j)=>i===j?{...p,...v}:p));clear()};

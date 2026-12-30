@@ -1,0 +1,41 @@
+import {evenShoePlates,isEvenShoe,shoePad,shoePartsError,shoePlateCounts,toShoeParts,type ShoeArrangement,type ShoeCarrier,type ShoeDimensions,type ShoePlatePlan,type ShoeWelds,type ShoeWeldType} from "@g3d/core-contracts";
+/** Every edit returns a new shoe; benchmark layouts turn into a parts list only
+ * when the edit can no longer be described by the benchmark layout. */
+export type ShoeLayoutChoice="padded"|ShoeArrangement|"PARTS"|"two-webs";
+export function chooseShoeLayout(d:ShoeDimensions,choice:ShoeLayoutChoice):ShoeDimensions{
+ if(choice==="PARTS")return toShoeParts(d);
+ const {arrangement:_a,plates:_p,pad:_d,...rest}=d;
+ if(choice==="two-webs")return {...rest,arrangement:"PARTS",pad:Boolean(shoePad(d)),plates:evenShoePlates(rest,2,1),welds:{}};
+ return choice==="padded"?rest:{...rest,arrangement:choice};
+}
+export function setShoeCounts(d:ShoeDimensions,webs:number,gussets:number):ShoeDimensions{
+ const p=toShoeParts(d);return {...p,plates:evenShoePlates(p,webs,gussets),...(p.welds?{welds:p.welds.beads?{beads:true}:{}}:{})};
+}
+/** An evenly spaced parts list follows its shared sizes; benchmark layouts do so already. */
+export function setShoeSize(d:ShoeDimensions,key:keyof ShoeDimensions,value:number):ShoeDimensions{
+ const next={...d,[key]:value};if(d.arrangement!=="PARTS"||!isEvenShoe(d))return next;
+ const n=shoePlateCounts(d);return {...next,plates:evenShoePlates(next,n.webs,n.gussets)};
+}
+export function setShoePad(d:ShoeDimensions,on:boolean):ShoeDimensions{return Boolean(shoePad(d))===on?d:{...toShoeParts(d),pad:on};}
+export function editShoePlate(d:ShoeDimensions,id:string,change:Partial<ShoePlatePlan>):ShoeDimensions{const p=toShoeParts(d);return {...p,plates:p.plates!.map(a=>a.id===id?{...a,...change}:a)};}
+export function removeShoePlate(d:ShoeDimensions,id:string):ShoeDimensions{const p=toShoeParts(d);return {...p,plates:p.plates!.filter(a=>a.id!==id)};}
+/** Adds a plate at the first free position, or returns null when there is none. */
+export function addShoePlate(d:ShoeDimensions,kind:ShoePlatePlan["kind"],c:ShoeCarrier):ShoeDimensions|null{
+ const p=toShoeParts(d),n=1+Math.max(0,...p.plates!.map(a=>Number(a.id.split("-")[1]))),web=kind==="web",span=web?p.gussetSpanM:p.webLengthM;
+ for(const f of [0,.5,-.5,.25,-.25,.375,-.375,.125,-.125]){
+  const plate:ShoePlatePlan={id:`${kind}-${n}`,kind,xM:web?0:f*span,zM:web?f*span:0,lengthM:web?p.webLengthM:p.gussetSpanM,thicknessM:web?p.webThicknessM:p.gussetThicknessM};
+  const next={...p,plates:[...p.plates!,plate]};if(!shoePartsError(next,c))return next;
+ }
+ return null;
+}
+export interface ShoeWeldEdit{on?:boolean;type?:ShoeWeldType;legM?:number|null;lengthM?:number|null}
+/** Only overrides are stored: a value set back to its default is dropped. */
+export function setShoeWeld(d:ShoeDimensions,id:string,edit:ShoeWeldEdit):ShoeDimensions{
+ const w=d.welds??{},off=new Set(w.off);
+ if(edit.on!==undefined){if(edit.on)off.delete(id);else off.add(id);}
+ const put=<T,>(all:Record<string,T>|undefined,v:T|null|undefined)=>{const next={...all};if(v===null)delete next[id];else if(v!==undefined)next[id]=v;return Object.keys(next).length?next:undefined;};
+ const legM=put(w.legM,edit.legM),lengthM=put(w.lengthM,edit.lengthM),type=put(w.type,edit.type==="fillet"?null:edit.type);
+ const welds:ShoeWelds={...(off.size?{off:[...off]}:{}),...(legM?{legM}:{}),...(lengthM?{lengthM}:{}),...(type?{type}:{}),...(w.beads?{beads:true}:{})};
+ return {...d,welds};
+}
+export function setShoeBeads(d:ShoeDimensions,on:boolean):ShoeDimensions{const {beads:_b,...rest}=d.welds??{};return {...d,welds:on?{...rest,beads:true}:rest};}

@@ -1,11 +1,12 @@
 import type {Vec3} from "./math3d";
-export type ShoeArrangement="A"|"B"|"E"|"I"|"J";
-export interface ShoeDimensions{webLengthM:number;webThicknessM:number;gussetSpanM:number;gussetThicknessM:number;gussetSpacingM:number;heightM:number;padLengthM:number;padArcWidthM:number;padThicknessM:number;weldLegM:number;arrangement?:ShoeArrangement}
+import {parseShoeParts} from "./shoeParts";
+import type {ShoeDimensions} from "./shoeTypes";
 export interface ShoeMeshProfile{dimensions:ShoeDimensions;innerRadiusM:number;hostThicknessM:number;lengthM:number;origin:Vec3;axis:Vec3;up:Vec3;transverse:Vec3}
 export function parseShoe(value:unknown):ShoeDimensions{
  if(typeof value!=="string")throw Error("Shoe dimensions absent");const x=JSON.parse(value) as ShoeDimensions;
  for(const k of ["webLengthM","webThicknessM","gussetSpanM","gussetThicknessM","gussetSpacingM","heightM","padLengthM","padArcWidthM","padThicknessM","weldLegM"] as const)if(!Number.isFinite(x[k])||x[k]<0)throw Error("Invalid shoe "+k);
- if(x.arrangement!==undefined&&!["A","B","E","I","J"].includes(x.arrangement))throw Error("Unknown shoe arrangement");
+ if(x.arrangement!==undefined&&!["A","B","E","I","J","PARTS"].includes(x.arrangement))throw Error("Unknown shoe arrangement");
+ parseShoeParts(x);
  return x;
 }
 export function defaultShoe():ShoeDimensions{return {webLengthM:.3,webThicknessM:.01,gussetSpanM:.12,gussetThicknessM:.01,gussetSpacingM:.3,heightM:.2,padLengthM:.4,padArcWidthM:.3,padThicknessM:.00927,weldLegM:.006};}
@@ -21,7 +22,8 @@ export function parseShoeWeldStationPlan(value:unknown):ShoeWeldStation[]{
  });
 }
 export interface ShoeStudySettings{geometryKey:string;direction:"toward"|"along"|"across";forceN:number;unitDirection:Vec3;stationPlan?:ShoeWeldStation[]}
-export interface ShoeStudyResult{movementUm:number;key:string;method:string;hotSpots?:Array<{id:string;face:string;station?:ShoeWeldStation;localHotSpotMpa?:number|null;sectionLocalMpa?:number|null;samples:Array<{distanceM:number;stressMpa:number;localStressMpa?:number;beamStressMpa?:number;pointM?:Vec3;surfaceGapM?:number}|null>;hotSpotMpa:number|null}>}
+export interface ShoeBenchmarkRow{label:string;unit:string;value:number;reference:number;differencePct:number;meshChangePct:number}
+export interface ShoeStudyResult{movementUm:number;key:string;method:string;benchmark?:{id:string;rows:ShoeBenchmarkRow[]};hotSpots?:Array<{id:string;face:string;station?:ShoeWeldStation;localHotSpotMpa?:number|null;sectionLocalMpa?:number|null;samples:Array<{distanceM:number;stressMpa:number;localStressMpa?:number;beamStressMpa?:number;pointM?:Vec3;surfaceGapM?:number}|null>;hotSpotMpa:number|null}>}
 
 /** Physical outer-pad gusset toe, W source quarter-model station. No weld bead
  * is modelled; the weld leg only offsets the extrapolation datum. */
