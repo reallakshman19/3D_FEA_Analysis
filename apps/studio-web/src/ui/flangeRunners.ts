@@ -183,8 +183,7 @@ export async function runCatalogMeshCheck(actions: FlangeUiActions): Promise<voi
   }
 }
 
-const jobName = (d: FlangeDesign) =>
-  `flange_nps${d.entry.npsInch.replace(/[^\d]+/g, "_")}_cl${d.entry.pressureClass}`;
+const jobName = (d: FlangeDesign) => d.fileName;
 
 export async function exportCatalogCcx(
   actions: FlangeUiActions,

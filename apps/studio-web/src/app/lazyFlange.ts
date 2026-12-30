@@ -17,6 +17,7 @@ export function getFlangeUiActions(): Promise<FlangeUiActions> {
         resolveCatalogFlange: (req) => client.resolveCatalogFlange(req),
         ratedWorkingPressure: (cls, group, tempC) => client.ratedWorkingPressure(cls, group, tempC),
         evaluateViii2416: (input) => client.evaluateViii2416(input),
+        sizeWeldNeckFlange: (req) => client.sizeWeldNeckFlange(req),
         estimateMeshMemory: (cfg) => client.estimateMeshMemory(cfg),
         generateTet10Mesh: (cfg) => client.generateTet10Mesh(cfg),
         buildOcctRecipe: (cfg) => client.buildOcctRecipe(cfg),

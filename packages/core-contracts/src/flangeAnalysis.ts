@@ -263,6 +263,53 @@ export interface FlangeViii2416Input {
   ptMaterialGroup?: string | null;
 }
 
+/** One bolt size the sizing may use, with its allowable stresses. */
+export interface BoltSizeOption {
+  sizeIn: string;
+  allowableOperating: CitedAllowableRecord;
+  allowableSeating: CitedAllowableRecord;
+  /** Bolt stress after tightening. Null: tightening is not checked. */
+  assemblyStressPa: number | null;
+}
+
+export interface FlangeSizingRequest {
+  /**
+   * Loads, materials and gasket. Of the geometry, the bore, the wall at the pipe and the raised face
+   * height are kept; everything else is sized.
+   */
+  input: FlangeViii2416Input;
+  /** Bolt sizes to try. None: only the given flange is weighed and checked. */
+  boltOptions: BoltSizeOption[];
+  /** Yield strength of the flange when the bolts are tightened. */
+  flangeYieldAssemblyPa: number;
+  /** Highest share of any limit the flange may use, 0.5 to 1. */
+  maxUtilization: number;
+  maxOutsideDiameterM: number | null;
+  maxResults: number;
+}
+
+export interface FlangeSizingCandidate {
+  geometry: FlangeGeometrySpec;
+  boltSizeIn: string;
+  /** Finished weight of one flange in steel, without bolts. */
+  weightKg: number;
+  /** Highest calculated value over its limit, and the rule it belongs to. `BOLT_UP_` rules are for tightening. */
+  utilization: number;
+  governingRuleId: string;
+}
+
+export interface FlangeSizingResult {
+  /** Lightest first, at most one for each bolt size and count. */
+  candidates: FlangeSizingCandidate[];
+  evaluated: number;
+  givenWeightKg: number;
+  givenUtilization: number | null;
+  /** The same for bolts tightened to `pcc1TargetBoltStressPa`. */
+  givenTighteningUtilization: number | null;
+  /** Pipe wall at the weld: higher of hoop and axial stress over the allowable. Not part of Para. 4.16. */
+  pipeWallUtilization: number;
+}
+
 export interface FlangeShapeFactors416 {
   kRatio: number;
   factorT: number;

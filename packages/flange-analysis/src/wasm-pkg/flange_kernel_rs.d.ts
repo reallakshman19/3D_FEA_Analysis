@@ -157,6 +157,8 @@ export function run_solid_buckling_wasm(coords: Float64Array | number[], conn: U
 
 export function run_thermal_wasm(node_coords_f64: Float64Array | number[], elem_conn_u32: Uint32Array | number[], config_js: any): WasmThermalHandle;
 
+export function size_weld_neck_flange_wasm(req_js: any): any;
+
 export function slice_mesh_wasm(coords_f64: Float64Array | number[], elem_conn_u32: Uint32Array | number[], is_tet10: boolean, disp_f32: Float32Array | number[], scalars_f32: Float32Array | number[], nx: number, ny: number, nz: number, offset: number): WasmSliceHandle;
 
 export function solve_flange_2step_contact_wasm(req_js: any): any;
@@ -210,6 +212,7 @@ export interface InitOutput {
     readonly run_shell_thermal_wasm: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
     readonly run_solid_buckling_wasm: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
     readonly run_thermal_wasm: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
+    readonly size_weld_neck_flange_wasm: (a: any) => [number, number, number];
     readonly slice_mesh_wasm: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => [number, number, number];
     readonly solve_flange_2step_contact_wasm: (a: any) => [number, number, number];
     readonly solve_radial_thermal_wasm: (a: any) => [number, number, number];

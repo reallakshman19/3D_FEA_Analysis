@@ -70,7 +70,8 @@ export function FlangeCodePanel({ design, report, contact, contactStale }: Flang
   const fea = contactStale ? null : contact;
   const groups = useMemo(() => buildCodeComparison(design, report, fea), [design, report, fea]);
   const versus = fea ? buildRuleVersusFea(report, fea, condition) : [];
-  const rating = worst(groups[0]);
+  const ratingGroup = groups.find((g) => g.id === "rating");
+  const rating = ratingGroup ? worst(ratingGroup) : null;
   const meshErrorPct = fea
     ? Math.max(fea.step1BoltSeating.zzErrorAudit.globalEnergyErrorPercent, fea.step2Operating.zzErrorAudit.globalEnergyErrorPercent)
     : 0;
@@ -83,10 +84,10 @@ export function FlangeCodePanel({ design, report, contact, contactStale }: Flang
 
   return (
     <div className="space-y-3">
-      <PanelSection title={`NPS ${design.entry.npsInch} Class ${design.entry.pressureClass}, ${design.flangeMaterial.label}`}>
+      <PanelSection title={`${design.label}, ${design.flangeMaterial.label}`}>
         <table className="w-full text-[11px]">
           <tbody>
-            <tr><td className="py-0.5">Pressure-temperature rating</td><td className="text-right"><StatusBadge status={rating} /></td></tr>
+            {rating && <tr><td className="py-0.5">Pressure-temperature rating</td><td className="text-right"><StatusBadge status={rating} /></td></tr>}
             <tr>
               <td className="py-0.5">
                 VIII-2 Para. 4.16
@@ -120,7 +121,7 @@ export function FlangeCodePanel({ design, report, contact, contactStale }: Flang
             ASME VIII accepts a standard flange used within its rating without this calculation. External loads and changed dimensions still need it.
           </p>
         )}
-        <button type="button" onClick={() => downloadTextFile(`flange_nps${design.entry.npsInch.replace(/\D+/g, "_")}_cl${design.entry.pressureClass}_code_check.csv`, comparisonToCsv(groups))}
+        <button type="button" onClick={() => downloadTextFile(`${design.fileName}_code_check.csv`, comparisonToCsv(groups))}
           className="w-full rounded border border-slate-700 bg-slate-800 py-1 text-[11px] hover:bg-slate-700">
           Save comparison as CSV
         </button>

@@ -42,6 +42,7 @@ export const run_shell_nozzle_wasm: (a: any) => [number, number, number];
 export const run_shell_thermal_wasm: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
 export const run_solid_buckling_wasm: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
 export const run_thermal_wasm: (a: number, b: number, c: number, d: number, e: any) => [number, number, number];
+export const size_weld_neck_flange_wasm: (a: any) => [number, number, number];
 export const slice_mesh_wasm: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number) => [number, number, number];
 export const solve_flange_2step_contact_wasm: (a: any) => [number, number, number];
 export const solve_radial_thermal_wasm: (a: any) => [number, number, number];

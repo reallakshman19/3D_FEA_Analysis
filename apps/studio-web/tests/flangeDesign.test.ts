@@ -75,7 +75,7 @@ describe("filling in a flange", () => {
     expect(d.pressurePa / 1e6).toBeCloseTo(4.38, 6);
     expect(d.spec.provenance.kind).toBe("standardCatalog");
     expect([d.gasket.gasketIdM, d.gasket.gasketOdM].map((m) => m * 1e3)).toEqual([
-      expect.closeTo(d.entry.gasketIdMm, 6), expect.closeTo(d.entry.gasketOdMm, 6),
+      expect.closeTo(d.entry!.gasketIdMm, 6), expect.closeTo(d.entry!.gasketOdMm, 6),
     ]);
     expect(d.targetBoltStressPa / 1e6).toBeCloseTo(362, 0);
   });

@@ -11,9 +11,9 @@ import type {
   SpecialFlangeSpec,
 } from "@g3d/core-contracts";
 import { create } from "zustand";
-import type { CatalogFormState, FlangeDesign, MeshCheckResult } from "./flangeTypes";
+import type { CatalogFormState, DesignFormState, FlangeDesign, MeshCheckResult, SizingOutcome } from "./flangeTypes";
 
-export type FlangeSubMode = "catalog" | "special" | "lafea";
+export type FlangeSubMode = "catalog" | "design" | "special" | "lafea";
 export type SpecialKindChoice = "reverse" | "blind" | "flatFaceMmc";
 
 export interface SpecialFormState {
@@ -45,6 +45,9 @@ export interface FlangeWorkspaceState {
   presets: CatalogPresetEntry[];
   catalogForm: CatalogFormState;
   specialForm: SpecialFormState;
+  designForm: DesignFormState;
+  sizing: SizingOutcome | null;
+  sizingError: string | null;
   /** Resolved inputs of the current form, with its live VIII-2 4.16 check. */
   design: FlangeDesign | null;
   designError: string | null;
@@ -72,6 +75,8 @@ export interface FlangeWorkspaceState {
   setPresets: (presets: CatalogPresetEntry[]) => void;
   patchCatalogForm: (patch: Partial<CatalogFormState>) => void;
   patchSpecialForm: (patch: Partial<SpecialFormState>) => void;
+  patchDesignForm: (patch: Partial<DesignFormState>) => void;
+  setSizing: (sizing: SizingOutcome | null, sizingError: string | null) => void;
   setLafeaDensity: (density: "coarse" | "standard") => void;
   setBusy: (label: string | null) => void;
   setError: (err: string | null) => void;
@@ -104,7 +109,8 @@ export interface FlangeWorkspaceState {
   setStaReceipt: (receipt: CalculixCollapseReceipt | null) => void;
 }
 
-const INITIAL_CATALOG_FORM: CatalogFormState = {
+export const INITIAL_CATALOG_FORM: CatalogFormState = {
+  sized: null,
   standard: "asmeB165Ed2020",
   flangeType: "weldNeck",
   npsInch: "12",
@@ -136,6 +142,28 @@ const INITIAL_CATALOG_FORM: CatalogFormState = {
   dimensionOverridesMm: {},
 };
 
+const INITIAL_DESIGN_FORM: DesignFormState = {
+  npsInch: "12",
+  boreMm: 300,
+  wallAuto: true,
+  wallMm: 10,
+  pressureMpa: 4,
+  temperatureC: 200,
+  bendingMomentKnm: 0,
+  axialForceKn: 0,
+  corrosionMm: 0,
+  materialId: "sa105",
+  boltMaterialId: "sa193_b7",
+  gasketPresetId: "sw_graphite",
+  gasketAuto: true,
+  gasketIdMm: 0,
+  gasketOdMm: 0,
+  tighteningPctSy: 50,
+  minBoltSizeIn: "3/4",
+  maxOutsideMm: 0,
+  maxUsePct: 90,
+};
+
 const INITIAL_SPECIAL_FORM: SpecialFormState = {
   kind: "flatFaceMmc",
   twoBodyMating: true,
@@ -164,6 +192,9 @@ export const useFlangeStore = create<FlangeWorkspaceState>((set) => ({
   presets: [],
   catalogForm: INITIAL_CATALOG_FORM,
   specialForm: INITIAL_SPECIAL_FORM,
+  designForm: INITIAL_DESIGN_FORM,
+  sizing: null,
+  sizingError: null,
   design: null,
   designError: null,
   viii2Report: null,
@@ -181,8 +212,8 @@ export const useFlangeStore = create<FlangeWorkspaceState>((set) => ({
   lafeaDensity: "standard",
   lafeaBenchmark: null,
   staReceipt: null,
-  activeSteps: { catalog: 2, special: 2, lafea: 2 },
-  viewports: { catalog: null, special: null, lafea: null },
+  activeSteps: { catalog: 2, design: 2, special: 2, lafea: 2 },
+  viewports: { catalog: null, design: null, special: null, lafea: null },
   busyLabel: null,
   errorText: null,
   setSubMode: (subMode) => set({ subMode, errorText: null }),
@@ -191,6 +222,9 @@ export const useFlangeStore = create<FlangeWorkspaceState>((set) => ({
     set((s) => ({ catalogForm: { ...s.catalogForm, ...patch } })),
   patchSpecialForm: (patch) =>
     set((s) => ({ specialForm: { ...s.specialForm, ...patch } })),
+  patchDesignForm: (patch) =>
+    set((s) => ({ designForm: { ...s.designForm, ...patch } })),
+  setSizing: (sizing, sizingError) => set({ sizing, sizingError }),
   setLafeaDensity: (lafeaDensity) => set({ lafeaDensity }),
   setBusy: (busyLabel) => set({ busyLabel, errorText: busyLabel ? null : undefined }),
   setError: (errorText) => set({ errorText, busyLabel: null }),

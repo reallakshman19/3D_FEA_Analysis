@@ -19,6 +19,7 @@ use crate::flange_mesh::{
     FlangeMeshConfig, FlangeMeshDensity, FlangeSectorMode, FlangeTet10Mesh,
 };
 use crate::flange_occt_spec::{build_flange_occt_recipe, generate_gmsh_occ_script};
+use crate::flange_sizing::{size_weld_neck_flange, FlangeSizingRequest};
 use crate::flange_special_assembly::{
     export_special_assembly_calculix_deck, solve_special_flange_assembly,
     SpecialFlangeAssemblyConfig,
@@ -179,6 +180,13 @@ pub fn evaluate_flange_viii2_416_wasm(input_js: JsValue) -> Result<JsValue, JsVa
         .map_err(|e| JsValue::from_str(&format!("Invalid FlangeViii2416Input: {e}")))?;
     let report = evaluate_flange_viii2_part4_416(&input);
     to_js(&report)
+}
+
+#[wasm_bindgen]
+pub fn size_weld_neck_flange_wasm(req_js: JsValue) -> Result<JsValue, JsValue> {
+    let req: FlangeSizingRequest = serde_wasm_bindgen::from_value(req_js)
+        .map_err(|e| JsValue::from_str(&format!("Invalid FlangeSizingRequest: {e}")))?;
+    to_js(&size_weld_neck_flange(&req).map_err(|e| JsValue::from_str(&e))?)
 }
 
 #[wasm_bindgen]

@@ -15,6 +15,8 @@ import type {
   FlangeOcctBrepRecipe,
   FlangeSectorMode,
   FlangeTet10Mesh,
+  FlangeSizingRequest,
+  FlangeSizingResult,
   FlangeViii2416Input,
   FlangeViii2416Report,
   ResolveCatalogFlangeRequest,
@@ -49,6 +51,10 @@ export class FlangeKernelDirectApi {
 
   evaluateViii2416(input: FlangeViii2416Input): FlangeViii2416Report {
     return wasm.evaluate_flange_viii2_416_wasm(input) as FlangeViii2416Report;
+  }
+
+  sizeWeldNeckFlange(req: FlangeSizingRequest): FlangeSizingResult {
+    return wasm.size_weld_neck_flange_wasm(req) as FlangeSizingResult;
   }
 
   estimateMeshMemory(cfg: FlangeMeshConfig): FlangeMeshMemoryEstimate {

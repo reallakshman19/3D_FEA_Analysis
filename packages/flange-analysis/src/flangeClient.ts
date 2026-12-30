@@ -16,6 +16,8 @@ import type {
   FlangeOcctBrepRecipe,
   FlangeSectorMode,
   FlangeTet10Mesh,
+  FlangeSizingRequest,
+  FlangeSizingResult,
   FlangeViii2416Input,
   FlangeViii2416Report,
   LafeaFlangeBenchmarkResult,
@@ -124,6 +126,10 @@ export class FlangeAnalysisClient implements FlangeAnalysisPort {
 
   evaluateViii2416(input: FlangeViii2416Input): Promise<FlangeViii2416Report> {
     return this.call("evaluateViii2416", input);
+  }
+
+  sizeWeldNeckFlange(req: FlangeSizingRequest): Promise<FlangeSizingResult> {
+    return this.call("sizeWeldNeckFlange", req);
   }
 
   estimateMeshMemory(cfg: FlangeMeshConfig): Promise<FlangeMeshMemoryEstimate> {

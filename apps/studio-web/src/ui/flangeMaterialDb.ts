@@ -31,12 +31,12 @@ const MODULUS_MSI = {
 const CARBON_KSI = [20, 20, 20, 20, 19.6, 18.4, 17.8, 17.2, 14.8, 12];
 
 export const FLANGE_MATERIALS: FlangeMaterialEntry[] = [
-  { id: "sa105", spec: "SA-105", grade: "", ptGroup: "1.1", modulus: "carbonOver030", tensileMpa: 485, allowableKsi: CARBON_KSI },
-  { id: "sa350_lf2", spec: "SA-350", grade: "LF2 Cl.1", ptGroup: "1.1", modulus: "carbonUpTo030", tensileMpa: 485, allowableKsi: CARBON_KSI },
-  { id: "sa182_f304", spec: "SA-182", grade: "F304", ptGroup: "2.1", modulus: "austenitic", tensileMpa: 515, allowableKsi: [20, 16.7, 15, 13.8, 12.9, 12.3, 12, 11.7, 11.5, 11.2] },
-  { id: "sa182_f304l", spec: "SA-182", grade: "F304L", ptGroup: "2.3", modulus: "austenitic", tensileMpa: 485, allowableKsi: [16.7, 14.3, 12.8, 11.7, 10.9, 10.4, 10.2, 10, 9.8, 9.7] },
-  { id: "sa182_f316", spec: "SA-182", grade: "F316", ptGroup: "2.2", modulus: "austenitic", tensileMpa: 515, allowableKsi: [20, 17.3, 15.6, 14.3, 13.3, 12.6, 12.3, 12.1, 11.9, 11.8] },
-  { id: "sa182_f316l", spec: "SA-182", grade: "F316L", ptGroup: "2.3", modulus: "austenitic", tensileMpa: 485, allowableKsi: [16.7, 14.2, 12.7, 11.7, 10.9, 10.4, 10.2, 10, 9.8, 9.6] },
+  { id: "sa105", spec: "SA-105", grade: "", ptGroup: "1.1", modulus: "carbonOver030", tensileMpa: 485, yieldKsi: 36, allowableKsi: CARBON_KSI },
+  { id: "sa350_lf2", spec: "SA-350", grade: "LF2 Cl.1", ptGroup: "1.1", modulus: "carbonUpTo030", tensileMpa: 485, yieldKsi: 36, allowableKsi: CARBON_KSI },
+  { id: "sa182_f304", spec: "SA-182", grade: "F304", ptGroup: "2.1", modulus: "austenitic", tensileMpa: 515, yieldKsi: 30, allowableKsi: [20, 16.7, 15, 13.8, 12.9, 12.3, 12, 11.7, 11.5, 11.2] },
+  { id: "sa182_f304l", spec: "SA-182", grade: "F304L", ptGroup: "2.3", modulus: "austenitic", tensileMpa: 485, yieldKsi: 25, allowableKsi: [16.7, 14.3, 12.8, 11.7, 10.9, 10.4, 10.2, 10, 9.8, 9.7] },
+  { id: "sa182_f316", spec: "SA-182", grade: "F316", ptGroup: "2.2", modulus: "austenitic", tensileMpa: 515, yieldKsi: 30, allowableKsi: [20, 17.3, 15.6, 14.3, 13.3, 12.6, 12.3, 12.1, 11.9, 11.8] },
+  { id: "sa182_f316l", spec: "SA-182", grade: "F316L", ptGroup: "2.3", modulus: "austenitic", tensileMpa: 485, yieldKsi: 25, allowableKsi: [16.7, 14.2, 12.7, 11.7, 10.9, 10.4, 10.2, 10, 9.8, 9.6] },
 ];
 
 const B7_KSI = [25, 25, 25, 25, 25, 25, 25, 25, 23.6, 21];
@@ -108,6 +108,7 @@ export function flangeMaterialAt(id: string, tempC: number): ResolvedFlangeMater
     modulusAmbientPa: e(AMBIENT_C)!,
     poissonsRatio: 0.3,
     yieldOperatingPa: scaled(operating, 1.5),
+    yieldAmbientPa: entry.yieldKsi * KSI,
   };
 }
 

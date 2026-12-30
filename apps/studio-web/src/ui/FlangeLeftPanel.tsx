@@ -2,6 +2,7 @@ import type { FlangeUiActions } from "@g3d/core-contracts";
 import { useEffect, useState } from "react";
 import { useFlangeStore, type SpecialFormState, type SpecialKindChoice } from "../state/useFlangeStore";
 import { FlangeCatalogForm } from "./FlangeCatalogForm";
+import { FlangeSizingForm } from "./FlangeSizingForm";
 import {
   exportSpecialArtifacts,
   fillSpecialFromDatabase,
@@ -67,13 +68,20 @@ export function FlangeLeftPanel({ loadFlangeActions }: FlangeLeftPanelProps) {
         </span>
       </div>
 
-      <div className="mb-3 grid grid-cols-3 gap-1 rounded border border-slate-800 bg-slate-950 p-0.5 text-[11px]">
+      <div className="mb-3 grid grid-cols-2 gap-1 rounded border border-slate-800 bg-slate-950 p-0.5 text-[11px]">
         <button
           type="button"
           onClick={() => s.setSubMode("catalog")}
           className={`rounded py-1 font-medium ${s.subMode === "catalog" ? "bg-violet-600 text-white" : "text-slate-400 hover:text-slate-200"}`}
         >
           Catalog / VIII-2
+        </button>
+        <button
+          type="button"
+          onClick={() => s.setSubMode("design")}
+          className={`rounded py-1 font-medium ${s.subMode === "design" ? "bg-violet-600 text-white" : "text-slate-400 hover:text-slate-200"}`}
+        >
+          Design a flange
         </button>
         <button
           type="button"
@@ -103,6 +111,8 @@ export function FlangeLeftPanel({ loadFlangeActions }: FlangeLeftPanelProps) {
       )}
 
       {s.subMode === "catalog" && <FlangeCatalogForm actions={actions} busy={busy} />}
+
+      {s.subMode === "design" && <FlangeSizingForm actions={actions} />}
 
       {s.subMode === "special" && (
         <div className="space-y-2.5">

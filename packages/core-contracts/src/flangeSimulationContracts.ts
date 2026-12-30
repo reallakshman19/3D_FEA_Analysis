@@ -7,6 +7,8 @@
 import type {
   FlangeGeometrySpec,
   FlangeViii2416Input,
+  FlangeSizingRequest,
+  FlangeSizingResult,
   FlangeViii2416Report,
   CatalogPresetEntry,
   ResolveCatalogFlangeRequest,
@@ -372,6 +374,8 @@ export interface FlangeAnalysisPort {
   /** ASME B16.5 working pressure in Pa. Rejects outside the rated temperature range. */
   ratedWorkingPressure(pressureClass: number, materialGroup: string, temperatureC: number): Promise<number>;
   evaluateViii2416(input: FlangeViii2416Input): Promise<FlangeViii2416Report>;
+  /** Lightest weld neck flanges that pass Para. 4.16 for the loads in the request. */
+  sizeWeldNeckFlange(req: FlangeSizingRequest): Promise<FlangeSizingResult>;
   estimateMeshMemory(cfg: FlangeMeshConfig): Promise<FlangeMeshMemoryEstimate>;
   generateTet10Mesh(cfg: FlangeMeshConfig): Promise<FlangeTet10Mesh>;
   buildOcctRecipe(cfg: FlangeMeshConfig): Promise<FlangeOcctBrepRecipe>;

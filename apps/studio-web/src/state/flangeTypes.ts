@@ -3,6 +3,7 @@ import type {
   CitedAllowableRecord,
   FlangeGeometrySpec,
   FlangeMeshConfig,
+  FlangeSizingResult,
   FlangeStandard,
   FlangeType,
   FlangeViii2416Input,
@@ -24,7 +25,18 @@ export type FlangeDimensionKey =
   | "hubFillet"
   | "boltHole";
 
+/** A flange from the design mode, in the place of a database flange. */
+export interface SizedFlange {
+  label: string;
+  /** Used in file names. */
+  fileName: string;
+  boltSizeIn: string;
+  /** Already without the corrosion allowance. */
+  geometry: FlangeGeometrySpec;
+}
+
 export interface CatalogFormState {
+  sized: SizedFlange | null;
   standard: FlangeStandard;
   flangeType: FlangeType;
   npsInch: string;
@@ -60,6 +72,55 @@ export interface CatalogFormState {
   dimensionOverridesMm: Partial<Record<FlangeDimensionKey, number>>;
 }
 
+export interface DesignFormState {
+  /** Pipe the flange is welded to; null when the bore is typed. */
+  npsInch: string | null;
+  boreMm: number;
+  /** Wall by the design pressure, or typed. */
+  wallAuto: boolean;
+  wallMm: number;
+  pressureMpa: number;
+  temperatureC: number;
+  bendingMomentKnm: number;
+  axialForceKn: number;
+  corrosionMm: number;
+  materialId: string;
+  boltMaterialId: string;
+  gasketPresetId: string;
+  gasketAuto: boolean;
+  gasketIdMm: number;
+  gasketOdMm: number;
+  /** Bolt stress after tightening, % of the bolt yield strength; 0 leaves tightening out. */
+  tighteningPctSy: number;
+  minBoltSizeIn: string;
+  /** 0: no limit. */
+  maxOutsideMm: number;
+  maxUsePct: number;
+}
+
+/** Lowest class of the same pipe that carries the loads. */
+export interface StandardFlangeMatch {
+  entry: CatalogPresetEntry;
+  weightKg: number;
+  utilization: number;
+  tighteningUtilization: number | null;
+  /** The pressure with the piping loads is within the rating, which ASME accepts without the 4.16 check. */
+  withinRating: boolean;
+}
+
+export interface SizingOutcome {
+  label: string;
+  fileName: string;
+  form: DesignFormState;
+  pipeOdM: number;
+  /** Wall as ordered, with the corrosion allowance. */
+  pipeWallM: number;
+  gasketIdMm: number;
+  gasketOdMm: number;
+  result: FlangeSizingResult;
+  standard: StandardFlangeMatch | null;
+}
+
 export interface FlangeMaterialEntry {
   id: string;
   spec: string;
@@ -69,6 +130,8 @@ export interface FlangeMaterialEntry {
   modulus: "carbonOver030" | "carbonUpTo030" | "austenitic";
   /** Specified minimum tensile strength. */
   tensileMpa: number;
+  /** Specified minimum yield strength at room temperature. */
+  yieldKsi: number;
   allowableKsi: number[];
 }
 
@@ -96,6 +159,7 @@ export interface ResolvedFlangeMaterial {
   poissonsRatio: number;
   /** 1.5 S, a lower bound: II-D keeps S at or below two thirds of the yield strength at temperature. */
   yieldOperatingPa: number | null;
+  yieldAmbientPa: number;
 }
 
 export interface ResolvedBoltMaterial {
@@ -123,7 +187,11 @@ export interface MeshCheckResult {
 
 /** Everything the code check, the mesh and the solver need, filled in from the database and the form. */
 export interface FlangeDesign {
-  entry: CatalogPresetEntry;
+  /** Database flange, or null for one from the design mode. */
+  entry: CatalogPresetEntry | null;
+  label: string;
+  fileName: string;
+  boltSizeIn: string;
   spec: FlangeGeometrySpec;
   pipeWallLabel: string;
   flangeMaterial: ResolvedFlangeMaterial;

@@ -6,12 +6,13 @@ import type {
   FlangeUiActions,
   PipeSchedule,
 } from "@g3d/core-contracts";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import type { CatalogFormState, FlangeDimensionKey } from "../state/flangeTypes";
 import { useFlangeStore } from "../state/useFlangeStore";
 import { GASKET_PRESET_OPTIONS } from "./flangeDefaults";
 import { nearestCatalogChoice, SCHEDULE_LABELS, startingLocalSizes } from "./flangeDesign";
 import { BOLT_MATERIALS, FLANGE_MATERIALS, materialLabel } from "./flangeMaterialDb";
+import { Field, Group, INPUT, NumberField, SECONDARY } from "./flangeFormParts";
 import {
   exportCatalogCcx,
   exportCatalogGmsh,
@@ -20,12 +21,6 @@ import {
   runCatalogMesh,
   runCatalogMeshCheck,
 } from "./flangeRunners";
-
-const INPUT =
-  "w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-100 disabled:text-slate-400";
-const LABEL = "mb-0.5 block text-[10px] font-medium text-slate-400";
-const SECONDARY =
-  "rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] hover:bg-slate-700 disabled:opacity-40";
 
 const DIMENSIONS: [key: FlangeDimensionKey, label: string, read: (s: FlangeGeometrySpec) => number][] = [
   ["outsideDiameter", "Outside diameter A", (s) => s.outsideDiameterAM],
@@ -44,35 +39,6 @@ const DIMENSIONS: [key: FlangeDimensionKey, label: string, read: (s: FlangeGeome
 export interface FlangeCatalogFormProps {
   actions: FlangeUiActions | null;
   busy: boolean;
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="block">
-      <span className={LABEL}>{label}</span>
-      {children}
-    </label>
-  );
-}
-
-function NumberField({ label, value, step = 1, min, max, disabled, onChange }: {
-  label: string; value: number; step?: number; min?: number; max?: number; disabled?: boolean; onChange: (v: number) => void;
-}) {
-  return (
-    <Field label={label}>
-      <input type="number" value={value} step={step} min={min} max={max} disabled={disabled}
-        onChange={(e) => onChange(Number(e.target.value))} className={INPUT} />
-    </Field>
-  );
-}
-
-function Group({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) {
-  return (
-    <details open={open} className="rounded border border-slate-800 bg-slate-950/40 px-2 py-1.5">
-      <summary className="cursor-pointer text-[11px] font-semibold text-slate-200">{title}</summary>
-      <div className="space-y-2 pt-2">{children}</div>
-    </details>
-  );
 }
 
 function MeshSize({ est, hubFillet }: { est: FlangeMeshMemoryEstimate; hubFillet: boolean }) {
@@ -102,6 +68,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
   const f = s.catalogForm;
   const d = s.design;
   const [editDimensions, setEditDimensions] = useState(false);
+  const { sized } = f;
   const ready = actions !== null && s.presets.length > 0;
 
   useEffect(() => {
@@ -129,33 +96,49 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
 
   return (
     <div className="space-y-2">
+      {sized && (
+        <div className="space-y-1.5 rounded border border-violet-700/60 bg-violet-950/40 p-2 text-[11px]">
+          <p><span className="font-semibold text-violet-100">{sized.label}</span>, {sized.geometry.boltCount} × {sized.boltSizeIn} in. bolts. It is not a standard flange.</p>
+          <div className="flex gap-1.5">
+            <button type="button" onClick={() => s.setSubMode("design")} className={`${SECONDARY} flex-1`}>Back to the design</button>
+            <button type="button" className={`${SECONDARY} flex-1`}
+              onClick={() => s.patchCatalogForm({ sized: null, dimensionOverridesMm: {}, useCustomGasket: false })}>
+              Use a database flange
+            </button>
+          </div>
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2">
-        <Field label="Standard">
-          <select aria-label="Flange standard" value={f.standard} disabled={!ready}
-            onChange={(e) => choose({ standard: e.target.value as FlangeStandard })} className={INPUT}>
-            <option value="asmeB165Ed2020">B16.5 (NPS 1/2–24)</option>
-            <option value="asmeB1647SeriesAEd2020">B16.47 A (NPS 26–60)</option>
-          </select>
-        </Field>
-        <Field label="Type">
-          <select aria-label="Flange type" value={f.flangeType} disabled={!ready}
-            onChange={(e) => choose({ flangeType: e.target.value as FlangeType })} className={INPUT}>
-            {(types.length > 0 ? types : [f.flangeType]).map((t) => (
-              <option key={t} value={t}>{t === "socketWeld" ? "Socket weld" : "Weld neck"}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Size (NPS)">
-          <select aria-label="NPS size" value={f.npsInch} disabled={!ready} onChange={(e) => choose({ npsInch: e.target.value })} className={INPUT}>
-            {(sizes.length > 0 ? sizes : [f.npsInch]).map((n) => <option key={n} value={n}>{n}"</option>)}
-          </select>
-        </Field>
-        <Field label="Pressure class">
-          <select aria-label="Pressure class" value={f.pressureClass} disabled={!ready}
-            onChange={(e) => choose({ pressureClass: Number(e.target.value) })} className={INPUT}>
-            {(classes.length > 0 ? classes : [f.pressureClass]).map((c) => <option key={c} value={c}>Class {c}</option>)}
-          </select>
-        </Field>
+        {!sized && (
+          <>
+          <Field label="Standard">
+            <select aria-label="Flange standard" value={f.standard} disabled={!ready}
+              onChange={(e) => choose({ standard: e.target.value as FlangeStandard })} className={INPUT}>
+              <option value="asmeB165Ed2020">B16.5 (NPS 1/2–24)</option>
+              <option value="asmeB1647SeriesAEd2020">B16.47 A (NPS 26–60)</option>
+            </select>
+          </Field>
+          <Field label="Type">
+            <select aria-label="Flange type" value={f.flangeType} disabled={!ready}
+              onChange={(e) => choose({ flangeType: e.target.value as FlangeType })} className={INPUT}>
+              {(types.length > 0 ? types : [f.flangeType]).map((t) => (
+                <option key={t} value={t}>{t === "socketWeld" ? "Socket weld" : "Weld neck"}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Size (NPS)">
+            <select aria-label="NPS size" value={f.npsInch} disabled={!ready} onChange={(e) => choose({ npsInch: e.target.value })} className={INPUT}>
+              {(sizes.length > 0 ? sizes : [f.npsInch]).map((n) => <option key={n} value={n}>{n}"</option>)}
+            </select>
+          </Field>
+          <Field label="Pressure class">
+            <select aria-label="Pressure class" value={f.pressureClass} disabled={!ready}
+              onChange={(e) => choose({ pressureClass: Number(e.target.value) })} className={INPUT}>
+              {(classes.length > 0 ? classes : [f.pressureClass]).map((c) => <option key={c} value={c}>Class {c}</option>)}
+            </select>
+          </Field>
+          </>
+        )}
         <Field label="Flange material">
           <select aria-label="Flange material" value={f.materialId} onChange={(e) => s.patchCatalogForm({ materialId: e.target.value })} className={INPUT}>
             {FLANGE_MATERIALS.map((m) => <option key={m.id} value={m.id}>{materialLabel(m)}</option>)}
@@ -163,7 +146,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
         </Field>
         <NumberField label="Design temperature, °C" value={f.temperatureC} step={5} onChange={(temperatureC) => s.patchCatalogForm({ temperatureC })} />
       </div>
-      <p className="text-[10px] text-slate-400">Everything below is filled in from the database. Change only what differs for your joint.</p>
+      {!sized && <p className="text-[10px] text-slate-400">Everything below is filled in from the database. Change only what differs for your joint.</p>}
 
       {s.designError && (
         <p role="alert" className="rounded border border-rose-700/70 bg-rose-950/60 p-2 text-[11px] text-rose-200">{s.designError}</p>
@@ -175,14 +158,16 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
       )}
 
       <Group title="Loads" open>
-        <label className="flex items-center gap-2 text-[11px]">
-          <input type="checkbox" checked={f.pressureAuto}
-            onChange={(e) => s.patchCatalogForm({
-              pressureAuto: e.target.checked,
-              pressureMpa: d ? Number((d.pressurePa / 1e6).toFixed(3)) : f.pressureMpa,
-            })} />
-          Design pressure = flange rating
-        </label>
+        {!sized && (
+          <label className="flex items-center gap-2 text-[11px]">
+            <input type="checkbox" checked={f.pressureAuto}
+              onChange={(e) => s.patchCatalogForm({
+                pressureAuto: e.target.checked,
+                pressureMpa: d ? Number((d.pressurePa / 1e6).toFixed(3)) : f.pressureMpa,
+              })} />
+            Design pressure = flange rating
+          </label>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <NumberField label="Pressure, MPa" step={0.25} disabled={f.pressureAuto}
             value={f.pressureAuto && d ? Number((d.pressurePa / 1e6).toFixed(3)) : f.pressureMpa}
@@ -194,24 +179,26 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
         </div>
       </Group>
 
-      <Group title={`Dimensions${d ? ` (${Object.keys(f.dimensionOverridesMm).length ? "changed" : "from the database"})` : ""}`}>
-        <div className="grid grid-cols-2 gap-2">
-          <Field label="Pipe wall">
-            <select aria-label="Pipe wall" value={f.pipeWall} className={INPUT}
-              onChange={(e) => s.patchCatalogForm({
-                pipeWall: e.target.value as typeof f.pipeWall,
-                ...(d ? { pipeWallMm: Number((d.spec.hubSmallG0M * 1e3 + f.corrosionMm).toFixed(2)) } : {}),
-              })}>
-              <option value="auto">Auto{f.pipeWall === "auto" && d ? ` (${d.pipeWallLabel})` : ""}</option>
-              {(Object.keys(SCHEDULE_LABELS) as PipeSchedule[]).map((k) => <option key={k} value={k}>{SCHEDULE_LABELS[k]}</option>)}
-              <option value="typed">Other</option>
-            </select>
-          </Field>
-          {f.pipeWall === "typed" && (
-            <NumberField label="Wall, mm" min={1} step={0.5} value={f.pipeWallMm} onChange={(pipeWallMm) => s.patchCatalogForm({ pipeWallMm })} />
-          )}
-          <NumberField label="Corrosion allowance, mm" min={0} max={12} step={0.5} value={f.corrosionMm} onChange={(corrosionMm) => s.patchCatalogForm({ corrosionMm })} />
-        </div>
+      <Group title={`Dimensions${d ? ` (${Object.keys(f.dimensionOverridesMm).length ? "changed" : sized ? "as designed" : "from the database"})` : ""}`}>
+        {!sized && (
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Pipe wall">
+              <select aria-label="Pipe wall" value={f.pipeWall} className={INPUT}
+                onChange={(e) => s.patchCatalogForm({
+                  pipeWall: e.target.value as typeof f.pipeWall,
+                  ...(d ? { pipeWallMm: Number((d.spec.hubSmallG0M * 1e3 + f.corrosionMm).toFixed(2)) } : {}),
+                })}>
+                <option value="auto">Auto{f.pipeWall === "auto" && d ? ` (${d.pipeWallLabel})` : ""}</option>
+                {(Object.keys(SCHEDULE_LABELS) as PipeSchedule[]).map((k) => <option key={k} value={k}>{SCHEDULE_LABELS[k]}</option>)}
+                <option value="typed">Other</option>
+              </select>
+            </Field>
+            {f.pipeWall === "typed" && (
+              <NumberField label="Wall, mm" min={1} step={0.5} value={f.pipeWallMm} onChange={(pipeWallMm) => s.patchCatalogForm({ pipeWallMm })} />
+            )}
+            <NumberField label="Corrosion allowance, mm" min={0} max={12} step={0.5} value={f.corrosionMm} onChange={(corrosionMm) => s.patchCatalogForm({ corrosionMm })} />
+          </div>
+        )}
         {d && (
           <>
             <table className="w-full text-[11px]">
@@ -230,7 +217,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
                 ))}
                 <tr className="border-t border-slate-900">
                   <td className="py-0.5 text-slate-400">Bolts</td>
-                  <td className="py-0.5 text-right font-mono">{d.spec.boltCount} × {d.entry.boltSizeIn} in.</td>
+                  <td className="py-0.5 text-right font-mono">{d.spec.boltCount} × {d.boltSizeIn} in.</td>
                 </tr>
               </tbody>
             </table>
@@ -240,11 +227,11 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
               </button>
               {Object.keys(f.dimensionOverridesMm).length > 0 && (
                 <button type="button" onClick={() => s.patchCatalogForm({ dimensionOverridesMm: {} })} className={`${SECONDARY} flex-1`}>
-                  Back to database values
+                  {sized ? "Back to the designed values" : "Back to database values"}
                 </button>
               )}
             </div>
-            <p className="text-[10px] text-slate-500">Source: {d.entry.source}. Check against your own copy of the standard.</p>
+            {d.entry && <p className="text-[10px] text-slate-500">Source: {d.entry.source}. Check against your own copy of the standard.</p>}
           </>
         )}
       </Group>
@@ -255,14 +242,16 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
             {GASKET_PRESET_OPTIONS.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
           </select>
         </Field>
-        <label className="flex items-center gap-2 text-[11px]">
-          <input type="checkbox" checked={!f.useCustomGasket}
-            onChange={(e) => s.patchCatalogForm({
-              useCustomGasket: !e.target.checked,
-              ...(d ? { customGasketIdMm: Number((d.gasket.gasketIdM * 1e3).toFixed(1)), customGasketOdMm: Number((d.gasket.gasketOdM * 1e3).toFixed(1)) } : {}),
-            })} />
-          Standard gasket size (B16.20)
-        </label>
+        {!sized && (
+          <label className="flex items-center gap-2 text-[11px]">
+            <input type="checkbox" checked={!f.useCustomGasket}
+              onChange={(e) => s.patchCatalogForm({
+                useCustomGasket: !e.target.checked,
+                ...(d ? { customGasketIdMm: Number((d.gasket.gasketIdM * 1e3).toFixed(1)), customGasketOdMm: Number((d.gasket.gasketOdM * 1e3).toFixed(1)) } : {}),
+              })} />
+            Standard gasket size (B16.20)
+          </label>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <NumberField label="Inside diameter, mm" step={0.5} disabled={!f.useCustomGasket}
             value={!f.useCustomGasket && d ? Number((d.gasket.gasketIdM * 1e3).toFixed(1)) : f.customGasketIdMm}
@@ -306,7 +295,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
           <input type="checkbox" checked={f.localRefinement}
             onChange={(e) => s.patchCatalogForm({
               localRefinement: e.target.checked,
-              ...(e.target.checked && d ? startingLocalSizes(d.entry.flangeThicknessMm, s.memoryEstimate?.resolvedSector) : {}),
+              ...(e.target.checked && d ? startingLocalSizes(d.entry?.flangeThicknessMm ?? d.spec.ringThicknessTM * 1e3, s.memoryEstimate?.resolvedSector) : {}),
             })} />
           Smaller elements where stress changes fast
         </label>
