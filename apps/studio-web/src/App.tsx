@@ -381,7 +381,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
             }}
             onStatusMessage={setStatus}
           />
-          {workspace === "flange" && <Suspense fallback={null}><FlangeViewport viewportRef={viewportRef} doc={doc} feaDisplay={feaDisplay} study={study} onShow={setFlangeViewport} /></Suspense>}
+          {workspace === "flange" && <Suspense fallback={null}><FlangeViewport loadActions={loadFlangeActions} viewportRef={viewportRef} doc={doc} feaDisplay={feaDisplay} study={study} onShow={setFlangeViewport} /></Suspense>}
           {(workspace === "simulate" || (workspace === "flange" && flangeViewport && !flangeViewport.meshOnly)) && (
             <FeaLegendHud
               result={workspace === "flange" ? (flangeViewport?.result ?? null) : activeResult}

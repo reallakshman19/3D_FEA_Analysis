@@ -10,7 +10,7 @@ import type { CatalogFormState } from "../state/flangeTypes";
 import { useFlangeStore } from "../state/useFlangeStore";
 import { FlangeDimensions } from "./FlangeDimensions";
 import { classLabel, FLANGE_TYPE_LABELS } from "./flangeDefaults";
-import { gasketChange, gasketsFor, isApi6b, presetFor, standardChange } from "./flangeRingJoint";
+import { gasketChange, gasketChoices, isApi6b, presetFor, standardChange } from "./flangeRingJoint";
 import { describeMesh, isChanged, nearestCatalogChoice, SCHEDULE_LABELS, startingLocalSizes, typedMeshSizes } from "./flangeDesign";
 import { BOLT_MATERIALS, FLANGE_MATERIALS, materialLabel } from "./flangeMaterialDb";
 import { Field, Group, INPUT, NumberField, PipingLoadFields, SECONDARY } from "./flangeFormParts";
@@ -107,7 +107,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
         <div className="space-y-1.5 rounded border border-violet-700/60 bg-violet-950/40 p-2 text-[11px]">
           <p><span className="font-semibold text-violet-100">{sized.label}</span>, {d?.spec.boltCount ?? sized.geometry.boltCount} × {d?.boltSizeIn ?? sized.boltSizeIn} in. bolts. It is not a standard flange.</p>
           <div className="flex gap-1.5">
-            <button type="button" onClick={() => s.setSubMode("design")} className={`${SECONDARY} flex-1`}>Back to the design</button>
+            {!sized.drawn && <button type="button" onClick={() => s.setSubMode("design")} className={`${SECONDARY} flex-1`}>Back to the design</button>}
             <button type="button" className={`${SECONDARY} flex-1`}
               onClick={() => s.patchCatalogForm({ sized: null, ...GIVEN_SIZES, useCustomGasket: false })}>
               Use a database flange
@@ -154,6 +154,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
         </Field>
         <NumberField label="Design temperature" unit="°C" value={f.temperatureC} step={5} onChange={(temperatureC) => s.patchCatalogForm({ temperatureC })} />
       </div>
+      <button type="button" disabled={!shown} onClick={() => s.setView("section")} className={`${SECONDARY} w-full`}>Draw the section in 2D</button>
       {!sized && <p className="text-[10px] text-slate-400">Everything below is filled in from the database. Change only what differs for your joint.</p>}
 
       {s.designError && (
@@ -191,7 +192,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
 
       <LoadCaseForm actions={actions} busy={busy} />
 
-      <Group title={`Dimensions and bolts${d ? ` (${isChanged(f) ? "changed" : sized ? "as designed" : "from the database"})` : ""}`}>
+      <Group title={`Dimensions and bolts${d ? ` (${isChanged(f) ? "changed" : sized ? sized.drawn ? "as drawn" : "as designed" : "from the database"})` : ""}`}>
         {!sized && (
           <div className="grid grid-cols-2 gap-2">
             <Field label="Pipe wall">
@@ -235,7 +236,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
       <Group title="Gasket and bolts">
         <Field label="Gasket">
           <select aria-label="Gasket preset" value={presetFor(f).id} onChange={(e) => s.patchCatalogForm(gasketChange(f, e.target.value))} className={INPUT}>
-            {gasketsFor(sized ? "custom" : f.standard).map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+            {gasketChoices(f).map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
           </select>
         </Field>
         {ring && <p className="text-[11px] text-slate-400">Ring {ring.ringNumber}, pitch diameter {showLength(ring.pitchDiameterPM, units, 2)}, {showLength(ring.ringWidthAM, units, 2)} wide.</p>}

@@ -14,9 +14,13 @@ export const isApi6b = (standard: FlangeStandard): boolean => standard === "api6
 export const gasketsFor = (standard: FlangeStandard): GasketPresetOption[] =>
   GASKET_PRESET_OPTIONS.filter((g) => !isApi6b(standard) || g.ring);
 
+/** Gaskets to choose from. A flange of one's own that was copied with a ring groove keeps to rings. */
+export const gasketChoices = (form: CatalogFormState): GasketPresetOption[] =>
+  gasketsFor(!form.sized ? form.standard : form.sized.geometry.facing === "ringTypeJoint" ? "api6aType6b" : "custom");
+
 /** The gasket used: API 6B flanges get a ring, whatever the form still says. */
 export const presetFor = (form: CatalogFormState): GasketPresetOption => {
-  const options = gasketsFor(form.sized ? "custom" : form.standard);
+  const options = gasketChoices(form);
   return options.find((g) => g.id === form.gasketPresetId) ?? options[0];
 };
 

@@ -221,6 +221,7 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
       ? g.provenance.kind === "customModified"
         ? `From the flange database (${esc(d.entry.source)}) with these values changed: ${esc(g.provenance.modified_fields.join(", "))}.`
         : `From the flange database (${esc(d.entry.source)}).`
+      : d.drawn ? "Not a standard flange. It was drawn by the user; the checks are for the loads and sizes given here."
       : `Not a standard flange. It comes from the design mode of this app${d.changed ? ", with sizes or bolts changed by hand" : ""}; the checks are for the loads and sizes given here.`}${
       d.corrosionMm > 0 ? ` A corrosion allowance of ${showLength(d.corrosionMm / 1e3, units, Number.isInteger(d.corrosionMm) ? 0 : 1)} is already taken off ${slipOn ? "the pipe. The dry hub of the slip-on flange keeps its thickness" : "the bore and the hub"}.` : ""}</p>`);
 

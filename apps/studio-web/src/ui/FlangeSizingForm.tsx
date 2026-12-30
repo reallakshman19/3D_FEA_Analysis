@@ -2,7 +2,7 @@ import type { FlangeUiActions } from "@g3d/core-contracts";
 import { useEffect } from "react";
 import { useFlangeStore } from "../state/useFlangeStore";
 import { BOLT_SIZES_IN, GASKET_PRESET_OPTIONS } from "./flangeDefaults";
-import { Field, Group, INPUT, NumberField, PipingLoadFields } from "./flangeFormParts";
+import { Field, Group, INPUT, NumberField, PipingLoadFields, SECONDARY } from "./flangeFormParts";
 import { BOLT_MATERIALS, FLANGE_MATERIALS, materialLabel } from "./flangeMaterialDb";
 import { refreshSizing } from "./flangeSizing";
 
@@ -26,6 +26,7 @@ export function FlangeSizingForm({ actions }: { actions: FlangeUiActions | null 
       <p className="text-[11px] text-slate-300">
         Type the duty. The app finds the ring, hub and bolts of the lightest weld neck flange that passes ASME VIII-2 Para. 4.16 and can take the tightening of its bolts.
       </p>
+      <button type="button" onClick={() => { s.setSubMode("catalog"); s.setView("section"); }} className={`${SECONDARY} w-full`}>Draw one yourself in 2D instead</button>
       {s.sizingError && (
         <p role="alert" className="rounded border border-rose-700/70 bg-rose-950/60 p-2 text-[11px] text-rose-200">{s.sizingError}</p>
       )}

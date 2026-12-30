@@ -41,7 +41,7 @@ export interface FlangeWorkspaceState {
   loadCase3d: Record<string, LoadCase3d>;
   pressureLimits: PressureLimits | null;
   /** What the 3D view shows of a database or designed flange once it has a mesh. */
-  view: "joint" | "model";
+  view: FlangeView;
   sizing: SizingOutcome | null;
   sizingError: string | null;
   /** Resolved inputs of the current form, with its live VIII-2 4.16 check. */
@@ -69,7 +69,7 @@ export interface FlangeWorkspaceState {
   errorText: string | null;
   setSubMode: (mode: FlangeSubMode) => void;
   setUnits: (units: FlangeUnits) => void;
-  setView: (view: "joint" | "model") => void;
+  setView: (view: FlangeView) => void;
   setLoadCases: (cases: LoadCase[]) => void;
   setTemplates: (templates: FlangeTemplate[]) => void;
   setOpenTemplate: (id: string | null) => void;
@@ -117,6 +117,9 @@ export interface FlangeWorkspaceState {
   setActiveStep: (step: 1 | 2, viewport: FlangeViewportArtifacts) => void;
   setStaReceipt: (receipt: CalculixCollapseReceipt | null) => void;
 }
+
+/** The joint in 3D, its section to draw on, or the mesh or result. */
+export type FlangeView = "joint" | "section" | "model";
 
 export const INITIAL_CATALOG_FORM: CatalogFormState = {
   sized: null,

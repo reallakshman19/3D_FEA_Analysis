@@ -44,6 +44,8 @@ export interface PipingLoads {
 
 /** A flange from the design mode, in the place of a database flange. */
 export interface SizedFlange {
+  /** Drawn by the user, not sized by the app. */
+  drawn?: boolean;
   label: string;
   /** Used in file names. */
   fileName: string;
@@ -289,6 +291,8 @@ export interface FlangeDesign {
   boltSizeIn: string;
   /** Dimensions or bolts were typed over the given ones. */
   changed: boolean;
+  /** Drawn by the user, so there are no other sizes it was changed from. */
+  drawn: boolean;
   /** Taken off the bore and hub in `spec`. */
   corrosionMm: number;
   millTolerancePct: number;
