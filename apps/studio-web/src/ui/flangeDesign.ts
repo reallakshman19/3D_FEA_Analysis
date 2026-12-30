@@ -217,6 +217,7 @@ export async function resolveFlangeDesign(
     label: sized?.label ?? `NPS ${form.npsInch} Class ${form.pressureClass}`,
     fileName: sized?.fileName ?? `flange_nps${form.npsInch.replace(/\D+/g, "_")}_cl${form.pressureClass}`,
     boltSizeIn,
+    corrosionMm: sized?.corrosionMm ?? form.corrosionMm,
     spec,
     pipeWallLabel: pipeWall.label,
     flangeMaterial,

@@ -33,6 +33,7 @@ export interface SizedFlange {
   boltSizeIn: string;
   /** Already without the corrosion allowance. */
   geometry: FlangeGeometrySpec;
+  corrosionMm: number;
 }
 
 export interface CatalogFormState {
@@ -96,6 +97,17 @@ export interface DesignFormState {
   /** 0: no limit. */
   maxOutsideMm: number;
   maxUsePct: number;
+}
+
+/** Title block of the calculation report. */
+export interface FlangeReportInfo {
+  /** Empty: named after the flange. */
+  title: string;
+  project: string;
+  item: string;
+  documentNo: string;
+  revision: string;
+  preparedBy: string;
 }
 
 /** Lowest class of the same pipe that carries the loads. */
@@ -192,6 +204,8 @@ export interface FlangeDesign {
   label: string;
   fileName: string;
   boltSizeIn: string;
+  /** Taken off the bore and hub in `spec`. */
+  corrosionMm: number;
   spec: FlangeGeometrySpec;
   pipeWallLabel: string;
   flangeMaterial: ResolvedFlangeMaterial;

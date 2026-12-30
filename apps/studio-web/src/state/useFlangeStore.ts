@@ -11,7 +11,7 @@ import type {
   SpecialFlangeSpec,
 } from "@g3d/core-contracts";
 import { create } from "zustand";
-import type { CatalogFormState, DesignFormState, FlangeDesign, MeshCheckResult, SizingOutcome } from "./flangeTypes";
+import type { CatalogFormState, DesignFormState, FlangeDesign, FlangeReportInfo, MeshCheckResult, SizingOutcome } from "./flangeTypes";
 
 export type FlangeSubMode = "catalog" | "design" | "special" | "lafea";
 export type SpecialKindChoice = "reverse" | "blind" | "flatFaceMmc";
@@ -46,6 +46,7 @@ export interface FlangeWorkspaceState {
   catalogForm: CatalogFormState;
   specialForm: SpecialFormState;
   designForm: DesignFormState;
+  reportInfo: FlangeReportInfo;
   sizing: SizingOutcome | null;
   sizingError: string | null;
   /** Resolved inputs of the current form, with its live VIII-2 4.16 check. */
@@ -76,6 +77,7 @@ export interface FlangeWorkspaceState {
   patchCatalogForm: (patch: Partial<CatalogFormState>) => void;
   patchSpecialForm: (patch: Partial<SpecialFormState>) => void;
   patchDesignForm: (patch: Partial<DesignFormState>) => void;
+  patchReportInfo: (patch: Partial<FlangeReportInfo>) => void;
   setSizing: (sizing: SizingOutcome | null, sizingError: string | null) => void;
   setLafeaDensity: (density: "coarse" | "standard") => void;
   setBusy: (label: string | null) => void;
@@ -193,6 +195,7 @@ export const useFlangeStore = create<FlangeWorkspaceState>((set) => ({
   catalogForm: INITIAL_CATALOG_FORM,
   specialForm: INITIAL_SPECIAL_FORM,
   designForm: INITIAL_DESIGN_FORM,
+  reportInfo: { title: "", project: "", item: "", documentNo: "", revision: "0", preparedBy: "" },
   sizing: null,
   sizingError: null,
   design: null,
@@ -224,6 +227,8 @@ export const useFlangeStore = create<FlangeWorkspaceState>((set) => ({
     set((s) => ({ specialForm: { ...s.specialForm, ...patch } })),
   patchDesignForm: (patch) =>
     set((s) => ({ designForm: { ...s.designForm, ...patch } })),
+  patchReportInfo: (patch) =>
+    set((s) => ({ reportInfo: { ...s.reportInfo, ...patch } })),
   setSizing: (sizing, sizingError) => set({ sizing, sizingError }),
   setLafeaDensity: (lafeaDensity) => set({ lafeaDensity }),
   setBusy: (busyLabel) => set({ busyLabel, errorText: busyLabel ? null : undefined }),

@@ -1,4 +1,4 @@
-import type { FlangeContactStudyReport, FlangeViii2416Report } from "@g3d/core-contracts";
+import type { FlangeContactStudyReport, FlangeUiActions, FlangeViii2416Report } from "@g3d/core-contracts";
 import { useMemo, useState } from "react";
 import {
   buildCodeComparison,
@@ -10,10 +10,12 @@ import {
   type ComparisonRow,
 } from "./flangeCodeComparison";
 import { downloadTextFile } from "./flangeDefaults";
+import { FlangeReportCard } from "./FlangeReportCard";
 import type { FlangeDesign } from "../state/flangeTypes";
 import { EmptyNotice, PanelSection, StaleNotice, StatusBadge } from "./flangePanelParts";
 
 export interface FlangeCodePanelProps {
+  actions: FlangeUiActions | null;
   design: FlangeDesign;
   report: FlangeViii2416Report;
   contact: FlangeContactStudyReport | null;
@@ -64,7 +66,7 @@ function GroupTable({ group }: { group: ComparisonGroup }) {
   );
 }
 
-export function FlangeCodePanel({ design, report, contact, contactStale }: FlangeCodePanelProps) {
+export function FlangeCodePanel({ actions, design, report, contact, contactStale }: FlangeCodePanelProps) {
   const [condition, setCondition] = useState<"operating" | "seating">("operating");
   // Results of other inputs are not compared with the limits of these.
   const fea = contactStale ? null : contact;
@@ -126,6 +128,8 @@ export function FlangeCodePanel({ design, report, contact, contactStale }: Flang
           Save comparison as CSV
         </button>
       </PanelSection>
+
+      <FlangeReportCard actions={actions} has3dResults={fea !== null} />
 
       {report.overallVerdict.status === "indeterminate" && (
         <PanelSection title="Missing for the 4.16 check">

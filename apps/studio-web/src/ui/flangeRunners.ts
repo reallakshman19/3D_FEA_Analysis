@@ -218,6 +218,27 @@ export async function exportCatalogCcx(
   }
 }
 
+/** The calculation report of the current inputs, with the 3D results where they still belong to them. */
+export async function buildCatalogReport(actions: FlangeUiActions): Promise<{ fileName: string; html: string }> {
+  const design = await currentDesign(actions);
+  const report = await actions.evaluateViii2416(design.input416);
+  const weightKg = design.spec.flangeType !== "weldNeck" ? null : (await actions.sizeWeldNeckFlange({
+    input: design.input416, boltOptions: [], flangeYieldAssemblyPa: design.flangeMaterial.yieldAmbientPa,
+    maxUtilization: 1, maxOutsideDiameterM: null, maxResults: 0,
+  })).givenWeightKg;
+  const s = useFlangeStore.getState();
+  const contact = s.solveKey === solveKey(design) ? s.contactReport : null;
+  const { buildFlangeReportHtml } = await import("./flangeReport");
+  return {
+    fileName: `${design.fileName}_report.html`,
+    html: buildFlangeReportHtml({
+      info: s.reportInfo, design, report, contact, weightKg, date: new Date(),
+      mesh: contact && s.meshKey === meshKey(design) ? s.mesh : null,
+      meshCheck: contact && s.meshCheck?.key === s.solveKey ? s.meshCheck : null,
+    }),
+  };
+}
+
 export async function exportCatalogGmsh(actions: FlangeUiActions): Promise<void> {
   useFlangeStore.getState().setBusy("Generating Gmsh OCCT B-Rep script...");
   try {

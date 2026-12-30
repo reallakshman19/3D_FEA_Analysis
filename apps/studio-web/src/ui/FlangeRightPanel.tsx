@@ -41,7 +41,7 @@ function StaReceipt({ actions }: { actions: FlangeUiActions | null }) {
   );
 }
 
-function CatalogResults({ switchStep }: { switchStep: (step: 1 | 2) => void }) {
+function CatalogResults({ actions, switchStep }: { actions: FlangeUiActions | null; switchStep: (step: 1 | 2) => void }) {
   const s = useFlangeStore();
   const [tab, setTab] = useState<Tab>("code");
   // Show the result that has just been produced.
@@ -64,7 +64,7 @@ function CatalogResults({ switchStep }: { switchStep: (step: 1 | 2) => void }) {
         ))}
       </div>
       {tab === "code" && (s.design && s.viii2Report
-        ? <FlangeCodePanel design={s.design} report={s.viii2Report} contact={s.contactReport} contactStale={stale} />
+        ? <FlangeCodePanel actions={actions} design={s.design} report={s.viii2Report} contact={s.contactReport} contactStale={stale} />
         : <EmptyNotice>The check runs as soon as a flange is chosen on the left.</EmptyNotice>)}
       {tab === "mesh" && <FlangeMeshPanel />}
       {tab === "analysis" && (s.contactReport
@@ -183,7 +183,7 @@ export function FlangeRightPanel({ loadFlangeActions }: FlangeRightPanelProps) {
   return (
     <div className="flex h-full flex-col space-y-3 overflow-y-auto p-3 text-xs text-slate-200">
       <h2 className="font-semibold text-white">Flange results</h2>
-      {s.subMode === "catalog" && <CatalogResults switchStep={switchStep} />}
+      {s.subMode === "catalog" && <CatalogResults actions={actions} switchStep={switchStep} />}
       {s.subMode === "design" && <FlangeSizingPanel />}
       {s.subMode === "special" && <SpecialResults switchStep={switchStep} />}
       {s.subMode === "lafea" && <LafeaResults switchStep={switchStep} />}

@@ -192,7 +192,7 @@ export function openSizedFlange(outcome: SizingOutcome, candidate: FlangeSizingC
   const { form } = outcome;
   const { patchCatalogForm, setSubMode, catalogForm: current } = useFlangeStore.getState();
   patchCatalogForm({
-    sized: { label: outcome.label, fileName: outcome.fileName, boltSizeIn: candidate.boltSizeIn, geometry: candidate.geometry },
+    sized: { label: outcome.label, fileName: outcome.fileName, boltSizeIn: candidate.boltSizeIn, geometry: candidate.geometry, corrosionMm: form.corrosionMm },
     flangeType: "weldNeck",
     pressureAuto: false,
     pressureMpa: form.pressureMpa,
