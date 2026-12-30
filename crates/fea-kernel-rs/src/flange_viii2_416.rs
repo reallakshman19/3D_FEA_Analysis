@@ -598,7 +598,7 @@ pub fn evaluate_flange_viii2_part4_416(input: &FlangeViii2416Input) -> FlangeVii
             "Flat-face flange with full-face gasket extending outside bolt circle C is outside ASME VIII-2 Para. 4.16 scope; evaluate via ASME VIII-1 Mandatory Appendix Y or Part 5 contact FEA.".into(),
         );
     } else if input.gasket.gasket_od_m <= input.gasket.gasket_id_m
-        || input.gasket.gasket_id_m < input.geometry.bore_diameter_b_m - 1e-6
+        || input.gasket.gasket_id_m < 2.0 * input.geometry.flange_bore_radius_m() - 1e-6
         || input.gasket.gasket_od_m > input.geometry.bolt_circle_c_m
     {
         blockers.push("Gasket diameters must satisfy B <= gasket_id < gasket_od <= C.".into());
@@ -658,11 +658,14 @@ pub fn evaluate_flange_viii2_part4_416(input: &FlangeViii2416Input) -> FlangeVii
     }
 
     let a = g.outside_diameter_a_m;
-    let b_bore = g.bore_diameter_b_m;
+    // A slip-on flange as a loose flange: its own bore, and a straight hub round it.
+    let own_hub = g.flange_type == FlangeType::SlipOn
+        && !matches!(input.design_class, FlangeDesignClass::Integral | FlangeDesignClass::OptionalAsIntegral);
+    let b_bore = if own_hub { 2.0 * g.flange_bore_radius_m() } else { g.bore_diameter_b_m };
     let c_bc = g.bolt_circle_c_m;
     let t = g.ring_thickness_t_m;
-    let g0 = g.hub_small_g0_m;
     let g1 = g.hub_large_g1_m;
+    let g0 = if own_hub { g1 } else { g.hub_small_g0_m };
     let h_hub = g.hub_length_h_m;
     let h0 = (b_bore * g0).sqrt();
     let g1_over_g0 = g1 / g0;
@@ -982,10 +985,7 @@ pub fn evaluate_flange_viii2_part4_416(input: &FlangeViii2416Input) -> FlangeVii
     let z_hub_scl = z_ring_back + g.hub_fillet_radius_m;
     let z_small_end_scl = z_ring_back + h_hub;
     let (hub_scl_r_start, hub_scl_r_end) = match g.flange_type {
-        FlangeType::SocketWeld => {
-            let r_sw = 0.5 * g.socket_bore_dia_m.unwrap_or(g.pipe_od_m);
-            (r_sw, r_sw + g1)
-        }
+        FlangeType::SocketWeld | FlangeType::SlipOn => (g.hub_outside_radius_m() - g1, g.hub_outside_radius_m()),
         _ => (r_i, r_i + g1),
     };
 
@@ -1427,6 +1427,48 @@ mod tests {
             }
             other => panic!("Expected Indeterminate for full-face flat-face gasket, got {other:?}"),
         }
+    }
+
+    /// F_L and V_L of a straight hub against the exact solution of a cylinder of finite length on its own
+    /// elastic foundation: held in radius at the ring, turned there by a moment, and free at the other end.
+    #[test]
+    fn loose_hub_factors_of_a_straight_hub_match_shell_theory() {
+        for x in [0.1, 0.2, 0.3, 0.5, 0.8, 1.0, 1.4] {
+            let k = (12.0_f64 * 0.91).powf(0.25); // beta * h0
+            let l = k * x;
+            // w = (a cosh cos + b cosh sin + c sinh cos + d sinh sin)(beta z) with w(0) = 0 and w'(0) = 1.
+            let (ch, sh, co, si) = (l.cosh(), l.sinh(), l.cos(), l.sin());
+            // Second derivatives / 2 and third derivatives / 2 at the free end, for b, c and d.
+            let second = [sh * co, -ch * si, ch * co];
+            let third = [ch * co - sh * si, -(sh * si + ch * co), sh * co - ch * si];
+            // b + c = 1.
+            let (p, q) = (second[0] - second[1], third[0] - third[1]);
+            let det = p * third[2] - q * second[2];
+            let (b, d) = ((-second[1] * third[2] + third[1] * second[2]) / det, (-third[1] * p + second[1] * q) / det);
+            let (moment, shear) = (2.0 * d, 2.0 * (b - (1.0 - b)));
+            let (f_exact, v_exact) = ((shear / moment).abs() * k / 2.0, 2.0 * 0.550103 / moment.abs());
+            let (_, _, _, fl, vl) = compute_waters_hub_factors(1.0, x).unwrap();
+            assert!((fl / f_exact - 1.0).abs() < 0.03, "h/h0 {x}: F_L {fl} for {f_exact}");
+            assert!((vl / v_exact - 1.0).abs() < 0.03, "h/h0 {x}: V_L {vl} for {v_exact}");
+        }
+    }
+
+    /// A loose slip-on flange counts its own bore and hub; the thickness of the pipe in it does not matter.
+    #[test]
+    fn slip_on_is_calculated_with_its_own_bore_and_hub() {
+        let run = |schedule| {
+            let mut input = base_12in_cl300_input(1.0e6);
+            input.geometry = resolve_catalog_flange(FlangeStandard::AsmeB165Ed2020, FlangeType::SlipOn, "10", 150, schedule, None).unwrap();
+            input.design_class = FlangeDesignClass::LooseWithHub;
+            input.gasket.gasket_id_m = 0.2873;
+            input.gasket.gasket_od_m = 0.3175;
+            evaluate_flange_viii2_part4_416(&input)
+        };
+        let (thin, thick) = (run(PipeSchedule::Sch40Std), run(PipeSchedule::Sch80Xs));
+        let (sf, lm) = (thin.shape_factors.as_ref().unwrap(), thin.loads_and_moments.as_ref().unwrap());
+        assert!((sf.k_ratio - 405.0 / 276.2).abs() < 1e-9 && sf.g1_over_g0 == 1.0);
+        assert!((lm.lever_arms_hd_ht_hg_m[0] - 0.5 * (0.362 - 0.2762)).abs() < 1e-9);
+        assert_eq!(thin.operating.unwrap().tangential_stress_st_pa, thick.operating.unwrap().tangential_stress_st_pa);
     }
 
     #[test]

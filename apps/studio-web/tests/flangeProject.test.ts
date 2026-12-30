@@ -214,7 +214,7 @@ describe("values to check", () => {
   it("lists every value in use beside the standard it comes from", async () => {
     const sheet = flangeDataSheet(presets, await actions.listReferenceTables());
     const lines = sheet.trim().split("\r\n");
-    expect(lines.filter((l) => l.startsWith("Flange,"))).toHaveLength(243 * 13);
+    expect(lines.filter((l) => l.startsWith("Flange,"))).toHaveLength(345 * 13);
     expect(sheet).toContain("Wrench clearance,'1/2,Smallest bolt spacing B,,1.25,in.,TEMA Table D-5");
     expect(sheet).toContain('Rating,Class 300,"Working pressure, group 1.1",38 °C,51.1,bar,ASME B16.5 Table 2-1.1');
     expect(sheet).toContain("Weld neck NPS 60 Class 300");

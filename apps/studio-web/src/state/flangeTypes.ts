@@ -25,7 +25,10 @@ export type FlangeDimensionKey =
   | "hubLargeG1"
   | "hubLength"
   | "hubFillet"
-  | "boltHole";
+  | "boltHole"
+  | "flangeBore"
+  | "pipeEnd"
+  | "backWeld";
 
 /** Loads the piping puts on the joint, at the middle of the gasket face. */
 export interface PipingLoads {

@@ -86,6 +86,10 @@ const SCL_LABELS: Record<string, string> = {
   SCL_RING_AT_BORE: "Ring at the bore",
   SCL_SW_FILLET_THROAT: "Socket fillet weld throat",
   SCL_SW_ADJACENT_PIPE_WALL: "Pipe beside the socket weld",
+  SCL_SO_BACK_WELD_THROAT: "Weld behind the hub, throat",
+  SCL_SO_FRONT_WELD_THROAT: "Weld at the pipe end, throat",
+  SCL_SO_PIPE_AT_BACK_WELD: "Pipe beside the weld",
+  SCL_SO_HUB_AT_RING: "Hub at the ring",
 };
 export const sclLabel = (id: string): string => SCL_LABELS[id] ?? id.replace(/^SCL_/, "").replaceAll("_", " ").toLowerCase();
 
@@ -94,8 +98,8 @@ const linearizedMax = (s: Part5SclLinearizedResult) => Math.max(s.membranePlusBe
 /** Energy error above which the solver asks for a finer mesh. */
 export const MESH_ERROR_TARGET_PCT = 5;
 
-/** K_R of the rigidity rule 4.16.11 for integral flanges. J is the calculated rotation divided by it. */
-const RIGIDITY_ROTATION_DEG = 0.3;
+/** K_R of the rigidity rule 4.16.11, for loose and for integral flanges. J is the calculated rotation divided by it. */
+const rigidityRotationDeg = (report: FlangeViii2416Report): number => (report.designClass === "looseWithHub" ? 0.2 : 0.3);
 
 function feaRows(
   step: FlangeContactStepResult, stressPa: number | null, rangePa: number | null,
@@ -243,13 +247,14 @@ export function buildRuleVersusFea(
     fea: step.full360BoltLoadN / 1e3,
     limit: null,
   }];
-  const hub = scl("SCL_WN_HUB_RING_JUNCTION");
+  const hub = scl("SCL_WN_HUB_RING_JUNCTION") ?? scl("SCL_SO_HUB_AT_RING");
   const ringHub = scl("SCL_RING_AT_HUB_OD");
   const ringBore = scl("SCL_RING_AT_BORE");
   if (hub) out.push({ label: "SH", unit: "MPa", rule: Math.abs(state.hubStressShPa) / 1e6, fea: Math.abs(hub.cylMbEndRrTtZzPa[2]) / 1e6, limit: limit("_SH") });
   if (ringHub) out.push({ label: "SR", unit: "MPa", rule: Math.abs(state.radialStressSrPa) / 1e6, fea: Math.abs(ringHub.cylMbStartRrTtZzPa[0]) / 1e6, limit: limit("_SR") });
   if (ringBore) out.push({ label: "ST", unit: "MPa", rule: Math.abs(state.tangentialStressStPa) / 1e6, fea: Math.abs(ringBore.cylMbStartRrTtZzPa[1]) / 1e6, limit: limit("_ST") });
-  out.push({ label: "Rotation", unit: "deg", rule: Math.abs(state.rigidityIndexJ) * RIGIDITY_ROTATION_DEG, fea: Math.abs(step.flangeRotationDeg), limit: RIGIDITY_ROTATION_DEG });
+  const most = rigidityRotationDeg(report);
+  out.push({ label: "Rotation", unit: "deg", rule: Math.abs(state.rigidityIndexJ) * most, fea: Math.abs(step.flangeRotationDeg), limit: most });
   return out;
 }
 

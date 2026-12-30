@@ -26,7 +26,7 @@ beforeAll(async () => {
 }, 60_000);
 
 describe("flange as a STEP file", () => {
-  it.each([["8", 300, "weldNeck"], ["2", 600, "socketWeld"], ["24", 600, "weldNeck"]] as const)(
+  it.each([["8", 300, "weldNeck"], ["2", 600, "socketWeld"], ["20", 150, "slipOn"], ["24", 600, "weldNeck"]] as const)(
     "brings NPS %s Class %s %s back with its size in millimetres", async (nps, cls, type) => {
       const g = spec(nps, cls, type);
       const solid = buildFlangeSolid(g);

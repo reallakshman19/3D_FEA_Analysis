@@ -6,7 +6,7 @@ import { currentLoads, loadsOf } from "./flangeLoadCases";
 import { PanelSection, StatusBadge } from "./flangePanelParts";
 import { percent } from "./flangeCodeComparison";
 import { runAllLoadCases } from "./flangeRunners";
-import { pipingText } from "./flangePiping";
+import { pipeWallCounts, pipingText } from "./flangePiping";
 import { show, unitName } from "./flangeUnits";
 
 export function LoadCaseForm({ actions, busy }: { actions: FlangeUiActions | null; busy: boolean }) {
@@ -108,10 +108,10 @@ export function PressureLimitsCard() {
   const rows: [string, number | null, string][] = [
     ...(standard ? [["Rating, less the piping loads", limits.ratingPa, "The flange has no rating at this temperature"] as [string, number | null, string]] : []),
     ["VIII-2 Para. 4.16", limits.rulePa, "Fails without any pressure"],
-    ...(design.spec.flangeType === "weldNeck" ? [["Pipe wall at the weld", limits.pipeWallPa, "—"] as [string, number | null, string]] : []),
+    ...(pipeWallCounts(design) ? [["Pipe wall at the weld", limits.pipeWallPa, "—"] as [string, number | null, string]] : []),
   ];
   // The rating stands in for the calculation of a standard flange.
-  const counted = [standard ? limits.ratingPa : limits.rulePa, ...(design.spec.flangeType === "weldNeck" ? [limits.pipeWallPa] : [])];
+  const counted = [standard ? limits.ratingPa : limits.rulePa, ...(pipeWallCounts(design) ? [limits.pipeWallPa] : [])];
   const allowed = counted.some((v) => v === null) ? null : Math.min(...(counted as number[]));
   return (
     <PanelSection title={`Largest allowable pressure at ${show(design.input416.loads.designTemperatureC, "°C", units, 0)}`}

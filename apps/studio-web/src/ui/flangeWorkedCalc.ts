@@ -1,5 +1,6 @@
-import type { FlangeViii2416Report } from "@g3d/core-contracts";
+import { flangeBoreM, type FlangeViii2416Report } from "@g3d/core-contracts";
 import type { FlangeDesign } from "../state/flangeTypes";
+import { pipeWallCounts } from "./flangePiping";
 
 /**
  * The Para. 4.16 calculation written out step by step. Each formula is a text that is both shown and
@@ -163,7 +164,9 @@ export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Re
   const { input416: input, spec, flangeMaterial, targetBoltStressPa } = design;
   const { shapeFactors: sf, loadsAndMoments: lm, operating, seating } = report;
   if (!sf || !lm || !operating || !seating) return null;
-  if (input.designClass !== "integral" && input.designClass !== "optionalAsIntegral") return null;
+  // A slip-on flange is loose: its own bore and hub, without the pipe in it.
+  const loose = input.designClass === "looseWithHub" && spec.flangeType === "slipOn";
+  if (!loose && input.designClass !== "integral" && input.designClass !== "optionalAsIntegral") return null;
   if (input.gasket.facingColumn !== "columnIIFlatOrRf" || spec.facing === "ringTypeJoint" || input.gasket.selfEnergizing) return null;
 
   const MM = 1e3, MPA = 1e-6;
@@ -182,10 +185,10 @@ export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Re
   know("VE", "Shear force from the piping", "N", design.piping.shearN);
   know("TE", "Torsion from the piping", "N·mm", design.piping.torsionNm * MM);
   know("A", "Outside diameter", "mm", spec.outsideDiameterAM * MM);
-  know("B", "Bore", "mm", spec.boreDiameterBM * MM);
+  know("B", loose ? "Bore of the flange" : "Bore", "mm", flangeBoreM(spec) * MM);
   know("C", "Bolt circle", "mm", spec.boltCircleCM * MM);
   know("t", "Ring thickness, without the raised face", "mm", spec.ringThicknessTM * MM);
-  know("g0", "Hub thickness at the pipe", "mm", spec.hubSmallG0M * MM);
+  know("g0", loose ? "Hub thickness at its end" : "Hub thickness at the pipe", "mm", (loose ? spec.hubLargeG1M : spec.hubSmallG0M) * MM);
   know("g1", "Hub thickness at the ring", "mm", spec.hubLargeG1M * MM);
   know("h", "Hub length", "mm", spec.hubLengthHM * MM);
   know("n", "Number of bolts", "", spec.boltCount);
@@ -201,6 +204,10 @@ export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Re
   know("Sfg", "Flange allowable stress, seating", "MPa", pa(input.flangeAllowableSeating));
   know("Eo", "Flange modulus, operating", "MPa", (input.flangeModulusOperatingPa ?? NaN) * MPA);
   know("Eg", "Flange modulus, seating", "MPa", (input.flangeModulusSeatingPa ?? NaN) * MPA);
+  if (loose) {
+    know("Di", "Bore of the pipe", "mm", spec.boreDiameterBM * MM);
+    know("tp", "Wall of the pipe", "mm", spec.hubSmallG0M * MM);
+  }
 
   let compared = 0;
   let largestDifference = 0;
@@ -250,7 +257,7 @@ export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Re
   values.f = sf.factorFHub;
   sections.push({
     title: "Shape factors",
-    note: `F = ${formatNumber(sf.factorF)}, V = ${formatNumber(sf.factorV)} and f = ${formatNumber(sf.factorFHub)} are the solver's solution of the hub equations of Table 4.16.5 for X<sub>g</sub> and X<sub>h</sub>. They are not recalculated here.${
+    note: `${loose ? "F and V are F<sub>L</sub> and V<sub>L</sub> of a loose flange. " : ""}F = ${formatNumber(sf.factorF)}, V = ${formatNumber(sf.factorV)} and f = ${formatNumber(sf.factorFHub)} are the solver's solution of the hub equations of Table 4.16.5 for X<sub>g</sub> and X<sub>h</sub>. They are not recalculated here.${
       sf.hOverH0 > 2 ? " X<sub>h</sub> is above 2, the end of their range, so they are taken at 2." : sf.hOverH0 < 0.1 ? " X<sub>h</sub> is below 0.1, the start of their range, so they are taken at 0.1." : ""}`,
     steps: [
       step("K", "Diameter ratio", "", "A / B", sf.kRatio),
@@ -272,10 +279,10 @@ export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Re
   sections.push({
     title: "Lever arms and flange moments",
     steps: [
-      step("R", "Bolt circle to hub", "mm", "(C - B) / 2 - g1"),
-      step("hD", "Arm of the force on the bore", "mm", "R + g1 / 2", lm.leverArmsHdHtHgM[0] * MM),
+      ...(loose ? [] : [step("R", "Bolt circle to hub", "mm", "(C - B) / 2 - g1")]),
+      step("hD", "Arm of the force on the bore", "mm", loose ? "(C - B) / 2" : "R + g1 / 2", lm.leverArmsHdHtHgM[0] * MM),
       step("hG", "Arm of the gasket load", "mm", "(C - G) / 2", lm.leverArmsHdHtHgM[2] * MM),
-      step("hT", "Arm of the force on the face", "mm", "(R + g1 + hG) / 2", lm.leverArmsHdHtHgM[1] * MM),
+      step("hT", "Arm of the force on the face", "mm", loose ? "(hD + hG) / 2" : "(R + g1 + hG) / 2", lm.leverArmsHdHtHgM[1] * MM),
       step("HD", "Pressure force on the bore", "N", "pi / 4 * B^2 * P"),
       step("HT", "Pressure force on the face", "N", "H - HD"),
       ...(external ? [] : [step("HG", "Gasket load", "N", "Wo - H")]),
@@ -305,7 +312,7 @@ export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Re
     step(`SH${tag}`, "Hub stress along the pipe", "MPa", `f * ${moment} / (L * g1^2 * B)`, s.hubStressShPa * MPA),
     step(`SR${tag}`, "Radial stress in the ring", "MPa", `(1.33 * t * e + 1) * ${moment} / (L * t^2 * B)`, s.radialStressSrPa * MPA),
     step(`ST${tag}`, "Tangential stress in the ring", "MPa", `Y * ${moment} / (t^2 * B) - Z * SR${tag}`, s.tangentialStressStPa * MPA),
-    step(`J${tag}`, "Rigidity index", "", `52.14 * V * ${rigidityMoment} / (L * E${tag} * g0^2 * h0 * 0.3)`, s.rigidityIndexJ),
+    step(`J${tag}`, "Rigidity index", "", `52.14 * V * ${rigidityMoment} / (L * E${tag} * g0^2 * h0 * ${loose ? "0.2" : "0.3"})`, s.rigidityIndexJ),
   ];
   const rigidityNote = "The bolt spacing factor raises the stresses, not the rigidity index.";
   sections.push(
@@ -343,15 +350,16 @@ export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Re
   }
 
   let pipeWall: WorkedCalculation["pipeWall"] = null;
-  if (spec.flangeType === "weldNeck" && !external) {
+  if (pipeWallCounts(design) && !external) {
+    const [b, w] = loose ? ["Di", "tp"] : ["B", "g0"];
     const section: CalcSection = {
       title: "Pipe wall at the weld",
       steps: [
-        step("Do", "Pipe outside diameter", "mm", "B + 2 * g0"),
-        step("Sc", "Hoop stress", "MPa", "P * (B + g0) / (2 * g0)"),
-        step("Zp", "Section modulus", "mm³", "pi * (Do^4 - B^4) / (32 * Do)"),
-        step("Sl", "Stress along the pipe", "MPa", "(pi / 4 * B^2 * P + max(FA, 0)) / (pi * g0 * (B + g0)) + ME / Zp"),
-        step("Sv", "Shear stress", "MPa", "TE / (2 * Zp) + 2 * VE / (pi * g0 * (B + g0))"),
+        step("Do", "Pipe outside diameter", "mm", `${b} + 2 * ${w}`),
+        step("Sc", "Hoop stress", "MPa", `P * (${b} + ${w}) / (2 * ${w})`),
+        step("Zp", "Section modulus", "mm³", `pi * (Do^4 - ${b}^4) / (32 * Do)`),
+        step("Sl", "Stress along the pipe", "MPa", `(pi / 4 * ${b}^2 * P + max(FA, 0)) / (pi * ${w} * (${b} + ${w})) + ME / Zp`),
+        step("Sv", "Shear stress", "MPa", `TE / (2 * Zp) + 2 * VE / (pi * ${w} * (${b} + ${w}))`),
         step("Se", "Stress along the pipe with shear", "MPa", "sqrt(Sl^2 + 4 * Sv^2)"),
       ],
     };

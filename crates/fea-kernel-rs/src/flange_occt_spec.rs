@@ -53,6 +53,8 @@ pub struct FlangeOcctBrepRecipe {
     pub sw_pipe_profile_rz: Option<Vec<RevolveVertexRz>>,
     /// Separate external fillet weld collar profile `(r, z)` (populated ONLY for Socket Weld).
     pub sw_fillet_profile_rz: Option<Vec<RevolveVertexRz>>,
+    /// Slip-on: the weld at the pipe end.
+    pub front_fillet_profile_rz: Option<Vec<RevolveVertexRz>>,
     /// Exact cylindrical bolt holes overlapping the active sector.
     pub bolt_holes: Vec<BoltHoleCylinderSpec>,
     /// Recommended Gmsh Tet10 target element sizes (m): `(lc_fillet, lc_wall, lc_ring)`.
@@ -98,6 +100,7 @@ pub fn build_flange_occt_recipe(
     let mut flange_profile = Vec::new();
     let mut sw_pipe_profile = None;
     let mut sw_fillet_profile = None;
+    let mut front_fillet_profile = None;
     let mut required_surfaces = vec![
         "wetted_bore".to_string(),
         "gasket_contact_band".to_string(),
@@ -160,6 +163,29 @@ pub fn build_flange_occt_recipe(
             required_surfaces.push("sw_fillet_weld_surface".to_string());
             required_surfaces.push("sw_root_gap_pipe_end".to_string());
             required_surfaces.push("sw_root_gap_socket_bottom".to_string());
+        }
+        FlangeType::SlipOn => {
+            let point = |r_m: f64, z_m: f64| RevolveVertexRz { r_m, z_m, corner_fillet_m: None };
+            let (r_pipe_od, r_bore, r_hub) = (r_i + spec.hub_small_g0_m, spec.flange_bore_radius_m(), spec.hub_outside_radius_m());
+            let z_hub_end = z_ring_back + spec.hub_length_h_m;
+            let z_pipe_end = spec.socket_axial_gap_m.unwrap_or(0.0);
+            let back_leg = spec.socket_fillet_leg_m.unwrap_or(1.4 * spec.hub_small_g0_m);
+            let front_leg = spec.slip_on_front_weld_leg_m();
+            let z_cut = z_hub_end + back_leg + stub_len;
+            flange_profile.push(point(r_bore, 0.0));
+            if h_rf > 1e-5 {
+                flange_profile.extend([point(r_rf, 0.0), point(r_rf, h_rf)]);
+            }
+            flange_profile.extend([point(r_a, h_rf), point(r_a, z_ring_back)]);
+            flange_profile.push(RevolveVertexRz { r_m: r_hub, z_m: z_ring_back, corner_fillet_m: Some(spec.hub_fillet_radius_m) });
+            flange_profile.extend([point(r_hub, z_hub_end), point(r_bore, z_hub_end)]);
+            sw_pipe_profile = Some(vec![point(r_i, z_pipe_end), point(r_pipe_od, z_pipe_end), point(r_pipe_od, z_cut), point(r_i, z_cut)]);
+            sw_fillet_profile = Some(vec![
+                point(r_pipe_od, z_hub_end), point((r_pipe_od + back_leg).min(r_hub), z_hub_end), point(r_pipe_od, z_hub_end + back_leg),
+            ]);
+            front_fillet_profile = Some(vec![
+                point(r_bore, z_pipe_end), point(r_pipe_od - front_leg, z_pipe_end), point(r_bore, z_pipe_end - front_leg),
+            ]);
         }
         _ => {
             let r_hub_base = r_i + spec.hub_large_g1_m;
@@ -225,6 +251,7 @@ pub fn build_flange_occt_recipe(
         flange_profile_rz: flange_profile,
         sw_pipe_profile_rz: sw_pipe_profile,
         sw_fillet_profile_rz: sw_fillet_profile,
+        front_fillet_profile_rz: front_fillet_profile,
         bolt_holes,
         mesh_sizes_m: [lc_fillet, lc_wall, lc_ring],
         gasket_radial_band_m: gasket_band,
@@ -277,8 +304,13 @@ pub fn generate_gmsh_occ_script(recipe: &FlangeOcctBrepRecipe, out_msh_path: &st
     if let (Some(pipe_pts), Some(fillet_pts)) = (&recipe.sw_pipe_profile_rz, &recipe.sw_fillet_profile_rz) {
         emit_revolve(&mut s, "sw_pipe", pipe_pts, recipe.sector_angle_rad);
         emit_revolve(&mut s, "sw_fillet", fillet_pts, recipe.sector_angle_rad);
-        s.push_str("# Fuse Socket Weld ONLY via external fillet collar (1.6 mm gap & radial clearance stay un-fused)\n");
-        s.push_str("merged, _ = occ.fuse(flange_vols, sw_fillet_vols + sw_pipe_vols)\n");
+        s.push_str("# The pipe is joined through its fillet welds only (root gap & radial clearance stay un-fused)\n");
+        if let Some(front_pts) = &recipe.front_fillet_profile_rz {
+            emit_revolve(&mut s, "front_fillet", front_pts, recipe.sector_angle_rad);
+            s.push_str("merged, _ = occ.fuse(flange_vols, sw_fillet_vols + front_fillet_vols + sw_pipe_vols)\n");
+        } else {
+            s.push_str("merged, _ = occ.fuse(flange_vols, sw_fillet_vols + sw_pipe_vols)\n");
+        }
         s.push_str("body_vols = [(d, t) for (d, t) in merged if d == 3]\n\n");
     } else {
         s.push_str("body_vols = flange_vols\n\n");
@@ -326,6 +358,16 @@ pub fn generate_gmsh_occ_script(recipe: &FlangeOcctBrepRecipe, out_msh_path: &st
 mod tests {
     use super::*;
     use crate::flange_db::{resolve_catalog_flange, FlangeStandard, PipeSchedule};
+
+    #[test]
+    fn slip_on_recipe_joins_the_pipe_by_two_welds() {
+        let spec = resolve_catalog_flange(FlangeStandard::AsmeB165Ed2020, FlangeType::SlipOn, "10", 150, PipeSchedule::Sch40Std, None).unwrap();
+        let recipe = build_flange_occt_recipe(&spec, None, FlangeSectorMode::SingleBoltHalfSector, &FlangeLoadSymmetryHint::default(), None).unwrap();
+        assert!((recipe.flange_profile_rz[0].r_m - 0.1381).abs() < 1e-9);
+        assert!(recipe.front_fillet_profile_rz.as_ref().unwrap().iter().all(|p| p.z_m > 0.0));
+        let script = generate_gmsh_occ_script(&recipe, "so.msh");
+        assert!(script.contains("sw_fillet_vols + front_fillet_vols + sw_pipe_vols"));
+    }
 
     #[test]
     fn occt_recipe_emits_disjoint_sw_profiles_and_valid_gmsh_script() {

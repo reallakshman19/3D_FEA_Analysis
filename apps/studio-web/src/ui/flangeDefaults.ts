@@ -2,6 +2,7 @@ import type {
   FlangeMeshDensity,
   GasketContactLaw,
   GasketSpec416,
+  FlangeType,
 } from "@g3d/core-contracts";
 
 export interface GasketPresetOption {
@@ -113,3 +114,5 @@ export const inches = (size: string) =>
     const [a, b = "1"] = part.split("/");
     return sum + Number(a) / Number(b);
   }, 0);
+
+export const FLANGE_TYPE_LABELS: Partial<Record<FlangeType, string>> = { weldNeck: "Weld neck", slipOn: "Slip-on", socketWeld: "Socket weld" };

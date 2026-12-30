@@ -147,9 +147,7 @@ describe("typed bolts", () => {
       expect(typed.spec.boltCount, name).toBe(given.spec.boltCount);
       expect(typed.spec.boltNominalDiaM, name).toBeCloseTo(given.spec.boltNominalDiaM, 4);
       expect(typed.spec.singleBoltRootAreaM2, name).toBeCloseTo(given.spec.singleBoltRootAreaM2, 9);
-      // The database has a hole 1/4 in. larger than the bolt for this one flange, to be checked against B16.5.
-      if (name === "weldNeck NPS 20 Class 400") expect(given.spec.boltHoleDiaM).toBeCloseTo(0.04445, 6);
-      else expect(Math.abs(typed.spec.boltHoleDiaM - given.spec.boltHoleDiaM), name).toBeLessThan(0.0011);
+      expect(Math.abs(typed.spec.boltHoleDiaM - given.spec.boltHoleDiaM), name).toBeLessThan(0.0011);
       // Standard flanges must not be refused as impossible.
       boltRoomNotes(given.spec, given.boltSizeIn, table);
     }

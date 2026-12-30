@@ -2,13 +2,13 @@ import { readTemplates, templatesIn, writeTemplates } from "../state/flangeStora
 import type { FlangeTemplate } from "../state/flangeTypes";
 import { cleanTemplate, INITIAL_CATALOG_FORM, useFlangeStore } from "../state/useFlangeStore";
 
-const starter = (npsInch: string, pressureClass: number): FlangeTemplate => ({
-  id: `starter-${npsInch}-${pressureClass}`, name: `${npsInch}" weld neck, Class ${pressureClass}`, mode: "catalog",
-  form: { ...INITIAL_CATALOG_FORM, npsInch, pressureClass }, loadCases: [],
+const starter = (npsInch: string, pressureClass: number, flangeType: "weldNeck" | "slipOn" = "weldNeck"): FlangeTemplate => ({
+  id: `starter-${npsInch}-${pressureClass}`, name: `${npsInch}" ${flangeType === "slipOn" ? "slip-on" : "weld neck"}, Class ${pressureClass}`, mode: "catalog",
+  form: { ...INITIAL_CATALOG_FORM, npsInch, pressureClass, flangeType }, loadCases: [],
 });
 
 /** Come with the app. They can be opened and saved under another name, but not changed. */
-export const STARTER_TEMPLATES: FlangeTemplate[] = [starter("4", 300), starter("8", 900), starter("12", 900)];
+export const STARTER_TEMPLATES: FlangeTemplate[] = [starter("4", 300), starter("8", 900), starter("12", 900), starter("20", 150, "slipOn")];
 
 const NOT_KEPT = "This browser did not keep the change, because its storage is full or blocked. Save the templates to a file.";
 

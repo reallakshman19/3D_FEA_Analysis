@@ -1,18 +1,18 @@
 import type {
-  FlangeGeometrySpec,
   FlangeMeshMemoryEstimate,
   FlangeStandard,
   FlangeType,
   FlangeUiActions,
   PipeSchedule,
 } from "@g3d/core-contracts";
-import { useEffect, useRef, useState } from "react";
-import type { CatalogFormState, FlangeDimensionKey } from "../state/flangeTypes";
+import { useEffect, useRef } from "react";
+import type { CatalogFormState } from "../state/flangeTypes";
 import { useFlangeStore } from "../state/useFlangeStore";
-import { BOLT_SIZES_IN, GASKET_PRESET_OPTIONS } from "./flangeDefaults";
+import { FlangeDimensions } from "./FlangeDimensions";
+import { FLANGE_TYPE_LABELS, GASKET_PRESET_OPTIONS } from "./flangeDefaults";
 import { describeMesh, isChanged, nearestCatalogChoice, SCHEDULE_LABELS, startingLocalSizes, typedMeshSizes } from "./flangeDesign";
 import { BOLT_MATERIALS, FLANGE_MATERIALS, materialLabel } from "./flangeMaterialDb";
-import { Field, Group, INPUT, NumberField, NumberInput, PipingLoadFields, SECONDARY } from "./flangeFormParts";
+import { Field, Group, INPUT, NumberField, PipingLoadFields, SECONDARY } from "./flangeFormParts";
 import { LoadCaseForm } from "./FlangeLoadCases";
 import { pipeWallCheck } from "./flangePiping";
 import { show, showLength } from "./flangeUnits";
@@ -30,20 +30,6 @@ import {
 
 /** Dimensions and bolts as the database or the design gives them. */
 const GIVEN_SIZES: Partial<CatalogFormState> = { dimensionOverridesMm: {}, boltCountTyped: null, boltSizeTyped: null };
-
-const DIMENSIONS: [key: FlangeDimensionKey, label: string, read: (s: FlangeGeometrySpec) => number][] = [
-  ["outsideDiameter", "Outside diameter A", (s) => s.outsideDiameterAM],
-  ["bore", "Bore B", (s) => s.boreDiameterBM],
-  ["boltCircle", "Bolt circle C", (s) => s.boltCircleCM],
-  ["ringThickness", "Thickness t, without raised face", (s) => s.ringThicknessTM],
-  ["raisedFaceOd", "Raised face diameter", (s) => s.raisedFaceOdM],
-  ["raisedFaceHeight", "Raised face height", (s) => s.raisedFaceHeightM],
-  ["hubSmallG0", "Hub at the pipe g0", (s) => s.hubSmallG0M],
-  ["hubLargeG1", "Hub at the ring g1", (s) => s.hubLargeG1M],
-  ["hubLength", "Hub length h", (s) => s.hubLengthHM],
-  ["hubFillet", "Hub fillet radius (assumed)", (s) => s.hubFilletRadiusM],
-  ["boltHole", "Bolt hole", (s) => s.boltHoleDiaM],
-];
 
 export interface FlangeCatalogFormProps {
   actions: FlangeUiActions | null;
@@ -77,7 +63,6 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
   const f = s.catalogForm;
   const { units } = s;
   const d = s.design;
-  const [editDimensions, setEditDimensions] = useState(false);
   const { sized } = f;
   const wall = d && pipeWallCheck(d);
   // A size that does not work leaves no design; the last one keeps the fields in place to correct it.
@@ -141,7 +126,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
             <select aria-label="Flange type" value={f.flangeType} disabled={!ready}
               onChange={(e) => choose({ flangeType: e.target.value as FlangeType })} className={INPUT}>
               {(types.length > 0 ? types : [f.flangeType]).map((t) => (
-                <option key={t} value={t}>{t === "socketWeld" ? "Socket weld" : "Weld neck"}</option>
+                <option key={t} value={t}>{FLANGE_TYPE_LABELS[t]}</option>
               ))}
             </select>
           </Field>
@@ -220,7 +205,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
               <NumberField label="Wall" unit="mm" min={1} step={0.5} value={f.pipeWallMm} onChange={(pipeWallMm) => s.patchCatalogForm({ pipeWallMm })} />
             )}
             <NumberField label="Corrosion allowance" unit="mm" min={0} max={12} step={0.5} value={f.corrosionMm} onChange={(corrosionMm) => s.patchCatalogForm({ corrosionMm })} />
-            {f.flangeType === "weldNeck" && (
+            {f.flangeType !== "socketWeld" && (
               <NumberField label="Mill tolerance, %" min={0} max={50} step={0.5} value={f.millTolerancePct} onChange={(millTolerancePct) => s.patchCatalogForm({ millTolerancePct })} />
             )}
           </div>
@@ -232,44 +217,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
         )}
         {shown && (
           <>
-            <table className="w-full text-[11px]">
-              <tbody>
-                {DIMENSIONS.map(([key, label, read]) => (
-                  <tr key={key} className="border-t border-slate-900">
-                    <td className={`py-0.5 ${f.dimensionOverridesMm[key] === undefined ? "text-slate-400" : "text-amber-200"}`}>{label}</td>
-                    <td className="w-24 py-0.5 text-right font-mono">
-                      {editDimensions ? (
-                        <NumberInput unit="mm" step={0.1} label={label} className={`${INPUT} text-right`}
-                          value={f.dimensionOverridesMm[key] ?? Number((read(shown.spec) * 1e3).toFixed(2))}
-                          onChange={(mm) => s.patchCatalogForm({ dimensionOverridesMm: { ...f.dimensionOverridesMm, [key]: mm } })} />
-                      ) : showLength(read(shown.spec), units)}
-                    </td>
-                  </tr>
-                ))}
-                <tr className="border-t border-slate-900">
-                  <td className={`py-0.5 ${f.boltCountTyped === null ? "text-slate-400" : "text-amber-200"}`}>Number of bolts</td>
-                  <td className="py-0.5 text-right font-mono">
-                    {editDimensions
-                      ? <NumberInput label="Number of bolts" min={4} max={120} step={4} className={`${INPUT} text-right`} value={f.boltCountTyped ?? shown.spec.boltCount}
-                          onChange={(boltCountTyped) => s.patchCatalogForm({ boltCountTyped })} />
-                      : shown.spec.boltCount}
-                  </td>
-                </tr>
-                <tr className="border-t border-slate-900">
-                  <td className={`py-0.5 ${f.boltSizeTyped === null ? "text-slate-400" : "text-amber-200"}`}>Bolt size</td>
-                  <td className="py-0.5 text-right font-mono">
-                    {editDimensions ? (
-                      <select aria-label="Bolt size" value={f.boltSizeTyped ?? shown.boltSizeIn} onChange={(e) => s.patchCatalogForm({ boltSizeTyped: e.target.value })} className={INPUT}>
-                        {BOLT_SIZES_IN.map((b) => <option key={b} value={b}>{b} in.</option>)}
-                      </select>
-                    ) : `${shown.boltSizeIn} in.`}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-            <button type="button" onClick={() => setEditDimensions((v) => !v)} className={`${SECONDARY} w-full`}>
-              {editDimensions ? "Done" : "Change dimensions and bolts"}
-            </button>
+            <FlangeDimensions shown={shown} />
             {shown.entry && <p className="text-[10px] text-slate-500">Source: {shown.entry.source}. Check against your own copy of the standard.</p>}
           </>
         )}

@@ -17,6 +17,9 @@ pub const DEFAULT_WASM_MEMORY_BUDGET_BYTES: u64 = 1_288_490_189;
 /// Minimum through-thickness quadratic Tet10 layers enforced in pipe/hub wall & flange ring.
 pub const MIN_THROUGH_WALL_LAYERS: usize = 2;
 
+mod slip_on;
+use slip_on::{build_slip_on_mesh, SlipOnMeta};
+
 /// Kuhn 6-tetrahedra decomposition of a unit hexahedron [0..8] ensuring identical face diagonals
 /// across all adjacent bricks (including periodic 360-degree wraparound).
 /// Vertex order: 0=(0,0,0), 1=(1,0,0), 2=(1,1,0), 3=(0,1,0),
@@ -887,7 +890,7 @@ impl HubFillet {
     /// The fillet to mesh, if asked for, or why it does not fit.
     fn for_mesh(config: &FlangeMeshConfig) -> Result<Option<Self>, FlangeMeshError> {
         let spec = &config.geometry;
-        if spec.flange_type == FlangeType::SocketWeld
+        if matches!(spec.flange_type, FlangeType::SocketWeld | FlangeType::SlipOn)
             || !config.local_refinement.is_some_and(|l| l.mesh_hub_fillet)
         {
             return Ok(None);
@@ -1279,12 +1282,13 @@ struct BuiltBody {
     /// Radius of the nut seats; smaller than the nut where they would not fit.
     seat_r: f64,
     socket: Option<SwGapMetadata>,
+    slip_on: Option<SlipOnMeta>,
     /// Layers through the hub wall and through the ring thickness.
     wall_layers: usize,
     ring_layers: usize,
 }
 
-/// Builds either flange type over `n_theta` steps of the sector.
+/// Builds any flange type over `n_theta` steps of the sector.
 fn build_flange_body(
     builder: &mut Tet10Builder,
     config: &FlangeMeshConfig,
@@ -1302,6 +1306,7 @@ fn build_flange_body(
         FlangeType::SocketWeld => build_socket_weld_mesh(
             builder, config, n_theta, sector_angle_rad, periodic, rw, ra, stub_layers, stub_len,
         ),
+        FlangeType::SlipOn => build_slip_on_mesh(builder, config, n_theta, sector_angle_rad, periodic, (rw, ra, ha), stub_len),
         _ => build_weld_neck_mesh(
             builder, config, n_theta, sector_angle_rad, periodic, rw, ra, ha, stub_layers, stub_len,
         ),
@@ -1497,7 +1502,7 @@ fn build_weld_neck_mesh(
     }
 
     let seat_r = holes.map_or(bolt_seat_radius(spec), |h| h.seat_r);
-    Ok(BuiltBody { seat_r, socket: None, wall_layers: idx_hub, ring_layers: z_ring.len() - 1 })
+    Ok(BuiltBody { seat_r, socket: None, slip_on: None, wall_layers: idx_hub, ring_layers: z_ring.len() - 1 })
 }
 
 // ---------- Socket Weld (SW) Explicit Un-Fused Gap + External Fillet Collar Builder ----------
@@ -1908,7 +1913,7 @@ fn build_socket_weld_mesh(
         root_notch_nodes,
     };
     let seat_r = holes.map_or(bolt_seat_radius(spec), |h| h.seat_r);
-    Ok(BuiltBody { seat_r, socket: Some(socket), wall_layers: idx_hub_od - idx_sw, ring_layers: z_ring_pts.len() - 1 })
+    Ok(BuiltBody { seat_r, socket: Some(socket), slip_on: None, wall_layers: idx_hub_od - idx_sw, ring_layers: z_ring_pts.len() - 1 })
 }
 
 // ---------- Exterior Skin, Conformance Audit & NamedRegionSet Extraction ----------
@@ -2096,8 +2101,8 @@ fn verify_sw_gap_unfused(builder: &Tet10Builder, sw: &SwGapMetadata) -> bool {
     true
 }
 
-/// Generates a complete, conformal, positive-Jacobian quadratic Tet10 mesh for any Weld Neck
-/// or Socket Weld `FlangeGeometrySpec` (catalog or custom-modified), complete with
+/// Generates a complete, conformal, positive-Jacobian quadratic Tet10 mesh for any Weld Neck,
+/// Slip-On or Socket Weld `FlangeGeometrySpec` (catalog or custom-modified), complete with
 /// `NamedRegionSet` Tri6 faces, pre-placed Part 5 SCLs, `beam_to_solid.rs` coupling metadata,
 /// and quality/memory audits.
 pub fn generate_flange_tet10_mesh(
@@ -2116,7 +2121,7 @@ pub fn generate_flange_tet10_mesh(
     let stub_len = config.pipe_stub_length_m.unwrap_or(req_decay).max(req_decay);
 
     let mut builder = Tet10Builder::new();
-    let BuiltBody { seat_r: bolt_spot_rad, socket: sw_meta, wall_layers, ring_layers } =
+    let BuiltBody { seat_r: bolt_spot_rad, socket: sw_meta, slip_on, wall_layers, ring_layers } =
         build_flange_body(&mut builder, config, n_theta, sector_angle_rad, periodic)?;
 
     let (ext_faces, non_conforming, min_sj, inverted) = extract_exterior_tri6_and_audit(&builder);
@@ -2243,6 +2248,9 @@ pub fn generate_flange_tet10_mesh(
             {
                 sym_end.push(f);
             }
+        }
+        if slip_on.as_ref().is_some_and(|so| so.wets(&f.corner_xyz, f.normal)) {
+            wetted_face.push(f);
         }
         // 6. Socket Weld specialized regions
         if let Some(sw) = &sw_meta {
@@ -2378,7 +2386,7 @@ pub fn generate_flange_tet10_mesh(
     let mut part5_scls = Vec::new();
     // Between the hub and the bolt circle, or the edge of the hole where there is one.
     let r_span = if config.mesh_bolt_holes { r_c - 0.5 * spec.bolt_hole_dia_m } else { r_c };
-    let r_ring_mid = 0.5 * (r_i + spec.hub_large_g1_m + r_span);
+    let r_ring_mid = 0.5 * (spec.hub_outside_radius_m() + r_span);
     let ring_scl = Part5SclPath {
         id: "SCL_RING_MIDPLANE".into(),
         description: "Flange ring through-thickness bending/radial SCL at mid-span between hub and bolt circle.".into(),
@@ -2421,6 +2429,9 @@ pub fn generate_flange_tet10_mesh(
             thickness_m: sw.z_pipe_end - sw.z_cb_bottom,
             classification: SclClassification::LocalNotchPeakOnly,
         });
+    } else if let Some(so) = &slip_on {
+        part5_scls.extend(so.stress_lines(spec));
+        part5_scls.push(ring_scl);
     } else {
         // Top of the hub fillet: where an arc of radius rho is tangent to the straight taper.
         let taper_run = spec.hub_small_g0_m - spec.hub_large_g1_m;
@@ -2778,6 +2789,8 @@ mod tests {
         for (flange_type, nps, class) in [
             (FlangeType::WeldNeck, "12", 300),
             (FlangeType::WeldNeck, "4", 900),
+            (FlangeType::SlipOn, "10", 150),
+            (FlangeType::SlipOn, "6", 600),
             (FlangeType::SocketWeld, "2", 600),
             (FlangeType::SocketWeld, "2", 1500),
         ] {

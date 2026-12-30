@@ -8,7 +8,7 @@ use faer::{Mat, Side};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::flange_db::FlangeGeometrySpec;
+use crate::flange_db::{FlangeGeometrySpec, FlangeType};
 use crate::flange_mesh::{
     FlangeNamedRegion, FlangeTet10Mesh, Part5SclPath, ResolvedSectorMode, SclClassification,
     WETTED_FACE_REGION,
@@ -1818,7 +1818,7 @@ fn compute_flange_ring_rotation_rad(
     u: &[f64],
 ) -> Result<f64, FlangeContactError> {
     let z_ring_back = spec.raised_face_height_m.max(0.0) + spec.ring_thickness_t_m;
-    let r_hub = 0.5 * spec.bore_diameter_b_m + spec.hub_large_g1_m;
+    let r_hub = spec.hub_outside_radius_m();
     let r_od = 0.5 * spec.outside_diameter_a_m;
     let back: Vec<(f64, f64)> = mesh
         .node_coords_f64
@@ -2315,9 +2315,10 @@ pub fn solve_flange_2step_contact(
             step2_res.gasket.lifted_area_fraction * 100.0
         ));
     }
-    if step2_res.flange_rotation_deg > 0.30 {
+    let (kind, most_deg) = if config.geometry.flange_type == FlangeType::SlipOn { ("loose", 0.20) } else { ("integral", 0.30) };
+    if step2_res.flange_rotation_deg > most_deg {
         advisories.push(format!(
-            "Operating flange ring rotation ({:.3} deg) exceeds ASME VIII-2 integral rigidity guideline (0.30 deg).",
+            "Operating flange ring rotation ({:.3} deg) exceeds ASME VIII-2 {kind} rigidity guideline ({most_deg:.2} deg).",
             step2_res.flange_rotation_deg
         ));
     }
@@ -2398,7 +2399,7 @@ fn summarize_gasket(
 mod tests {
     use super::*;
     use crate::code_checks::{AsmeViii2Edition, CitedAllowableRecord};
-    use crate::flange_db::{resolve_catalog_flange, FlangeStandard, FlangeType, PipeSchedule};
+    use crate::flange_db::{resolve_catalog_flange, FlangeStandard, PipeSchedule};
     use crate::flange_mesh::{
         generate_flange_tet10_mesh, FlangeLoadSymmetryHint, FlangeMeshConfig, FlangeMeshDensity,
         FlangeSectorMode,
@@ -2971,6 +2972,7 @@ mod tests {
         for (flange_type, nps, class, gasket_id_m, gasket_od_m) in [
             (FlangeType::WeldNeck, "4", 300, 0.1207, 0.1492),
             (FlangeType::SocketWeld, "2", 600, 0.0699, 0.0857),
+            (FlangeType::SlipOn, "10", 150, 0.2873, 0.3175),
         ] {
             let spec = resolve_catalog_flange(
                 FlangeStandard::AsmeB165Ed2020, flange_type, nps, class, PipeSchedule::Sch40Std, None,

@@ -1,4 +1,5 @@
 import type { CatalogPresetEntry, FlangeReferenceTables } from "@g3d/core-contracts";
+import { FLANGE_TYPE_LABELS } from "./flangeDefaults";
 import { materialTableRows } from "./flangeMaterialDb";
 
 const DIMENSIONS: [key: keyof CatalogPresetEntry, label: string, unit: string][] = [
@@ -42,7 +43,7 @@ export function flangeDataSheet(flanges: CatalogPresetEntry[], tables: FlangeRef
   }
   for (const f of flanges) {
     const standard = f.standard === "asmeB1647SeriesAEd2020" ? "ASME B16.47 Series A" : "ASME B16.5";
-    const item = `${f.flangeType === "socketWeld" ? "Socket weld" : "Weld neck"} NPS ${f.npsInch} Class ${f.pressureClass}`;
+    const item = `${FLANGE_TYPE_LABELS[f.flangeType]} NPS ${f.npsInch} Class ${f.pressureClass}`;
     for (const [key, label, unit] of DIMENSIONS) {
       rows.push(["Flange", item, label, "", f[key], unit, key.startsWith("gasket") ? "ASME B16.20" : standard, "", ""]);
     }

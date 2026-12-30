@@ -83,9 +83,12 @@ export const pipeWallLoads = (d: FlangeDesign): PipeWallLoads => ({
   torsionNm: d.piping.torsionNm,
 });
 
+/** The pipe beside the joint is checked, except at a socket weld. */
+export const pipeWallCounts = (d: FlangeDesign): boolean => d.spec.flangeType !== "socketWeld";
+
 /** Wall of the pipe as ordered against what the pressure needs, and its stress against the allowable. */
 export function pipeWallCheck(d: FlangeDesign): { wallM: number; neededM: number | null; stressPa: number; limitPa: number | null } | null {
-  if (d.spec.flangeType !== "weldNeck" || d.pressurePa < 0) return null;
+  if (!pipeWallCounts(d) || d.pressurePa < 0) return null;
   return {
     wallM: d.spec.hubSmallG0M + d.corrosionMm * 1e-3,
     neededM: d.neededWallM,
