@@ -26,6 +26,7 @@ export async function inspectQuadraticCad(kernel:SolidKernelPort,doc:Generic3dDo
 export async function exportQuadraticShoe(kernel:SolidKernelPort,doc:Generic3dDocument,nodeId:string,options:import("@g3d/core-contracts").ShoeMeshOptions):Promise<import("@g3d/core-contracts").QuadraticShoeExport>{
  const node=doc.nodes[nodeId];
  if(node?.type!=="boolean"||node.metadata?.pvKind!=="pipe_shoe"||node.modifiers.length||node.transform.position.some(x=>Math.abs(x)>1e-10)||node.transform.rotation.some((x,i)=>Math.abs(x-[0,0,0,1][i])>1e-10)||node.transform.scale.some(x=>Math.abs(x-1)>1e-10))throw Error("Select an unmodified, unrotated, origin-aligned padded Type E physical CAD shoe.");
+ (await import("../ui/shoeGeometryMatch")).assertShoeMatchesDimensions(doc,node);
  const material=doc.materials[node.materialId]?.engineering;if(!material)throw Error("Assign engineering elastic material.");
  const profile=(await import("./shoeMeshProfile")).shoeMeshProfile(node)!;
  if(!kernel.exportBRep)throw Error("Lossless CAD export unavailable.");

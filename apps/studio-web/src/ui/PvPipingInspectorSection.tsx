@@ -1,6 +1,7 @@
 import {VesselSkirtFields} from "./VesselSkirtFields";
 import {ShoeFields} from "./ShoeFields";
-import type { DisplayUnit, MaterialSpec, SolidNode } from "@g3d/core-contracts";
+import {ShoeMismatchNotice} from "./ShoeMismatchNotice";
+import type { DisplayUnit, Generic3dDocument, MaterialSpec, SolidNode } from "@g3d/core-contracts";
 import { useState } from "react";
 import { NozzleOnShellFields } from "./NozzleOnShellFields";
 import { PvCodeSummaryCard } from "./PvCodeSummaryCard";
@@ -17,6 +18,7 @@ import {
 import { displayToMeters, metersToDisplay } from "./units";
 
 export interface PvPipingInspectorSectionProps {
+  doc: Generic3dDocument;
   node: SolidNode;
   material: MaterialSpec | undefined;
   displayUnit: DisplayUnit;
@@ -24,7 +26,7 @@ export interface PvPipingInspectorSectionProps {
 }
 
 export function PvPipingInspectorSection({
-  node, material, displayUnit, onRebuildPvSpec,
+  doc, node, material, displayUnit, onRebuildPvSpec,
 }: PvPipingInspectorSectionProps) {
   const spec = readPvSpecFromNode(node);
   const [pUnit, setPUnit] = useState<PressureUnit>("bar");
@@ -121,6 +123,7 @@ export function PvPipingInspectorSection({
       )}
 
       {spec.kind==="vessel_skirt"&&<VesselSkirtFields spec={spec} displayUnit={displayUnit} onChange={commit}/>}
+      {spec.kind==="pipe_shoe"&&<ShoeMismatchNotice doc={doc} node={node} onRebuild={()=>commit(spec)}/>}
       {spec.kind==="pipe_shoe"&&<ShoeFields spec={spec} displayUnit={displayUnit} onChange={commit}/>}
       {spec.kind === "nozzle_on_shell" && (
         <NozzleOnShellFields spec={spec} displayUnit={displayUnit} onChange={commit} />
