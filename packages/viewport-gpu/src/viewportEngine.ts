@@ -1,4 +1,4 @@
-import {MeshZoneLayer} from "./meshZoneLayer";
+import {MeshZoneLayer} from "./meshZoneLayer"; import {WeldLineLayer,type WeldLine} from "./weldLineLayer";
 import type {MeshRefinementZone} from "@g3d/core-contracts";
 import type {
   CameraState,
@@ -54,7 +54,7 @@ export class ViewportEngine {
   private readonly viewProjScratch = new Float32Array(16);
   private readonly ndcPointer = new THREE.Vector2();
   private clipPlane: ViewportClipPlane = { enabled: false, normal: [0, 1, 0], offset: 0 };
-  private readonly meshZoneLayer=new MeshZoneLayer();
+  private readonly meshZoneLayer=new MeshZoneLayer(); private readonly weldLineLayer=new WeldLineLayer();
   private pickFilter: PickFilterMode = "face";
   private highlight: ViewportSelectionHighlight = {
     selectedNodeId: null, selectedFaceId: 0, selectedEdgeId: 0,
@@ -89,7 +89,7 @@ export class ViewportEngine {
     this.renderer.localClippingEnabled = true;
 
     this.scene.background = new THREE.Color(0x0f172a);
-    this.scene.add(this.env.group, this.cadLayer.root, this.feaLayer.root, this.bcLayer.root,this.meshZoneLayer.root);
+    this.scene.add(this.env.group, this.cadLayer.root, this.feaLayer.root, this.bcLayer.root,this.meshZoneLayer.root,this.weldLineLayer.root);
 
     this.cameraRig = new CadCameraRig(canvas, () => this.requestRender(), (s) => this.callbacks.onCameraCommit?.(s));
     this.gizmo = new CadGizmoController(
@@ -210,6 +210,7 @@ export class ViewportEngine {
     });
   }
 
+  setWeldLines(lines:readonly WeldLine[]):void{this.weldLineLayer.update(lines);this.requestRender();}
   setMeshZones(zones:readonly MeshRefinementZone[]):void{this.meshZoneLayer.update(zones);this.requestRender();}
   setFeaResult(mesh: VolumeMeshPayload, result: FeaResultPayload, style: ViewportFeaStyle): void {
     this.feaLayer.setResult(mesh, result, style);
@@ -397,7 +398,7 @@ export class ViewportEngine {
     this.cameraRig.dispose();
     this.cadLayer.dispose();
     this.feaLayer.dispose();
-    this.bcLayer.dispose();this.meshZoneLayer.clear();
+    this.bcLayer.dispose();this.meshZoneLayer.clear();this.weldLineLayer.clear();
     this.env.dispose();
     this.renderer.dispose();
   }

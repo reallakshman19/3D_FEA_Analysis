@@ -456,6 +456,48 @@ jobs:
           if-no-files-found: warn
 
 
+  shoe-parts-calculix:
+    # App results for the new shoe layouts against the committed CalculiX reference,
+    # and a quick rerun of that reference so the committed numbers stay reproducible.
+    needs: nx05-quadratic-wasm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        formulation: [shell_5dof, tet10]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: rr-sealed-development-dist
+          path: apps/studio-web/dist/
+      - run: python -m pip install playwright==1.56.0 numpy gmsh==4.13.1 && python -m playwright install --with-deps chromium
+      - name: Reproduce the shell reference
+        if: matrix.formulation == 'shell_5dof'
+        run: |
+          sudo apt-get update && sudo apt-get install -y calculix-ccx=2.21-1 libglu1-mesa libxft2 libxcursor1 libxinerama1
+          python scripts/shoe_parts_reference.py --out "${RUNNER_TEMP}/shoe-parts/reference" --models shell --fine .008 --check
+      - name: Author, solve and compare in the actual app
+        env:
+          FORMULATION: ${{ matrix.formulation }}
+        run: |
+          if [ "$FORMULATION" = tet10 ]; then SIZES="--sizes 6,40,12"; else SIZES=""; fi
+          python scripts/verify_shoe_parts.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/shoe-parts/app" --form "$FORMULATION" $SIZES
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shoe-parts-${{ matrix.formulation }}
+          path: |
+            ${{ runner.temp }}/shoe-parts/**/*.json
+            ${{ runner.temp }}/shoe-parts/**/*.png
+          if-no-files-found: warn
+
   rr-legacy-candidate-parity:
     needs: nx05-quadratic-wasm
     runs-on: ubuntu-24.04

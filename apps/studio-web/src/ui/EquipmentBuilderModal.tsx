@@ -28,7 +28,7 @@ export interface EquipmentBuilderModalProps {
 }
 
 const COMPONENT_CATALOG: ReadonlyArray<{ kind: PvComponentKind; label: string; tag: string; desc: string }> = [
-  {kind:"pipe_shoe",label:"Pipe Shoe (Web + Gussets)",tag:"Shoe FE",desc:"Carrier pipe, conformal arc pad, web and two gussets; editable geometry"},
+  {kind:"pipe_shoe",label:"Pipe Shoe (Web + Gussets)",tag:"Shoe FE",desc:"Carrier pipe with editable webs, gussets, pad and weld lines"},
   { kind: "nozzle_on_shell", label: "Nozzle / Trunnion / Lug on Shell", tag: "WRC 537", desc: "Cylindrical vessel with radial nozzle, hollow/solid trunnion, or lug at station & angle" },
   {kind:"vessel_skirt",label:"Vessel Skirt Junction (2:1 Head)",tag:"Thermal FE",desc:"Physical conformal vessel/ring/normal-offset head/skirt sector"},
   { kind: "pressure_vessel", label: "Pressure Vessel + Head", tag: "ASME VIII", desc: "Cylindrical shell, 2:1 ellipsoidal or hemi bottom head & top nozzle" },

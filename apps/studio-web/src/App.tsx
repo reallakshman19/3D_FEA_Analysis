@@ -30,6 +30,7 @@ import { LicenceNoticeModal } from "./ui/LicenceNoticeModal";
 import { MATERIAL_PRESETS } from "./ui/materialLibrary";
 import { PropertiesInspector } from "./ui/PropertiesInspector";
 import { buildPvScenarioPreset, makeDefaultPvSpec, type PvComponentKind, type PvComponentSpec, type PvScenarioId } from "./ui/pvPipingBuilder";
+import { shoeWeldLines } from "./ui/shoeWeldLines";
 import type { SimulationActions } from "./ui/SimulateInspector";
 import { SimulateRightPane } from "./ui/SimulateRightPane";
 import type { SketchCommitPayload } from "./ui/SketchEditorModal";
@@ -366,7 +367,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
 
         <main className="relative min-w-0 flex-1" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void handleImportFiles(e.dataTransfer.files); }}>
           <ViewportCanvas
-            ref={viewportRef} kernel={kernel} meshZones={study.meshSettings.refinementZones} hideViewCube={workspace === "simulate" && Boolean(activeResult)}
+            ref={viewportRef} kernel={kernel} meshZones={study.meshSettings.refinementZones} weldLines={workspace === "model" ? shoeWeldLines(doc) : undefined} hideViewCube={workspace === "simulate" && Boolean(activeResult)}
             onPickSelect={(hit, add) => {
               setSelectedHit(hit);
               if (!hit) { if (!add) setSelectedNodeIds([]); return; }

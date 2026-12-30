@@ -1,4 +1,5 @@
 import {bindShoePhysicalFaces} from "./shoePhysicalFaces";
+import {configureShoeField} from "./shoeMeshField";
 import {auditBranchCapGeometry} from "./branchCapGeometry";
 import {auditBoundaryMotion} from "./boundaryMotionAudit";
 import {addZoneFields,activateMeshFields,withZoneAudit} from "./localMeshZones";
@@ -217,6 +218,7 @@ export class GmshMesherSession {
       }
       if(settings.curvedAttachmentProfile&&(settings.preset!=="custom"||settings.localJunctionElementSizeM!==undefined)){const local=configureCurvedJunction(gmsh,settings.curvedAttachmentProfile,isGeneralShell,settings.preset,maxSize,settings.preset==="custom"?settings.localJunctionElementSizeM:undefined,meshFields);minSize=Math.min(minSize,local);}
       if(settings.bearingProfile&&!isGeneralShell)minSize=Math.min(minSize,configureBearingField(gmsh,settings.bearingProfile,maxSize,settings.preset==="custom"?settings.localJunctionElementSizeM:undefined,meshFields));
+      if(settings.shoeProfile?.dimensions.arrangement==="PARTS"&&!isGeneralShell&&settings.preset==="custom"&&settings.localJunctionElementSizeM!==undefined)minSize=Math.min(minSize,configureShoeField(gmsh,settings.shoeProfile,maxSize,settings.localJunctionElementSizeM,meshFields));
       minSize=Math.min(minSize,addZoneFields(gmsh,zones,maxSize,meshFields));activateMeshFields(gmsh,meshFields);
       gmsh.option.setNumber("Mesh.ElementOrder", isGeneralShell ? 1 : settings.elementOrder);
       gmsh.option.setNumber("Mesh.CharacteristicLengthMin", minSize);

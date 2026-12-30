@@ -50,3 +50,4 @@ export type {
 
 export { parseStlBytes } from "./stlParser";
 export type { ParsedStlResult } from "./stlParser";
+export type {WeldLine} from "./weldLineLayer";

@@ -1,5 +1,4 @@
-import type {ShoeDimensions,ShoeArrangement} from "./shoeSpec";
-export interface ShoePlatePlan {id:string;kind:"web"|"gusset";xM:number;zM:number;lengthM:number;thicknessM:number}
+import type {ShoeDimensions,ShoeArrangement,ShoePlatePlan} from "./shoeTypes";
 export const SHOE_ARRANGEMENTS:Readonly<Record<ShoeArrangement,string>>={A:"One web",B:"L: eccentric web and end gusset",E:"I: web and two end gussets",I:"Cross: web and central gusset",J:"Four webs and central gusset"};
 /** Physical plate coordinates relative to the bounding footprint centre, using
  * chord coordinates in the transverse direction (not arc length). This same

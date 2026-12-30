@@ -38,7 +38,7 @@ export interface QuadraticCadReport {
 
 /** Padded Type E, physical outside pad, W-only doubly symmetric benchmark. */
 export interface QuadraticShoeRequest {
- innerM:number;outerM:number;lengthM:number;dimensions:import("./shoeSpec").ShoeDimensions;
+ innerM:number;outerM:number;lengthM:number;dimensions:import("./shoeTypes").ShoeDimensions;
  fineM:number;coarseM:number;wallLayers:number;padLayers:number;gaugeFineM?:number;
 }
 export interface QuadraticShoeMesh {

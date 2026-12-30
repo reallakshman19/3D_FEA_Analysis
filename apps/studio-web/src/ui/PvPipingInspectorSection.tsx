@@ -124,7 +124,7 @@ export function PvPipingInspectorSection({
 
       {spec.kind==="vessel_skirt"&&<VesselSkirtFields spec={spec} displayUnit={displayUnit} onChange={commit}/>}
       {spec.kind==="pipe_shoe"&&<ShoeMismatchNotice doc={doc} node={node} onRebuild={()=>commit(spec)}/>}
-      {spec.kind==="pipe_shoe"&&<ShoeFields spec={spec} displayUnit={displayUnit} onChange={commit}/>}
+      {spec.kind==="pipe_shoe"&&<ShoeFields key={node.id} spec={spec} displayUnit={displayUnit} onChange={commit}/>}
       {spec.kind === "nozzle_on_shell" && (
         <NozzleOnShellFields spec={spec} displayUnit={displayUnit} onChange={commit} />
       )}
