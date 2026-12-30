@@ -105,7 +105,13 @@ describe("@g3d/flange-analysis Rust/WASM Integration & LAFEA Benchmark", () => {
 
     const rep = await client.evaluateViii2416(baseInput);
     expect(rep.overallVerdict.status).toBe("pass");
-    expect(rep.b165PtRatingCheck.status).toBe("compliant");
+    // 4.0 MPa is within the 4.38 MPa rating; with these piping loads the joint is above it.
+    expect(rep.b165PtRatingCheck.status).toBe("exceedsClassRating");
+    const pressureOnly = await client.evaluateViii2416({
+      ...baseInput,
+      loads: { ...baseInput.loads, externalAxialForceN: 0, externalBendingMomentNm: 0 },
+    });
+    expect(pressureOnly.b165PtRatingCheck.status).toBe("compliant");
     expect(rep.pcc1AssemblyPreload?.targetTorqueNm).toBeGreaterThan(200);
 
     const blocked = await client.evaluateViii2416({

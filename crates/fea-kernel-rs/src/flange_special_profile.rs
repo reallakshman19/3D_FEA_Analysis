@@ -921,7 +921,11 @@ pub fn generate_special_flange_tet10_mesh(
                 sym_s.push(f);
             }
             let dot_end = f.normal[0] * end_nx + f.normal[1] * end_ny;
-            if f.xyz.iter().all(|p| (p[0] * end_nx + p[1] * end_ny).abs() < tol) && dot_end > 0.9 {
+            // In a 180 deg model both planes are y = 0; the end plane is the side at x < 0.
+            let on_end = |p: &[f64; 3]| {
+                (p[0] * end_nx + p[1] * end_ny).abs() < tol && p[0] * end_ny - p[1] * end_nx >= -tol
+            };
+            if f.xyz.iter().all(on_end) && dot_end > 0.9 {
                 sym_e.push(f);
             }
         }

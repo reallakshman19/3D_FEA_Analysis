@@ -176,6 +176,8 @@ export type B165PtRatingCheck =
       pressure_class: number;
       temperature_c: number;
       rated_working_pressure_pa: number;
+      /** Pressure equivalent of the piping force and moment, added to the design pressure. */
+      external_equivalent_pressure_pa: number;
       utilization_ratio: number;
     }
   | {
@@ -184,6 +186,7 @@ export type B165PtRatingCheck =
       pressure_class: number;
       temperature_c: number;
       rated_working_pressure_pa: number;
+      external_equivalent_pressure_pa: number;
       utilization_ratio: number;
     }
   | {
@@ -296,7 +299,10 @@ export interface BoltAndMomentSummary416 {
   designSeatingBoltLoadWgsN: number;
   leverArmsHdHtHgM: [number, number, number];
   boltSpacingBsM: number;
-  boltSpacingFactorFs: number;
+  /** Bolt spacing above which the Code asks for more bolts or a thicker ring. */
+  boltSpacingMaxM: number;
+  /** Bolt spacing correction factor Bsc on the flange moments. */
+  boltSpacingFactorBsc: number;
   externalMomentMoeNm: number;
   operatingMomentMoNm: number;
   seatingMomentMgNm: number;

@@ -177,6 +177,32 @@ describe("mesh, analysis and code comparison", () => {
     expect(store().solveKey).not.toBe(solveKey(store().design!));
   });
 
+  it("counts a bending moment in the rating and in the 3D model", async () => {
+    const run = async (patch: Partial<CatalogFormState>) => {
+      store().patchCatalogForm({ npsInch: "4", ...patch });
+      await refreshFlangeDesign(actions);
+      await runCatalogContactSolve(actions);
+      return store();
+    };
+    const highest = (s: ReturnType<typeof store>) =>
+      s.contactReport!.step2Operating.part5SclResults.find((r) => r.sclId === "SCL_WN_HUB_SMALL_END")!.membraneVonMisesPa;
+
+    const plain = highest(await run({}));
+    expect(store().mesh!.resolvedSector).toBe("singleBoltHalfSector");
+    expect(buildCodeComparison(store().design!, store().viii2Report!, null)[0].rows).toHaveLength(1);
+
+    const bent = await run({ bendingMomentKnm: -5 });
+    expect(bent.errorText).toBeNull();
+    expect(bent.mesh!.resolvedSector).toBe("halfModel180");
+    expect(highest(bent)).toBeGreaterThan(1.3 * plain);
+    const [rating] = buildCodeComparison(bent.design!, bent.viii2Report!, null);
+    const g = bent.viii2Report!.loadsAndMoments!.gasketReactionDiaGM;
+    expect(rating.rows[1].calculated).toBeCloseTo((bent.design!.pressurePa + (16 * 5e3) / (Math.PI * g ** 3)) / 1e6, 9);
+    expect(rating.rows.map((r) => r.status)).toEqual(["pass", "fail"]);
+
+    expect((await run({ sectorMode: "singleBoltHalfSector" })).errorText).toContain("cannot carry a bending moment");
+  });
+
   it("agrees with the 4.16 formulas when the 3D model carries the same bolt load", async () => {
     await refreshFlangeDesign(actions);
     const seatingN = store().viii2Report!.loadsAndMoments!.designSeatingBoltLoadWgsN;

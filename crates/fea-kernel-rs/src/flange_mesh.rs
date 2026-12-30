@@ -290,9 +290,10 @@ pub fn select_flange_sector_mode(
             let has_my = hint.in_plane_bending_my_nm.abs() > tol_m;
             let has_mz = hint.out_of_plane_bending_mz_nm.abs() > tol_m;
             let has_t = hint.torsion_tx_nm.abs() > tol_m;
-            if has_t || (has_my && has_mz) {
+            // The half model is symmetric about y = 0, so it carries bending My only.
+            if has_t || has_mz {
                 ResolvedSectorMode::FullModel360
-            } else if has_my || has_mz {
+            } else if has_my {
                 ResolvedSectorMode::HalfModel180
             } else {
                 ResolvedSectorMode::SingleBoltHalfSector
@@ -1553,7 +1554,10 @@ pub fn generate_flange_tet10_mesh(
             let dot_end = f.normal[0] * end_nx + f.normal[1] * end_ny;
             if f.corner_xyz
                 .iter()
-                .all(|p| (p[0] * end_nx + p[1] * end_ny).abs() < tol_r)
+                .all(|p| {
+                    // In a 180 deg model both planes are y = 0; the end plane is the side at x < 0.
+                    (p[0] * end_nx + p[1] * end_ny).abs() < tol_r && p[0] * end_ny - p[1] * end_nx >= -tol_r
+                })
                 && dot_end > 0.9
             {
                 sym_end.push(f);
@@ -1900,6 +1904,15 @@ mod tests {
             ResolvedSectorMode::FullModel360
         );
 
+        let out_of_plane = FlangeLoadSymmetryHint {
+            out_of_plane_bending_mz_nm: 8_000.0,
+            ..axi
+        };
+        assert_eq!(
+            select_flange_sector_mode(FlangeSectorMode::Auto, &out_of_plane),
+            ResolvedSectorMode::FullModel360
+        );
+
         let torsion = FlangeLoadSymmetryHint {
             torsion_tx_nm: 5_000.0,
             ..axi
@@ -1949,6 +1962,13 @@ mod tests {
                 mesh.quality_audit.min_scaled_jacobian
             );
             assert!(mesh.quality_audit.all_required_regions_non_empty);
+            // The two cut faces are different faces of the same size, also when both lie in y = 0.
+            if mode != FlangeSectorMode::FullModel360 {
+                let face = |name: &str| mesh.named_regions.iter().find(|r| r.name == name).unwrap();
+                let (start, end) = (face("symmetry_plane_start"), face("symmetry_plane_end"));
+                assert!(start.node_indices.iter().all(|n| end.node_indices.binary_search(n).is_err()));
+                assert!((start.area_m2 / end.area_m2 - 1.0).abs() < 1e-6);
+            }
             assert!(
                 mesh.beam_to_solid_coupling.pipe_stub_length_m
                     >= mesh.beam_to_solid_coupling.required_decay_length_m - 1e-9

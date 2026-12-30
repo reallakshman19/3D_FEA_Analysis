@@ -1,4 +1,5 @@
 import type {
+  BoltAndMomentSummary416,
   FlangeContactStepResult,
   FlangeContactStudyReport,
   FlangeRuleCheckResult,
@@ -106,6 +107,13 @@ function feaRows(
   ];
 }
 
+function boltSpacingNote(loads: BoltAndMomentSummary416 | null): string | undefined {
+  if (!loads || loads.boltSpacingFactorBsc <= 1) return undefined;
+  const mm = (m: number) => `${(m * 1e3).toFixed(0)} mm`;
+  const above = loads.boltSpacingBsM > loads.boltSpacingMaxM ? ` This is above the maximum spacing of ${mm(loads.boltSpacingMaxM)}.` : "";
+  return `Bolts are ${mm(loads.boltSpacingBsM)} apart, so the flange moments carry the spacing factor ${loads.boltSpacingFactorBsc.toFixed(2)}.${above}`;
+}
+
 /** Every calculated value against its limit, in the order an engineer reads the calculation. */
 export function buildCodeComparison(
   design: FlangeDesign,
@@ -115,16 +123,32 @@ export function buildCodeComparison(
   const groups: ComparisonGroup[] = [];
   const pt = report.b165PtRatingCheck;
   const rated = "rated_working_pressure_pa" in pt ? pt.rated_working_pressure_pa / 1e6 : null;
+  const { externalAxialForceN, externalBendingMomentNm } = design.input416.loads;
+  const pipingLoads = externalAxialForceN !== 0 || externalBendingMomentNm !== 0;
+  const equivalent = "external_equivalent_pressure_pa" in pt ? pt.external_equivalent_pressure_pa / 1e6 : null;
   groups.push({
     id: "rating",
     title: `${design.entry.standard === "asmeB165Ed2020" ? "B16.5" : "B16.47"} pressure-temperature rating`,
-    note: "reason" in pt ? pt.reason : undefined,
+    note: "reason" in pt
+      ? pt.reason
+      : pipingLoads
+        ? "The equivalent pressure of piping loads is a conservative estimate. A joint above the rating can still pass the 4.16 check."
+        : undefined,
     rows: [
       row("Design pressure", `Class ${design.entry.pressureClass}, Group ${design.flangeMaterial.entry.ptGroup}, ${design.input416.loads.designTemperatureC} °C`,
         "MPa", design.pressurePa / 1e6, rated),
+      ...(pipingLoads
+        ? [row("Design pressure with piping loads", "P + 16 M / πG³ + 4 F / πG²", "MPa",
+          equivalent === null ? null : Math.max(design.pressurePa / 1e6, 0) + equivalent, rated)]
+        : []),
     ],
   });
-  if (report.operating) groups.push({ id: "operating", title: "VIII-2 Para. 4.16, operating", rows: report.operating.rules.map(ruleRow) });
+  if (report.operating) {
+    groups.push({
+      id: "operating", title: "VIII-2 Para. 4.16, operating", note: boltSpacingNote(report.loadsAndMoments),
+      rows: report.operating.rules.map(ruleRow),
+    });
+  }
   if (report.seating) groups.push({ id: "seating", title: "VIII-2 Para. 4.16, gasket seating", rows: report.seating.rules.map(ruleRow) });
   if (contact) {
     const sHot = design.flangeMaterial.operating.basicAllowablePa;

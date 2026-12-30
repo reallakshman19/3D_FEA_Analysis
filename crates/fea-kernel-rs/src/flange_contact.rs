@@ -463,12 +463,14 @@ impl SymmetryFrame {
             let c = mesh.sector_angle_rad.cos();
             let s = mesh.sector_angle_rad.sin();
             let end_n = [-s, c];
+            // In a 180 deg model both planes are y = 0, so no node is held along x by them.
+            let parallel_planes = s.abs() < 1e-9;
 
             let mut e_set = HashMap::<usize, bool>::new();
             for &n in &sym_e.node_indices {
                 let nu = n as usize;
                 e_set.insert(nu, true);
-                if s_set.contains_key(&nu) {
+                if s_set.contains_key(&nu) && !parallel_planes {
                     xy_fixed_nodes.push(nu);
                     fixed_local_dof[nu * 3] = true;
                     fixed_local_dof[nu * 3 + 1] = true;
@@ -485,8 +487,8 @@ impl SymmetryFrame {
                     plane_normals.push((nu, [0.0, -1.0]));
                 }
             }
-            // Both planes of a 180 deg model are y = 0, so nothing else holds it along x.
-            if s.abs() < 1e-9 && !xy_fixed_nodes.iter().any(|&n| fixed_local_dof[n * 3]) {
+            // One node holds the 180 deg model along x. No load acts that way, so it takes no force.
+            if parallel_planes {
                 if let Some(&(nid, _)) = gasket_nodes
                     .iter()
                     .find(|(n, _)| mesh.node_coords_f64[n * 3 + 1].abs() < 1e-9)
@@ -1302,6 +1304,29 @@ pub(crate) fn add_region_normal_pressure(
     }
 }
 
+/// Refuses loads that the symmetry of the model would drop without a trace.
+pub(crate) fn check_sector_carries_loads(
+    sector: ResolvedSectorMode,
+    config: &FlangeContactStudyConfig,
+) -> Result<(), FlangeContactError> {
+    let on = |m: f64| m.abs() > 1e-3; // N·m
+    let (my, mz, torsion) = (
+        on(config.external_bending_my_nm),
+        on(config.external_bending_mz_nm),
+        on(config.external_torsion_tx_nm),
+    );
+    let reason = match sector {
+        ResolvedSectorMode::SingleBoltHalfSector if my || mz || torsion => {
+            "Half a bolt pitch cannot carry a bending moment or torsion. Use the half or full flange model."
+        }
+        ResolvedSectorMode::HalfModel180 if mz || torsion => {
+            "The half flange model carries bending in its symmetry plane only. Use the full flange model."
+        }
+        _ => return Ok(()),
+    };
+    Err(FlangeContactError::InvalidInput(reason.into()))
+}
+
 pub(crate) fn add_pipe_cut_face_loads(
     coords: &[f64],
     mesh: &FlangeTet10Mesh,
@@ -1315,6 +1340,7 @@ pub(crate) fn add_pipe_cut_face_loads(
             "pipe_cut_face has zero surface area.".into(),
         ));
     }
+    check_sector_carries_loads(mesh.resolved_sector, config)?;
     let sec_frac = mesh.beam_to_solid_coupling.sector_fraction;
     let b = config.geometry.bore_diameter_b_m;
     let hydrostatic_full_n = 0.25 * PI * b * b * config.internal_pressure_pa;
@@ -1327,11 +1353,7 @@ pub(crate) fn add_pipe_cut_face_loads(
     for (nid, ai) in nodal_areas {
         let x = coords[nid * 3];
         let y = coords[nid * 3 + 1];
-        let sigma_bend = if mesh.resolved_sector == ResolvedSectorMode::SingleBoltHalfSector {
-            0.0
-        } else {
-            (config.external_bending_my_nm * x + config.external_bending_mz_nm * y) / ix_full
-        };
+        let sigma_bend = (config.external_bending_my_nm * x + config.external_bending_mz_nm * y) / ix_full;
         rhs[nid * 3 + 2] += (sigma_axial + sigma_bend) * ai;
 
         if mesh.resolved_sector == ResolvedSectorMode::FullModel360
@@ -1843,6 +1865,7 @@ pub fn solve_flange_2step_contact(
             "Positive moduli, preload, gasket thickness, and E_unload >= E_load are required.".into(),
         ));
     }
+    check_sector_carries_loads(mesh.resolved_sector, config)?;
 
     let n_nodes = mesh.node_coords_f64.len() / 3;
     let n_dofs = n_nodes * 3;
@@ -2412,6 +2435,115 @@ mod tests {
         let exact = 0.5 * r * dth * dz;
         let rel_err = (area - exact).abs() / exact;
         assert!(rel_err < 5e-4, "Curved Tri6 Dunavant-6 area rel err = {rel_err:.3e}");
+    }
+
+    fn nps4_cl300_study(sector_mode: FlangeSectorMode, my_nm: f64) -> (FlangeTet10Mesh, FlangeContactStudyConfig) {
+        let spec = resolve_catalog_flange(
+            FlangeStandard::AsmeB165Ed2020,
+            FlangeType::WeldNeck,
+            "4",
+            300,
+            PipeSchedule::Sch40Std,
+            None,
+        )
+        .unwrap();
+        let mesh = generate_flange_tet10_mesh(&FlangeMeshConfig {
+            geometry: spec.clone(),
+            gasket: Some(GasketSpec416 {
+                description: "Spiral-wound 316L/Graphite".into(),
+                gasket_od_m: 0.1492,
+                gasket_id_m: 0.1207,
+                facing_column: GasketFacingColumn::ColumnIIFlatOrRf,
+                custom_b0_m: None,
+                gasket_factor_m: 3.0,
+                seating_stress_y_pa: 68.95e6,
+                self_energizing: false,
+            }),
+            sector_mode,
+            load_hint: FlangeLoadSymmetryHint::default(),
+            density: FlangeMeshDensity::Coarse,
+            pipe_stub_length_m: None,
+            wasm_memory_budget_bytes: None,
+        })
+        .unwrap();
+        let cfg = FlangeContactStudyConfig {
+            geometry: spec,
+            flange_youngs_modulus_pa: 195.0e9,
+            flange_poissons_ratio: 0.30,
+            bolt_youngs_modulus_pa: 195.0e9,
+            total_bolt_preload_n: 360_000.0,
+            internal_pressure_pa: 4.0e6,
+            external_axial_force_n: 0.0,
+            external_bending_my_nm: my_nm,
+            external_bending_mz_nm: 0.0,
+            external_torsion_tx_nm: 0.0,
+            gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
+            max_contact_iterations: Some(25),
+            pcg_tolerance: Some(1e-8),
+            max_pcg_iterations: Some(2000),
+        };
+        (mesh, cfg)
+    }
+
+    /// Without a moment the half flange and the half bolt pitch are the same joint, so every stress
+    /// line must read the same. A cut face held along x fails this by a factor of two and more.
+    #[test]
+    fn half_flange_model_matches_the_bolt_pitch_model_and_carries_bending() {
+        let solve = |mode, my| {
+            let (mesh, cfg) = nps4_cl300_study(mode, my);
+            (solve_flange_2step_contact(&mesh, &cfg).unwrap(), mesh)
+        };
+        let (pitch, _) = solve(FlangeSectorMode::SingleBoltHalfSector, 0.0);
+        let (half, _) = solve(FlangeSectorMode::HalfModel180, 0.0);
+        for (p, h) in [
+            (&pitch.step1_bolt_seating, &half.step1_bolt_seating),
+            (&pitch.step2_operating, &half.step2_operating),
+        ] {
+            assert_eq!(p.part5_scl_results.len(), h.part5_scl_results.len());
+            for (a, b) in p.part5_scl_results.iter().zip(&h.part5_scl_results) {
+                for (x, y) in [
+                    (a.membrane_von_mises_pa, b.membrane_von_mises_pa),
+                    (a.membrane_plus_bending_start_pa, b.membrane_plus_bending_start_pa),
+                    (a.membrane_plus_bending_end_pa, b.membrane_plus_bending_end_pa),
+                ] {
+                    // The coarse meshes differ by up to 9 % here.
+                    assert!((y - x).abs() < 0.10 * x + 1.0e6, "{}: {:.1} vs {:.1} MPa", a.scl_id, x / 1e6, y / 1e6);
+                }
+            }
+        }
+
+        // The moment adds M r / I to the axial membrane stress where the hub meets the pipe.
+        let my = 4_000.0;
+        let (bent, mesh) = solve(FlangeSectorMode::HalfModel180, my);
+        let axial = |r: &FlangeContactStudyReport| {
+            r.step2_operating
+                .part5_scl_results
+                .iter()
+                .find(|s| s.scl_id == "SCL_WN_HUB_SMALL_END")
+                .unwrap()
+                .cyl_membrane_rr_tt_zz_pa[2]
+        };
+        let ri = 0.5 * mesh_bore(&mesh);
+        let ro = ri + nps4_cl300_study(FlangeSectorMode::SingleBoltHalfSector, 0.0).1.geometry.hub_small_g0_m;
+        let beam = my * 0.5 * (ri + ro) / (0.25 * PI * (ro.powi(4) - ri.powi(4)));
+        let added = axial(&bent) - axial(&half);
+        assert!((added / beam - 1.0).abs() < 0.15, "added {:.1} MPa, beam {:.1} MPa", added / 1e6, beam / 1e6);
+    }
+
+    fn mesh_bore(mesh: &FlangeTet10Mesh) -> f64 {
+        let n = find_region(mesh, "wetted_bore").unwrap().node_indices[0] as usize;
+        2.0 * mesh.node_coords_f64[n * 3].hypot(mesh.node_coords_f64[n * 3 + 1])
+    }
+
+    #[test]
+    fn a_model_refuses_loads_its_symmetry_would_drop() {
+        let refused = |mode, my, mz| {
+            let (mesh, mut cfg) = nps4_cl300_study(mode, my);
+            cfg.external_bending_mz_nm = mz;
+            matches!(solve_flange_2step_contact(&mesh, &cfg), Err(FlangeContactError::InvalidInput(m)) if m.contains("flange model"))
+        };
+        assert!(refused(FlangeSectorMode::SingleBoltHalfSector, 500.0, 0.0));
+        assert!(refused(FlangeSectorMode::HalfModel180, 500.0, 500.0));
     }
 
     #[test]

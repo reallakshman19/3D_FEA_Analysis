@@ -206,7 +206,9 @@ export async function resolveFlangeDesign(
         internalPressurePa: pressurePa,
         boltPreloadN: totalBoltPreloadN,
         axialForceN: form.axialForceKn * 1e3,
-        inPlaneBendingMyNm: form.bendingMomentKnm * 1e3,
+        // The joint is the same all round, so only the size counts. A positive moment pulls on the
+        // side where the stress lines are.
+        inPlaneBendingMyNm: Math.abs(form.bendingMomentKnm) * 1e3,
         outOfPlaneBendingMzNm: 0,
         torsionTxNm: 0,
       },

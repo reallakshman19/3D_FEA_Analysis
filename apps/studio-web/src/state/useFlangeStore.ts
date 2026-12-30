@@ -120,7 +120,7 @@ const INITIAL_CATALOG_FORM: CatalogFormState = {
   customGasketIdMm: 0,
   customGasketOdMm: 0,
   boltPreloadPctSy: 50,
-  sectorMode: "singleBoltHalfSector",
+  sectorMode: "auto",
   density: "coarse",
   materialId: "sa105",
   boltMaterialId: "sa193_b7",

@@ -203,6 +203,8 @@ pub enum B165PtRatingCheck {
         pressure_class: u16,
         temperature_c: f64,
         rated_working_pressure_pa: f64,
+        /// Pressure equivalent of the piping force and moment, added to the design pressure.
+        external_equivalent_pressure_pa: f64,
         utilization_ratio: f64,
     },
     ExceedsClassRating {
@@ -210,6 +212,7 @@ pub enum B165PtRatingCheck {
         pressure_class: u16,
         temperature_c: f64,
         rated_working_pressure_pa: f64,
+        external_equivalent_pressure_pa: f64,
         utilization_ratio: f64,
     },
     NotApplicableCustomProvenance {
@@ -585,11 +588,13 @@ pub fn rated_working_pressure_pa(
 }
 
 /// Checks the ASME B16.5 pressure-temperature rating for a material group (Table 2-<group>).
+/// The rating is for pressure alone, so piping loads count as `external_equivalent_pressure_pa`.
 /// Strictly refuses to claim standard compliance if `spec.provenance` is not `StandardCatalog`.
 pub fn check_b165_pt_rating(
     spec: &FlangeGeometrySpec,
     material_group: &str,
     design_pressure_pa: f64,
+    external_equivalent_pressure_pa: f64,
     design_temperature_c: f64,
 ) -> B165PtRatingCheck {
     let (pressure_class, citation) = match &spec.provenance {
@@ -621,15 +626,16 @@ pub fn check_b165_pt_rating(
             return B165PtRatingCheck::OutOfTemperatureRange { temperature_c: design_temperature_c, reason };
         }
     };
-    let util = design_pressure_pa.max(0.0) / rated_pa;
+    let util = (design_pressure_pa.max(0.0) + external_equivalent_pressure_pa) / rated_pa;
     let table_cit = format!("{citation} / Table 2-{material_group}");
 
-    if design_pressure_pa <= rated_pa {
+    if util <= 1.0 {
         B165PtRatingCheck::Compliant {
             citation: table_cit,
             pressure_class,
             temperature_c: design_temperature_c,
             rated_working_pressure_pa: rated_pa,
+            external_equivalent_pressure_pa,
             utilization_ratio: util,
         }
     } else {
@@ -638,6 +644,7 @@ pub fn check_b165_pt_rating(
             pressure_class,
             temperature_c: design_temperature_c,
             rated_working_pressure_pa: rated_pa,
+            external_equivalent_pressure_pa,
             utilization_ratio: util,
         }
     }
