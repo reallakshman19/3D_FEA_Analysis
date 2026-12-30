@@ -12,7 +12,7 @@ import {sampleShoeStress} from "../src/app/shoeStressSampling";
 import {buildPvSolidNodes,makeDefaultPvSpec} from "../src/ui/pvPipingBuilder";
 import {completeShoeLoads,shoeLoadForm} from "../src/ui/ShoeLoadFields";
 import {shoeLoadReport} from "../src/ui/shoeLoadReport";
-import {shoeSetup} from "../src/ui/ShoeStudyPanel";
+import {shoeSetup} from "../src/ui/shoeSetup";
 import {chooseShoeLayout,setShoeCounts,setShoePad} from "../src/ui/shoePartsEdit";
 
 const coarse={preset:"custom",elementOrder:1,curvatureRefinement:true,formulation:"shell_5dof",maxElementSizeM:.035,localJunctionElementSizeM:.012} as const,steel={youngsModulusPa:200e9,poissonsRatio:.3};

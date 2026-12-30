@@ -5,7 +5,7 @@ import {shoeMeshProfile} from "../src/app/shoeMeshProfile";
 import {shoeMethodLabel} from "../src/app/shoeRoute";
 import {buildPvSolidNodes,makeDefaultPvSpec,readPvSpecFromNode} from "../src/ui/pvPipingBuilder";
 import {addShoePlate,chooseShoeLayout,editShoePlate,removeShoePlate,setShoeCounts,setShoePad,setShoeSize,setShoeWeld} from "../src/ui/shoePartsEdit";
-import {shoeSetup} from "../src/ui/ShoeStudyPanel";
+import {shoeSetup} from "../src/ui/shoeSetup";
 import {shoeWeldLines} from "../src/ui/shoeWeldLines";
 import {editedShoeParts} from "../src/ui/shoeGeometryMatch";
 import {unpaddedShoeShellMesh} from "../../../packages/mesher-gmsh/src/unpaddedShoeShellMesh";

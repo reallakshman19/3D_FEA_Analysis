@@ -17,6 +17,7 @@ export * from "./shoeLoads";
 export * from "./shoeArrangement";
 export * from "./shoeParts";
 export * from "./shoeWelds";
+export * from "./shoePressure";
 export * from "./shoeWeldProfile";
 export * from "./shoePartsBenchmarks";
 export * from "./bearingStudy";

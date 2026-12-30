@@ -9,7 +9,8 @@ import {sampleUnpaddedShoeStress} from "../src/app/unpaddedShoeStress";
 import {buildPvSolidNodes,makeDefaultPvSpec} from "../src/ui/pvPipingBuilder";
 import {chooseShoeLayout,setShoeBeads,setShoeCounts,setShoePad,setShoeWeld} from "../src/ui/shoePartsEdit";
 import {editedShoeParts} from "../src/ui/shoeGeometryMatch";
-import {shoeSetup,shoeStressMesh} from "../src/ui/ShoeStudyPanel";
+import {shoeSetup} from "../src/ui/shoeSetup";
+import {shoeStressMesh} from "../src/ui/ShoeStudyPanel";
 import {unpaddedShoeShellMesh} from "../../../packages/mesher-gmsh/src/unpaddedShoeShellMesh";
 import {shoeShellMesh} from "../../../packages/mesher-gmsh/src/shoeShellMesh";
 import {configureShoeField,shoeRefinement} from "../../../packages/mesher-gmsh/src/shoeMeshField";
@@ -116,7 +117,7 @@ describe("Tet10 refinement at the welds",()=>{
  it("adds one graded ball per centre at the requested size",()=>{
   const sizes:number[]=[],gmsh={model:{mesh:{field:{add:()=>1,setNumber:(_:number,k:string,v:number)=>{if(k==="VIn")sizes.push(v);}}}}} as never,tags:number[]=[];
   expect(configureShoeField(gmsh,profile(two(true)),.04,.012,tags)).toBe(.012);expect(tags.length).toBe(shoeRefinement(profile(two(true)),.012).centres.length);expect(new Set(sizes)).toEqual(new Set([.012]));
-  expect(shoeStressMesh(build(two(true)).nodes.shoe)).toEqual({preset:"custom",minElementSizeM:.006,maxElementSizeM:.04,localJunctionElementSizeM:.012});
+  expect(shoeStressMesh(.00927)).toEqual({preset:"custom",minElementSizeM:.006,maxElementSizeM:.04,localJunctionElementSizeM:.012});
  });
 });
 
