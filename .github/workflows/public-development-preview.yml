@@ -1,0 +1,108 @@
+name: Public development preview
+run-name: Public development preview / ${{ inputs.source_commit }}
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: 'Exact 40-character commit SHA already incorporated into main'
+        required: true
+        type: string
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select exact authorized main snapshot
+        shell: bash
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo 'Use a full lowercase commit SHA.' >&2; exit 1; }
+          git cat-file -e "$SOURCE_COMMIT^{commit}"
+          git merge-base --is-ancestor "$SOURCE_COMMIT" HEAD
+          git checkout --detach "$SOURCE_COMMIT"
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Configure existing Pages source
+        uses: actions/configure-pages@v5
+      - name: Install pinned WASM build tools
+        working-directory: crates/fea-kernel-rs
+        shell: bash
+        run: |
+          rustup show active-toolchain
+          cargo install wasm-pack --locked --version 0.13.1
+      - run: npm ci
+      - name: Build existing exact-source sealed development candidate
+        run: npm run build:release
+      - name: Confirm the sealed receipt identifies the requested source
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: |
+          node --input-type=module - <<'JS'
+          import fs from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          const p = JSON.parse(fs.readFileSync('apps/studio-web/dist/release-receipt.json', 'utf8'));
+          const tree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], {encoding:'utf8'}).trim();
+          if (p.schema !== 'g3d-development-release-candidate/1' || p.sourceCommit !== process.env.SOURCE_COMMIT || p.sourceTree !== tree || !p.files?.['index.html'])
+            throw Error('Development preview receipt identity or inventory mismatch.');
+          console.log(`Sealed source ${p.sourceCommit}; ${Object.keys(p.files).length} inventoried assets. Development preview only.`);
+          JS
+      - name: Upload only the sealed static distribution
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: apps/studio-web/dist
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy public development preview
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Verify live preview matches requested source
+        shell: bash
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 12); do
+            if curl --fail --silent --show-error --location "${PAGE_URL%/}/release-receipt.json?source=$SOURCE_COMMIT" --output "$RUNNER_TEMP/release-receipt.json" \
+              && node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(p.schema!=="g3d-development-release-candidate/1"||p.sourceCommit!==process.env.SOURCE_COMMIT||!p.files?.["index.html"])process.exit(1);console.log("Live development preview identity verified:",p.sourceCommit)' "$RUNNER_TEMP/release-receipt.json"; then
+              printf 'Public development preview: %s\nSource: %s\nNot engineering qualification.\n' "$PAGE_URL" "$SOURCE_COMMIT" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo 'Deployment was submitted, but the live source receipt could not be verified.' >&2
+          exit 1
