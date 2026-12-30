@@ -194,6 +194,12 @@ pub fn build_flange_occt_recipe(
             let z_pipe_cut = z_small_end + stub_len;
 
             flange_profile.push(RevolveVertexRz { r_m: r_i, z_m: 0.0, corner_fillet_m: None });
+            if let (FlangeFacing::RingTypeJoint, Some(g)) = (spec.facing, &spec.rtj_groove) {
+                let ((in_0, out_0), (in_e, out_e)) = (g.flank_radii_m(0.0), g.flank_radii_m(g.groove_depth_e_m));
+                for (r_m, z_m) in [(in_0, 0.0), (in_e, g.groove_depth_e_m), (out_e, g.groove_depth_e_m), (out_0, 0.0)] {
+                    flange_profile.push(RevolveVertexRz { r_m, z_m, corner_fillet_m: None });
+                }
+            }
             if h_rf > 1e-5 {
                 flange_profile.push(RevolveVertexRz { r_m: r_rf, z_m: 0.0, corner_fillet_m: None });
                 flange_profile.push(RevolveVertexRz { r_m: r_rf, z_m: h_rf, corner_fillet_m: None });

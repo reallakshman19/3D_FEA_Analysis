@@ -9,6 +9,7 @@ import type {
   Part5SclLinearizedResult,
 } from "@g3d/core-contracts";
 import type { FlangeDesign, FlangeUnits } from "../state/flangeTypes";
+import { classLabel, STANDARD_LABELS } from "./flangeDefaults";
 import { gasketPressures, servicePressure3d, slipForces } from "./flangeGasketCheck";
 import { pipeWallCheck } from "./flangePiping";
 import { show, showLength, toShown, unitName } from "./flangeUnits";
@@ -137,10 +138,12 @@ function gasketGroup(design: FlangeDesign, contact: FlangeContactStudyReport | n
       ? "The limits are those typed as the gasket maker's."
       : "The limits are examples, so there is no verdict. Type those of your gasket maker under Gasket and bolts, and confirm them there."} A leak rate is not calculated.`,
     rows: [
-      row("Seating: pressure after tightening", "Smallest seating stress", "MPa", p.tightened / 1e6, seatingMinPa / 1e6, "min"),
+      ...(seatingMinPa > 0 ? [row("Seating: pressure after tightening", "Smallest seating stress", "MPa", p.tightened / 1e6, seatingMinPa / 1e6, "min")] : []),
       ...(maxPa > 0 ? [row("Crushing: pressure after tightening", "Largest gasket stress", "MPa", p.tightened / 1e6, maxPa / 1e6)] : []),
-      row(`Tightness in service, ${relaxationPct} % bolt load lost`, "Force balance, smallest service stress", "MPa", p.service / 1e6, serviceMinPa / 1e6, "min"),
-      ...(contact
+      ...(serviceMinPa > 0
+        ? [row(`Tightness in service, ${relaxationPct} % bolt load lost`, "Force balance, smallest service stress", "MPa", p.service / 1e6, serviceMinPa / 1e6, "min")]
+        : []),
+      ...(contact && serviceMinPa > 0
         ? [row("Tightness in service, 3D model", "Mean over the gasket, same loss", "MPa", servicePressure3d(contact, design, relaxationPct) / 1e6, serviceMinPa / 1e6, "min")]
         : []),
       ...(slip
@@ -163,17 +166,18 @@ export function buildCodeComparison(
   const { externalAxialForceN, externalBendingMomentNm } = design.input416.loads;
   const pipingLoads = externalAxialForceN !== 0 || externalBendingMomentNm !== 0;
   const equivalent = "external_equivalent_pressure_pa" in pt ? pt.external_equivalent_pressure_pa / 1e6 : null;
+  const api = design.entry?.standard === "api6aType6b";
   // A flange that is not from a standard has no pressure-temperature rating.
   if (design.entry) groups.push({
     id: "rating",
-    title: `${design.entry.standard === "asmeB165Ed2020" ? "B16.5" : "B16.47"} pressure-temperature rating`,
+    title: `${STANDARD_LABELS[design.entry.standard].replace(/^ASME | Series A$/g, "")} pressure-temperature rating`,
     note: "reason" in pt
       ? pt.reason
       : pipingLoads
-        ? "The equivalent pressure of the axial force and the bending moment is a conservative estimate; shear and torsion are not in it. A joint above the rating can still pass the 4.16 check."
+        ? `${api ? "API publishes load charts for its flanges (TR 6AF, 6AF1 and 6AF2), which are not in this app. " : ""}The equivalent pressure of the axial force and the bending moment is a conservative estimate; shear and torsion are not in it. A joint above the rating can still pass the 4.16 check.`
         : undefined,
     rows: [
-      row("Design pressure", `Class ${design.entry.pressureClass}, Group ${design.flangeMaterial.entry.ptGroup}, ${show(design.input416.loads.designTemperatureC, "°C", units, 0)}`,
+      row("Design pressure", `${classLabel(design.entry.standard, design.entry.pressureClass)}, ${api ? design.flangeMaterial.label : `Group ${design.flangeMaterial.entry.ptGroup}`}, ${show(design.input416.loads.designTemperatureC, "°C", units, 0)}`,
         "MPa", design.pressurePa / 1e6, rated),
       ...(pipingLoads
         ? [row("Design pressure with piping loads", "P + 16 M / πG³ + 4 F / πG²", "MPa",
@@ -197,7 +201,8 @@ export function buildCodeComparison(
       row("Highest stress with the piping loads", "Hoop, and 320.2 along the pipe, ≤ S", "MPa", wall.stressPa / 1e6, wall.limitPa === null ? null : wall.limitPa / 1e6),
     ],
   });
-  if (design.totalBoltPreloadN > 0) groups.push(gasketGroup(design, contact));
+  const gasket = design.totalBoltPreloadN > 0 ? gasketGroup(design, contact) : null;
+  if (gasket && gasket.rows.length > 0) groups.push(gasket);
   if (contact) {
     const sHot = design.flangeMaterial.operating.basicAllowablePa;
     const sCold = design.flangeMaterial.ambient.basicAllowablePa;

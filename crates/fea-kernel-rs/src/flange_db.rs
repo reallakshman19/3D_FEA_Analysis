@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+mod ring_joint;
 mod rows;
+pub use ring_joint::{pipe_size_of_api_size, CatalogRingJoint, RtjGrooveSpec, API_6A_RATING_MAX_TEMP_C, RING_FLANK_ANGLE_DEG};
+use ring_joint::{ring_joint, RingRowMm};
 use rows::{CATALOG_PRESETS, PT_RATINGS_BAR, RATING_CLASSES};
 
 /// Standard ASME B31.3 Para. 328.5.2 mandatory axial withdrawal gap for Socket Weld fit-up (1/16 in).
@@ -41,6 +44,8 @@ pub enum FlangeDbError {
 pub enum FlangeStandard {
     AsmeB165Ed2020,
     AsmeB1647SeriesAEd2020,
+    /// API 6A type 6B, 2000 to 5000 psi. The catalog keeps the pressure in psi as the class.
+    Api6aType6b,
     Custom,
 }
 
@@ -71,20 +76,6 @@ pub enum PipeSchedule {
     Sch40Std,
     Sch80Xs,
     Sch160,
-}
-
-/// Ring-Type Joint (RTJ) groove geometry per ASME B16.5 Table 5 / ASME B16.20.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
-pub struct RtjGrooveSpec {
-    pub ring_number: String,
-    /// Pitch diameter P (m).
-    pub pitch_diameter_p_m: f64,
-    /// Groove width F (m).
-    pub groove_width_f_m: f64,
-    /// Groove depth E (m).
-    pub groove_depth_e_m: f64,
 }
 
 /// Explicitly tracks whether dimensions match an unmodified catalog entry or were customized.
@@ -264,6 +255,7 @@ enum RowSource {
     PipeComponentData,
     PvElite,
     PipingTools,
+    PipingToolsApi6a,
 }
 
 impl RowSource {
@@ -272,6 +264,7 @@ impl RowSource {
             Self::PipeComponentData => "PipeComponentData 7f40546",
             Self::PvElite => "PV Elite ANSIFlangeDimensions.txt",
             Self::PipingTools => "PipeComponentData 7f40546; hub length and bore from PipingTools_Analysis 0c03432 Flan/Flg*.csv",
+            Self::PipingToolsApi6a => "PipingTools_Analysis 0c03432 Fl6b/FL6B*.csv",
         }
     }
 }
@@ -381,7 +374,7 @@ pub fn resolve_catalog_flange(
     pipe_schedule: PipeSchedule,
     overrides: Option<&FlangeCustomOverrides>,
 ) -> Result<FlangeGeometrySpec, FlangeDbError> {
-    let wall_m = lookup_pipe_wall_m(nps_inch, pipe_schedule)?;
+    let wall_m = lookup_pipe_wall_m(pipe_size_of_api_size(nps_inch), pipe_schedule)?;
     resolve_catalog_flange_for_wall(standard, flange_type, nps_inch, pressure_class, wall_m, overrides)
 }
 
@@ -423,6 +416,15 @@ pub fn resolve_catalog_flange_for_wall(
         });
     }
     let bore_b_m = pipe_od_m - 2.0 * pipe_wall_m;
+    let ring = if flange_type == FlangeType::WeldNeck { ring_joint(standard, nps_inch, pressure_class) } else { None };
+    if let Some(most) = ring.and_then(|r| r.max_bore_mm).filter(|most| bore_b_m * 1e3 > most + 0.05) {
+        return Err(FlangeDbError::InvalidGeometry {
+            reason: format!(
+                "API 6A allows a bore of at most {most:.1} mm in this flange, so the pipe wall must be at least {:.1} mm, not {:.1} mm.",
+                0.5 * (row.pipe_od_mm - most), pipe_wall_m * 1e3
+            ),
+        });
+    }
     let a_m = row.a_mm * MM;
     let t_m = row.tf_mm * MM;
     let hub_base_x_m = row.hub_base_x_mm * MM;
@@ -465,6 +467,7 @@ pub fn resolve_catalog_flange_for_wall(
         FlangeStandard::AsmeB1647SeriesAEd2020 => {
             format!("ASME B16.47-2020 Series A Class {pressure_class}")
         }
+        FlangeStandard::Api6aType6b => format!("API 6A type 6B {pressure_class} psi"),
         FlangeStandard::Custom => "Custom".into(),
     };
 
@@ -499,8 +502,27 @@ pub fn resolve_catalog_flange_for_wall(
         socket_fillet_leg_m: sw_leg,
     };
 
+    let asked = overrides.and_then(|ov| ov.facing);
+    if standard == FlangeStandard::Api6aType6b && asked.is_some_and(|f| f != FlangeFacing::RingTypeJoint) {
+        return Err(FlangeDbError::InvalidGeometry { reason: "API 6A type 6B flanges have a ring joint face only.".into() });
+    }
+    // The ring joint face of the standard is no change to the flange.
+    let standard_ring = ring.filter(|_| {
+        standard == FlangeStandard::Api6aType6b
+            || (asked == Some(FlangeFacing::RingTypeJoint) && overrides.is_some_and(|ov| ov.rtj_groove.is_none()))
+    });
+    if let Some(r) = standard_ring {
+        spec.facing = FlangeFacing::RingTypeJoint;
+        spec.raised_face_od_m = r.face_od_mm * MM;
+        spec.raised_face_height_m = if standard == FlangeStandard::Api6aType6b { row.rf_h_mm } else { r.groove_depth_mm } * MM;
+        spec.rtj_groove = Some(r.groove());
+    }
+
     if let Some(ov) = overrides {
         let mut modified = Vec::new();
+        if let (None, Some(g), None) = (standard_ring, &ov.rtj_groove, ov.raised_face_height_m) {
+            spec.raised_face_height_m = g.groove_depth_e_m;
+        }
         macro_rules! apply_opt {
             ($field:ident, $name:literal) => {
                 if let Some(val) = ov.$field {
@@ -509,7 +531,10 @@ pub fn resolve_catalog_flange_for_wall(
                 }
             };
         }
-        apply_opt!(facing, "facing");
+        if asked.is_some_and(|f| f != spec.facing) {
+            spec.facing = asked.unwrap();
+            modified.push("facing".to_string());
+        }
         apply_opt!(outside_diameter_a_m, "outsideDiameterA");
         apply_opt!(bore_diameter_b_m, "boreDiameterB");
         apply_opt!(bolt_circle_c_m, "boltCircleC");
@@ -601,12 +626,15 @@ pub fn compute_pcc1_assembly_preload(
 }
 
 /// ASME B16.5 working pressure (Pa) of a class and material group, linear between temperatures.
-/// ASME B16.47 uses the same ratings.
+/// ASME B16.47 uses the same ratings. For 2000, 3000 and 5000 it is the API 6A working pressure in psi.
 pub fn rated_working_pressure_pa(
     pressure_class: u16,
     material_group: &str,
     temperature_c: f64,
 ) -> Result<f64, String> {
+    if ring_joint::is_api_6a_pressure(pressure_class) {
+        return ring_joint::api_6a_working_pressure_pa(pressure_class, material_group, temperature_c);
+    }
     let col = RATING_CLASSES
         .iter()
         .position(|c| *c == pressure_class)
@@ -672,7 +700,7 @@ pub fn check_b165_pt_rating(
         }
     };
     let util = (design_pressure_pa.max(0.0) + external_equivalent_pressure_pa) / rated_pa;
-    let table_cit = format!("{citation} / Table 2-{material_group}");
+    let table_cit = if material_group == "API" { citation } else { format!("{citation} / Table 2-{material_group}") };
 
     if util <= 1.0 {
         B165PtRatingCheck::Compliant {
@@ -739,27 +767,7 @@ pub fn validate_flange_geometry(spec: &FlangeGeometrySpec) -> Result<(), FlangeD
             ),
         });
     }
-    if spec.facing == FlangeFacing::RingTypeJoint {
-        match &spec.rtj_groove {
-            None => {
-                return Err(FlangeDbError::InvalidGeometry {
-                    reason: "RingTypeJoint facing requires an explicit rtj_groove specification (P, F, E).".into(),
-                });
-            }
-            Some(rtj) => {
-                if rtj.pitch_diameter_p_m <= spec.bore_diameter_b_m
-                    || rtj.pitch_diameter_p_m >= spec.bolt_circle_c_m
-                    || rtj.groove_width_f_m <= 0.0
-                    || rtj.groove_depth_e_m <= 0.0
-                    || rtj.groove_depth_e_m >= spec.ring_thickness_t_m
-                {
-                    return Err(FlangeDbError::InvalidGeometry {
-                        reason: "Invalid RTJ groove geometry: must satisfy B < P < C and 0 < E < t.".into(),
-                    });
-                }
-            }
-        }
-    }
+    ring_joint::validate(spec)?;
     if spec.flange_type == FlangeType::SlipOn {
         let (pipe_od, length) = (spec.bore_diameter_b_m + 2.0 * spec.hub_small_g0_m, spec.raised_face_height_m + spec.ring_thickness_t_m + spec.hub_length_h_m);
         let setback = spec.socket_axial_gap_m.unwrap_or(0.0);
@@ -814,6 +822,8 @@ pub struct CatalogPresetEntry {
     pub bolt_hole_mm: f64,
     pub gasket_id_mm: f64,
     pub gasket_od_mm: f64,
+    /// The ring joint face of this flange; null without one.
+    pub ring: Option<CatalogRingJoint>,
     pub source: String,
 }
 
@@ -840,6 +850,7 @@ pub fn list_catalog_presets() -> Vec<CatalogPresetEntry> {
             bolt_hole_mm: r.bolt_hole_mm,
             gasket_id_mm: r.gasket_mm.0,
             gasket_od_mm: r.gasket_mm.1,
+            ring: ring_joint(r.standard, r.nps, r.class).filter(|_| r.flange_type == FlangeType::WeldNeck).map(|j| j.entry()),
             source: r.source.label().to_string(),
         })
         .collect()
@@ -893,7 +904,7 @@ mod tests {
 
     #[test]
     fn every_catalog_flange_resolves_with_its_gasket_on_the_raised_face() {
-        for r in CATALOG_PRESETS {
+        for r in CATALOG_PRESETS.iter().filter(|r| r.standard != FlangeStandard::Api6aType6b) {
             for schedule in [PipeSchedule::Sch40Std, PipeSchedule::Sch80Xs, PipeSchedule::Sch160] {
                 let spec: FlangeGeometrySpec = match resolve_catalog_flange(r.standard, r.flange_type, r.nps, r.class, schedule, None) {
                     Ok(spec) => spec,
@@ -908,7 +919,7 @@ mod tests {
             }
             assert!(rated_working_pressure_pa(r.class, "1.1", 200.0).is_ok());
         }
-        assert_eq!(CATALOG_PRESETS.len(), 345);
+        assert_eq!(CATALOG_PRESETS.len(), 345 + 24);
     }
 
     /// The Pipedata-Pro 14 drawings of an NPS 10 Class 150 slip-on and an NPS 2 Class 150 socket weld flange.

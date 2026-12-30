@@ -687,7 +687,7 @@ pub fn solve_special_flange_assembly(
     let mut fixed_local_dof = vec![false; total_dofs];
     for (mesh, offset) in std::iter::once((body_a, 0)).chain(body_b_mating.map(|b| (b, n_nodes_a))) {
         let gasket = compute_tri6_nodal_areas(&mesh.node_coords_f64, find_reg(mesh, "gasket_contact_band", "flange")?).0;
-        let frame = SymmetryFrame::build(mesh, &gasket)
+        let frame = SymmetryFrame::build(mesh, &gasket.iter().map(|g| g.0).collect::<Vec<_>>())
             .map_err(|e| SpecialAssemblyError::InvalidInput(e.to_string()))?;
         let n = frame.node_rot_cs.len();
         node_rot_cs[offset..offset + n].copy_from_slice(&frame.node_rot_cs);
@@ -1385,7 +1385,7 @@ pub fn export_special_assembly_calculix_deck(
     springs.write_model(&mut out);
     for &(mesh, n_off, ..) in &bodies {
         let gasket = region_nodes(mesh, "gasket_contact_band")?;
-        write_symmetry_constraints(&mut out, mesh, n_off, &gasket).map_err(|e| invalid(e.to_string()))?;
+        write_symmetry_constraints(&mut out, mesh, n_off, &gasket.iter().map(|g| g.0).collect::<Vec<_>>()).map_err(|e| invalid(e.to_string()))?;
     }
     springs.write_model_boundary(&mut out);
 

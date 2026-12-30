@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { grooveProfile } from "@g3d/core-contracts";
 import type { CatalogPresetEntry, FlangeGeometrySpec, FlangeType } from "@g3d/core-contracts";
 import { FlangeKernelDirectApi } from "@g3d/flange-analysis";
-import { importSTEP, setOC, type Shape3D } from "replicad";
+import { importSTEP, measureVolume, setOC, type Shape3D } from "replicad";
 import { beforeAll, describe, expect, it } from "vitest";
 import { initSync } from "../../../packages/flange-analysis/src/wasm-pkg/flange_kernel_rs.js";
 import { buildFlangeSolid } from "../../../packages/kernel-occt/src/flangeShape";
@@ -40,4 +41,19 @@ describe("flange as a STEP file", () => {
       expect(holes).toHaveLength(g.boltCount);
       solid.delete();
     }, 60_000);
+
+  it("has the ring groove of a ring joint", () => {
+    const g = api.resolveCatalogFlange({
+      standard: "api6aType6b", flangeType: "weldNeck", npsInch: "7-1/16", pressureClass: 5000, pipeSchedule: "sch160", overrides: null,
+    });
+    const [grooved, plain] = [g, { ...g, facing: "raisedFace" as const, rtjGroove: null }].map(buildFlangeSolid);
+    const [a, , , b] = grooveProfile(g);
+    const [, c, d] = grooveProfile(g);
+    const { pitchDiameterPM: pitch, grooveDepthEM: depth } = g.rtjGroove!;
+    const cut = Math.PI * pitch * 0.5 * (b.r - a.r + d.r - c.r) * depth;
+    expect(cut).toBeGreaterThan(5e-5);
+    expect((measureVolume(plain) - measureVolume(grooved)) * 1e-9 / cut).toBeCloseTo(1, 3);
+    grooved.delete();
+    plain.delete();
+  }, 60_000);
 });

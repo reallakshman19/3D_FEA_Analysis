@@ -1560,7 +1560,12 @@ mod tests {
                     pitch_diameter_p_m: 0.381,
                     groove_width_f_m: 0.0119,
                     groove_depth_e_m: 0.0079,
+                    ring_width_a_m: 0.01113,
+                    ring_height_h_m: 0.016,
+                    ring_flat_c_m: 0.00775,
+                    flange_gap_m: 0.0056,
                 }),
+                raised_face_od_m: Some(0.420),
                 ..Default::default()
             }),
         )

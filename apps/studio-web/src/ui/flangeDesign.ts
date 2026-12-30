@@ -12,10 +12,11 @@ import type {
   ResolvedSectorMode,
 } from "@g3d/core-contracts";
 import type { CatalogFormState, FlangeDesign, FlangeDimensionKey, FlangeUnits } from "../state/flangeTypes";
-import { DEFAULT_GASKET_BY_CLASS, FLANGE_TYPE_LABELS, GASKET_PRESET_OPTIONS, inches, toDensityObject } from "./flangeDefaults";
+import { DEFAULT_GASKET_BY_CLASS, FLANGE_TYPE_LABELS, flangeName, inches, toDensityObject } from "./flangeDefaults";
 import { automaticMesh } from "./flangeAutoMesh";
 import { bendingKnm, shearKn, solverPiping } from "./flangePiping";
 import { boltMaterialAt, flangeMaterialAt } from "./flangeMaterialDb";
+import { isApi6b, presetFor, ringGasket, usesRingJoint } from "./flangeRingJoint";
 import { showLength } from "./flangeUnits";
 
 export const SCHEDULE_LABELS: Record<PipeSchedule, string> = {
@@ -116,8 +117,9 @@ export function boltRoomNotes(spec: FlangeGeometrySpec, sizeIn: string, table: B
     .map(([what, have, need]) => `Little room for a wrench: ${mm(have)} mm ${what}, usually at least ${mm(need * 0.0254)} mm for ${sizeIn} in. bolts.`);
 }
 
-export function buildOverrides(form: CatalogFormState, bolts: TypedBolts | null = null): FlangeCustomOverrides | null {
-  const out: Partial<Record<keyof FlangeCustomOverrides, number>> = {};
+export function buildOverrides(form: CatalogFormState, bolts: TypedBolts | null = null, ringJoint = false): FlangeCustomOverrides | null {
+  const out: Partial<Record<keyof FlangeCustomOverrides, number | string>> = {};
+  if (ringJoint) out.facing = "ringTypeJoint";
   for (const [key, mm] of Object.entries(form.dimensionOverridesMm)) {
     if (mm !== undefined && Number.isFinite(mm)) out[DIMENSION_OVERRIDES[key as FlangeDimensionKey]] = mm * 1e-3;
   }
@@ -145,7 +147,8 @@ function withTypedDimensions(
 }
 
 function buildGasket(entry: CatalogPresetEntry | null, spec: FlangeGeometrySpec, form: CatalogFormState): GasketSpec416 {
-  const preset = GASKET_PRESET_OPTIONS.find((g) => g.id === form.gasketPresetId) ?? GASKET_PRESET_OPTIONS[0];
+  const preset = presetFor(form);
+  if (spec.facing === "ringTypeJoint") return ringGasket(spec, preset);
   const base = DEFAULT_GASKET_BY_CLASS(spec.raisedFaceOdM, flangeBoreM(spec), preset);
   if (form.useCustomGasket) {
     return {
@@ -192,6 +195,7 @@ async function autoPipeWall(
   resolve: (schedule: PipeSchedule, wallM?: number | null) => Promise<FlangeGeometrySpec>,
   needM: number,
   corrosionM: number,
+  boreLimited: boolean,
 ): Promise<{ label: string; spec: FlangeGeometrySpec }> {
   for (const schedule of ["sch40Std", "sch80Xs", "sch160"] as const) {
     let spec: FlangeGeometrySpec;
@@ -199,6 +203,7 @@ async function autoPipeWall(
       spec = await resolve(schedule);
     } catch (err) {
       if (schedule === "sch160") break; // NPS 26 and larger have no Schedule 160.
+      if (boreLimited) continue; // The bore of a light pipe can be above the API 6A limit.
       throw err;
     }
     if (spec.hubSmallG0M + corrosionM >= needM) return { label: SCHEDULE_LABELS[schedule], spec };
@@ -223,14 +228,15 @@ async function databaseFlange(
       pressureClass: form.pressureClass,
       pipeSchedule,
       pipeWallM,
-      overrides: buildOverrides(form, bolts),
+      overrides: buildOverrides(form, bolts, usesRingJoint(form, entry)),
     });
   if (form.pipeWall === "typed") {
     return { label: `${form.pipeWallMm} mm`, spec: await resolve("sch40Std", form.pipeWallMm * 1e-3) };
   }
   if (form.pipeWall !== "auto") return { label: SCHEDULE_LABELS[form.pipeWall], spec: await resolve(form.pipeWall) };
   const need = requiredPipeWallM(pressurePa, entry.pipeOdMm * 1e-3, allowable ?? 138e6, form.corrosionMm * 1e-3, form.millTolerancePct);
-  return autoPipeWall(resolve, need, form.corrosionMm * 1e-3);
+  const thickest = entry.ring?.maxBoreMm ? 0.5e-3 * (entry.pipeOdMm - entry.ring.maxBoreMm) : 0;
+  return autoPipeWall(resolve, Math.max(need, thickest), form.corrosionMm * 1e-3, thickest > 0);
 }
 
 export async function resolveFlangeDesign(
@@ -244,7 +250,7 @@ export async function resolveFlangeDesign(
       p.standard === form.standard && p.flangeType === form.flangeType &&
       p.npsInch === form.npsInch && p.pressureClass === form.pressureClass,
   );
-  if (entry === undefined) throw new Error(`NPS ${form.npsInch} Class ${form.pressureClass} is not in the flange database.`);
+  if (entry === undefined) throw new Error(`${flangeName(form)} is not in the flange database.`);
   if (!(form.millTolerancePct >= 0 && form.millTolerancePct <= 50)) throw new Error("Type a mill tolerance from 0 to 50 %.");
   const notes: string[] = [];
   const flangeMaterial = flangeMaterialAt(form.materialId, form.temperatureC);
@@ -289,10 +295,14 @@ export async function resolveFlangeDesign(
     notes.push("Half a flange cannot carry torsion, or a shear force across the bending. Set the mesh model to Auto.");
   }
   const gasket = buildGasket(entry, spec, form);
+  if (presetFor(form).ring && spec.facing !== "ringTypeJoint") {
+    notes.push("The database has no ring joint face for this flange. Only the factors of the ring are used, on the raised face.");
+  }
   if (spec.flangeType === "slipOn" && gasket.gasketIdM < flangeBoreM(spec) + 1e-6) {
     notes.push("The standard spiral-wound gasket starts inside the bore of this slip-on flange. Only its part on the face is counted. Ask your gasket maker for one that fits.");
   }
-  const gasketLaw = (GASKET_PRESET_OPTIONS.find((g) => g.id === form.gasketPresetId) ?? GASKET_PRESET_OPTIONS[0]).law;
+  const { law } = presetFor(form);
+  const gasketLaw = spec.facing === "ringTypeJoint" && spec.rtjGroove ? { ...law, thicknessM: spec.rtjGroove.ringWidthAM } : law;
   const targetBoltStressPa = (form.boltPreloadPctSy / 100) * (boltMaterial.yieldPa ?? 0);
   const totalBoltPreloadN = targetBoltStressPa * spec.boltCount * spec.singleBoltRootAreaM2;
   const meshCfg: FlangeMeshConfig = {
@@ -313,9 +323,9 @@ export async function resolveFlangeDesign(
 
   return {
     entry,
-    label: sized?.label ?? `NPS ${form.npsInch} Class ${form.pressureClass}${form.flangeType === "weldNeck" ? "" : ` ${FLANGE_TYPE_LABELS[form.flangeType]?.toLowerCase()}`}`,
+    label: sized?.label ?? `${flangeName(form)}${form.flangeType === "weldNeck" ? "" : ` ${FLANGE_TYPE_LABELS[form.flangeType]?.toLowerCase()}`}`,
     fileName: sized?.fileName ??
-      `flange_nps${form.npsInch.replace(/\D+/g, "_")}_cl${form.pressureClass}${{ slipOn: "_slip_on", socketWeld: "_socket_weld" }[form.flangeType as string] ?? ""}`,
+      `flange_${isApi6b(form.standard) ? "api6b_" : "nps"}${form.npsInch.replace(/\D+/g, "_")}_${isApi6b(form.standard) ? "" : "cl"}${form.pressureClass}${spec.facing === "ringTypeJoint" && !isApi6b(form.standard) ? "_rtj" : ""}${{ slipOn: "_slip_on", socketWeld: "_socket_weld" }[form.flangeType as string] ?? ""}`,
     boltSizeIn,
     changed,
     corrosionMm,

@@ -30,6 +30,16 @@ const MODULUS_MSI = {
 
 const CARBON_KSI = [20, 20, 20, 20, 19.6, 18.4, 17.8, 17.2, 14.8, 12];
 
+/** The rating of an API 6A flange holds up to 250 F, temperature class U. */
+export const API_6A_RATING_MAX_C = 121;
+
+/** API 6A strength levels: design stress is two thirds of the smallest yield strength. */
+const api6a = (level: number, tensileMpa: number): FlangeMaterialEntry => ({
+  id: `api_${level}k`, spec: "API 6A", grade: `${level}K`, ptGroup: "API", modulus: "carbonOver030", tensileMpa, yieldKsi: level,
+  allowableKsi: [100, 200, 300].map(() => (2 / 3) * level),
+  other: { citation: "API 6A design stress, 2/3 of the specified minimum yield strength", maxC: API_6A_RATING_MAX_C },
+});
+
 export const FLANGE_MATERIALS: FlangeMaterialEntry[] = [
   { id: "sa105", spec: "SA-105", grade: "", ptGroup: "1.1", modulus: "carbonOver030", tensileMpa: 485, yieldKsi: 36, allowableKsi: CARBON_KSI },
   { id: "sa350_lf2", spec: "SA-350", grade: "LF2 Cl.1", ptGroup: "1.1", modulus: "carbonUpTo030", tensileMpa: 485, yieldKsi: 36, allowableKsi: CARBON_KSI },
@@ -37,6 +47,7 @@ export const FLANGE_MATERIALS: FlangeMaterialEntry[] = [
   { id: "sa182_f304l", spec: "SA-182", grade: "F304L", ptGroup: "2.3", modulus: "austenitic", tensileMpa: 485, yieldKsi: 25, allowableKsi: [16.7, 14.3, 12.8, 11.7, 10.9, 10.4, 10.2, 10, 9.8, 9.7] },
   { id: "sa182_f316", spec: "SA-182", grade: "F316", ptGroup: "2.2", modulus: "austenitic", tensileMpa: 515, yieldKsi: 30, allowableKsi: [20, 17.3, 15.6, 14.3, 13.3, 12.6, 12.3, 12.1, 11.9, 11.8] },
   { id: "sa182_f316l", spec: "SA-182", grade: "F316L", ptGroup: "2.3", modulus: "austenitic", tensileMpa: 485, yieldKsi: 25, allowableKsi: [16.7, 14.2, 12.7, 11.7, 10.9, 10.4, 10.2, 10, 9.8, 9.6] },
+  api6a(45, 483), api6a(60, 586), api6a(75, 655),
 ];
 
 const B7_KSI = [25, 25, 25, 25, 25, 25, 25, 25, 23.6, 21];
@@ -82,6 +93,7 @@ export const materialLabel = (m: { spec: string; grade: string }) => `${m.spec} 
 
 function cited(
   m: { spec: string; grade: string }, form: string, table: string, tempC: number, pa: number | null, basis?: string,
+  citation?: string,
 ): CitedAllowableRecord {
   return {
     materialSpec: m.spec,
@@ -89,7 +101,7 @@ function cited(
     productForm: form,
     temperatureC: tempC,
     basicAllowablePa: pa,
-    sourceCitation: `ASME II-D ${table}, ${basis ?? SOURCE}`,
+    sourceCitation: citation ?? `ASME II-D ${table}, ${basis ?? SOURCE}`,
   };
 }
 
@@ -99,7 +111,9 @@ export function materialTableRows(): { item: string; quantity: string; at: strin
     values.map((value, i) => ({ item, quantity, at: `${temps[i]} °F`, value, unit }));
   return [
     ...FLANGE_MATERIALS.flatMap((m) => [
-      ...over(materialLabel(m), "Allowable stress, II-D Table 1A", "ksi", STRESS_TEMPS_F, m.allowableKsi),
+      ...(m.other
+        ? [{ item: materialLabel(m), quantity: "Design stress, API 6A", at: `up to ${m.other.maxC} °C`, value: m.allowableKsi[0], unit: "ksi" }]
+        : over(materialLabel(m), "Allowable stress, II-D Table 1A", "ksi", STRESS_TEMPS_F, m.allowableKsi)),
       { item: materialLabel(m), quantity: "Yield strength", at: "room temperature", value: m.yieldKsi, unit: "ksi" },
       ...over(materialLabel(m), "Elastic modulus, II-D Table TM-1", "Msi", MODULUS_TEMPS_F, MODULUS_MSI[m.modulus]),
     ]),
@@ -115,15 +129,15 @@ export function materialTableRows(): { item: string; quantity: string; at: strin
 
 export function flangeMaterialAt(id: string, tempC: number): ResolvedFlangeMaterial {
   const entry = FLANGE_MATERIALS.find((m) => m.id === id) ?? FLANGE_MATERIALS[0];
-  const s = (t: number) => scaled(lookup(STRESS_TEMPS_F, entry.allowableKsi, t), KSI);
+  const s = (t: number) => (entry.other && t > entry.other.maxC ? null : scaled(lookup(STRESS_TEMPS_F, entry.allowableKsi, t), KSI));
   // The modulus table starts at 70 F; the first value is kept down to -20 F.
   const e = (t: number) => scaled(lookup(MODULUS_TEMPS_F, MODULUS_MSI[entry.modulus], t), MSI);
   const operating = s(tempC);
   return {
     entry,
     label: materialLabel(entry),
-    operating: cited(entry, "Flange forging", "Table 1A", tempC, operating),
-    ambient: cited(entry, "Flange forging", "Table 1A", AMBIENT_C, s(AMBIENT_C)),
+    operating: cited(entry, "Flange forging", "Table 1A", tempC, operating, undefined, entry.other?.citation),
+    ambient: cited(entry, "Flange forging", "Table 1A", AMBIENT_C, s(AMBIENT_C), undefined, entry.other?.citation),
     modulusOperatingPa: e(tempC),
     modulusAmbientPa: e(AMBIENT_C)!,
     poissonsRatio: 0.3,

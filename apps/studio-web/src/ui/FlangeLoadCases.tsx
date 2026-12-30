@@ -5,6 +5,7 @@ import { Group, INPUT, NumberField, PipingLoadFields, SECONDARY } from "./flange
 import { currentLoads, loadsOf } from "./flangeLoadCases";
 import { PanelSection, StatusBadge } from "./flangePanelParts";
 import { percent } from "./flangeCodeComparison";
+import { acceptedByRating } from "./flangeDefaults";
 import { runAllLoadCases } from "./flangeRunners";
 import { pipeWallCounts, pipingText } from "./flangePiping";
 import { show, unitName } from "./flangeUnits";
@@ -127,7 +128,7 @@ export function PressureLimitsCard() {
         </tbody>
       </table>
       <p className="text-[10px] text-slate-400">
-        {standard ? "The lower of the rating and the pipe wall. ASME VIII accepts a standard flange up to its rating, even where 4.16 gives less." : `The lower of Para. 4.16 and the pipe wall.${design.changed && design.entry ? " With sizes or bolts changed, the flange has lost the rating of the standard." : ""}`}
+        {standard ? `The lower of the rating and the pipe wall. ${acceptedByRating(design.entry!.standard)}` : `The lower of Para. 4.16 and the pipe wall.${design.changed && design.entry ? " With sizes or bolts changed, the flange has lost the rating of the standard." : ""}`}
         {" "}With the piping loads, corrosion, gasket and bolts set here, in {unitName("MPa", units)}. The gasket limits and the rest of the vessel are not in it.
       </p>
     </PanelSection>

@@ -214,7 +214,11 @@ describe("values to check", () => {
   it("lists every value in use beside the standard it comes from", async () => {
     const sheet = flangeDataSheet(presets, await actions.listReferenceTables());
     const lines = sheet.trim().split("\r\n");
-    expect(lines.filter((l) => l.startsWith("Flange,"))).toHaveLength(345 * 13);
+    // Nine more values for a ring joint, a tenth for the largest API bore, and no spiral-wound gasket for API 6B.
+    const api = presets.filter((p) => p.standard === "api6aType6b").length;
+    const rings = presets.filter((p) => p.ring).length;
+    expect([api, rings]).toEqual([24, 150 + 0]);
+    expect(lines.filter((l) => l.startsWith("Flange,"))).toHaveLength(presets.length * 13 - 2 * api + 9 * rings + api);
     expect(sheet).toContain("Wrench clearance,'1/2,Smallest bolt spacing B,,1.25,in.,TEMA Table D-5");
     expect(sheet).toContain('Rating,Class 300,"Working pressure, group 1.1",38 °C,51.1,bar,ASME B16.5 Table 2-1.1');
     expect(sheet).toContain("Weld neck NPS 60 Class 300");

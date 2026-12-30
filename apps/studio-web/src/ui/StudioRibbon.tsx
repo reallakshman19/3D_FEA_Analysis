@@ -164,7 +164,7 @@ export function StudioRibbon(props: StudioRibbonProps) {
             Rust/WASM Flange Workbench
           </span>
           <span className="text-slate-400">
-            ASME B16.5/B16.47 · VIII-2 Para. 4.16 · 3D Tet10 Contact · Special MMC · LAFEA Benchmark
+            ASME B16.5/B16.47 · API 6A · VIII-2 Para. 4.16 · 3D Tet10 Contact · Special MMC · LAFEA Benchmark
           </span>
         </div>
       ) : (

@@ -165,9 +165,10 @@ export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Re
   const { shapeFactors: sf, loadsAndMoments: lm, operating, seating } = report;
   if (!sf || !lm || !operating || !seating) return null;
   // A slip-on flange is loose: its own bore and hub, without the pipe in it.
+  const ring = spec.facing === "ringTypeJoint";
   const loose = input.designClass === "looseWithHub" && spec.flangeType === "slipOn";
   if (!loose && input.designClass !== "integral" && input.designClass !== "optionalAsIntegral") return null;
-  if (input.gasket.facingColumn !== "columnIIFlatOrRf" || spec.facing === "ringTypeJoint" || input.gasket.selfEnergizing) return null;
+  if ((input.gasket.facingColumn === "ringJointOctagonalOrOval") !== ring || input.gasket.facingColumn === "customB0" || input.gasket.selfEnergizing) return null;
 
   const MM = 1e3, MPA = 1e-6;
   const pa = (r: { basicAllowablePa: number | null }) => (r.basicAllowablePa ?? NaN) * MPA;
@@ -194,8 +195,8 @@ export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Re
   know("n", "Number of bolts", "", spec.boltCount);
   know("a", "Bolt diameter", "mm", spec.boltNominalDiaM * MM);
   know("Ar", "Root area of one bolt", "mm²", spec.singleBoltRootAreaM2 * 1e6);
-  know("Go", "Gasket outside diameter", "mm", gasket.gasketOdM * MM);
-  know("Gi", "Gasket inside diameter", "mm", gasket.gasketIdM * MM);
+  know("Go", ring ? "Pitch diameter plus ring width" : "Gasket outside diameter", "mm", gasket.gasketOdM * MM);
+  know("Gi", ring ? "Pitch diameter less ring width" : "Gasket inside diameter", "mm", gasket.gasketIdM * MM);
   know("m", "Gasket factor", "", gasket.gasketFactorM);
   know("y", "Gasket seating stress", "MPa", gasket.seatingStressYPa * MPA);
   know("Sbo", "Bolt allowable stress, operating", "MPa", pa(input.boltAllowableOperating));
@@ -224,13 +225,13 @@ export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Re
   };
   const NMM = 1e3; // N·m to N·mm
 
-  const wide = evaluate("(Go - Gi) / 4", values) > 6.35;
+  const wide = evaluate(ring ? "(Go - Gi) / 16" : "(Go - Gi) / 4", values) > 6.35;
   const sections: CalcSection[] = [
     {
       title: "Gasket",
       steps: [
-        step("N", "Contact width", "mm", "(Go - Gi) / 2", lm.gasketWidthNM * MM),
-        step("b0", "Basic seating width", "mm", "N / 2", lm.basicSeatingWidthB0M * MM),
+        step("N", ring ? "Width of the ring" : "Contact width", "mm", "(Go - Gi) / 2", lm.gasketWidthNM * MM),
+        step("b0", ring ? "Basic seating width of a ring joint" : "Basic seating width", "mm", ring ? "N / 8" : "N / 2", lm.basicSeatingWidthB0M * MM),
         step("b", wide ? "Effective seating width, b0 above 6.35 mm" : "Effective seating width, b0 up to 6.35 mm", "mm",
           wide ? "0.5 * sqrt(25.4 * b0)" : "b0", lm.effectiveSeatingWidthBM * MM),
         step("G", "Diameter of the gasket load", "mm", wide ? "Go - 2 * b" : "(Go + Gi) / 2", lm.gasketReactionDiaGM * MM),

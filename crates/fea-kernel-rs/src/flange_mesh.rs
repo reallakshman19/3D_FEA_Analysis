@@ -17,6 +17,7 @@ pub const DEFAULT_WASM_MEMORY_BUDGET_BYTES: u64 = 1_288_490_189;
 /// Minimum through-thickness quadratic Tet10 layers enforced in pipe/hub wall & flange ring.
 pub const MIN_THROUGH_WALL_LAYERS: usize = 2;
 
+mod ring_joint;
 mod slip_on;
 use slip_on::{build_slip_on_mesh, SlipOnMeta};
 
@@ -460,6 +461,7 @@ fn resolve_angular_grid(
 /// Exact number of elements, nodes and gasket nodes, from the first one and two angular steps of the mesh.
 fn count_mesh(config: &FlangeMeshConfig, sector: ResolvedSectorMode) -> Option<(usize, usize, usize)> {
     let ang = resolve_density_params(config.density).3;
+    let groove = ring_joint::groove_of(&config.geometry);
     let (angle, n_theta, periodic) = resolve_angular_grid(&config.geometry, sector, ang, config.mesh_bolt_holes);
     let (r_in, r_out) = config.gasket.as_ref().map_or((0.0, 0.0), |g| (0.5 * g.gasket_id_m, 0.5 * g.gasket_od_m));
     let count = |steps: usize| {
@@ -477,11 +479,13 @@ fn count_mesh(config: &FlangeMeshConfig, sector: ResolvedSectorMode) -> Option<(
         let (from, to) = (front_line(r_in)? - 1e-6, front_line(r_out)? + 1e-6);
         // The gasket acts on the mid-side nodes.
         let corners: HashSet<u32> = b.tets.iter().flat_map(|t| t[..4].iter().copied()).collect();
+        // In a ring joint one spring stands on both flanks.
+        let on_ring = |c: &[f64; 3]| groove.map(|g| ring_joint::touches_ring(g, c[0], c[2]) == Some(ring_joint::Flank::Inner));
         let on_gasket = b
             .cyl_coords
             .iter()
             .enumerate()
-            .filter(|(i, c)| c[2].abs() < 1e-6 && c[0] > from && c[0] < to && !corners.contains(&(*i as u32)))
+            .filter(|(i, c)| on_ring(c).unwrap_or(c[2].abs() < 1e-6 && c[0] > from && c[0] < to) && !corners.contains(&(*i as u32)))
             .count();
         Some((b.tets.len(), b.cyl_coords.len(), on_gasket))
     };
@@ -749,6 +753,8 @@ pub(crate) enum StationRank {
     Layer,
     /// Ends a pressure, gasket or wall thickness, so moving it changes loads or stiffness.
     Edge,
+    /// Stays where it is, whatever else is near.
+    Fixed,
 }
 
 /// Two edges closer than this share a line, because a thinner ring would only add sliver elements.
@@ -773,6 +779,7 @@ pub(crate) fn build_sorted_stations(
     let mut out: Vec<f64> = Vec::new();
     for (r, rank) in by_rank {
         let sep = match rank {
+            StationRank::Fixed => 1e-6,
             StationRank::Edge => edge_merge,
             StationRank::Layer => min_sep,
             StationRank::Filler => filler_clear,
@@ -951,10 +958,15 @@ impl LocalSizes {
             .collect();
         let mut radial = vec![(corner.0, corner.1, hub_size)];
         radial.extend(seat_edges.iter().map(|&r| (r, r, l.bolt_seat_m)));
-        if let Some(g) = &config.gasket {
+        let mut on_face = (0.0, 0.0, l.gasket_edge_m);
+        if let Some(groove) = ring_joint::groove_of(spec) {
+            let (floor, contact) = ring_joint::refined_places(spec, groove, l.gasket_edge_m);
+            radial.extend(floor);
+            on_face = contact;
+        } else if let Some(g) = &config.gasket {
             radial.extend([g.gasket_id_m, g.gasket_od_m].map(|d| (0.5 * d, 0.5 * d, l.gasket_edge_m)));
         }
-        let mut ring_axial = vec![(0.0, 0.0, l.gasket_edge_m), (z_back, z_back, hub_size), (z_back, z_back, l.bolt_seat_m)];
+        let mut ring_axial = vec![on_face, (z_back, z_back, hub_size), (z_back, z_back, l.bolt_seat_m)];
         // Behind a tall raised face the ring front has a sharp inside corner.
         let h_rf = spec.raised_face_height_m;
         if h_rf > TALL_RAISED_FACE_M {
@@ -1318,11 +1330,13 @@ fn build_flange_body(
 fn raised_face_edge_m(config: &FlangeMeshConfig) -> f64 {
     let spec = &config.geometry;
     let edge = 0.5 * spec.raised_face_od_m;
+    let clear = 0.5 * spec.bolt_circle_c_m - 1.3 * bolt_seat_radius(spec);
+    if let Some(groove) = ring_joint::groove_of(spec).filter(|_| config.mesh_bolt_holes) {
+        let hole_room = 0.5 * spec.bolt_circle_c_m - 1.01 * HOLE_ZONE_LEAST * NARROWEST_SEAT * 0.5 * spec.bolt_hole_dia_m;
+        return edge.min(clear.max(ring_joint::wanted_face_edge_m(spec, groove)).min(hole_room.max(ring_joint::least_face_edge_m(groove))));
+    }
     match &config.gasket {
-        Some(g) if config.mesh_bolt_holes => {
-            let clear = 0.5 * spec.bolt_circle_c_m - 1.3 * bolt_seat_radius(spec);
-            edge.min(clear.max(0.5 * g.gasket_od_m))
-        }
+        Some(g) if config.mesh_bolt_holes => edge.min(clear.max(0.5 * g.gasket_od_m)),
         _ => edge,
     }
 }
@@ -1398,7 +1412,10 @@ fn build_weld_neck_mesh(
     if h_rf > 1e-5 {
         r_anchors.push((r_rf, StationRank::Layer));
     }
-    if let Some(g) = gasket {
+    let groove = ring_joint::groove_of(spec);
+    if let Some(g) = groove {
+        r_anchors.extend(ring_joint::stations(spec, g));
+    } else if let Some(g) = gasket {
         let rg_in = 0.5 * g.gasket_id_m;
         let rg_out = 0.5 * g.gasket_od_m;
         if rg_in > r_i && rg_in < r_a - 1e-3 {
@@ -1453,7 +1470,9 @@ fn build_weld_neck_mesh(
     }
 
     // Optional Raised Face connecting conformally to ring_layers[0][0..=idx_rf]
-    if h_rf > 1e-5 && idx_rf >= 1 {
+    if let Some(g) = groove {
+        ring_joint::emit_grooved_face(builder, spec, g, &r_ring[..=idx_rf], &thetas, &ring_layers[0], &sizes.ring_axial, n_theta);
+    } else if h_rf > 1e-5 && idx_rf >= 1 {
         emit_raised_face(builder, &r_ring[..=idx_rf], &thetas, h_rf, &ring_layers[0], &sizes.ring_axial, n_theta);
     }
     for w in ring_layers.windows(2) {
@@ -1467,10 +1486,10 @@ fn build_weld_neck_mesh(
     let wall_fracs: Vec<f64> = (0..=idx_hub)
         .map(|ir| (r_ring[ir] - r_i) / (r_ring[idx_hub] - r_i).max(1e-9))
         .collect();
-    let r_base = if fillet.is_some() { r_hub_corner } else { r_ring[idx_hub] };
+    // The line under the hub edge may have moved to a near one; the hub itself keeps its size.
     let r_taper = |z: f64| {
         let xi = (z - z_back) / spec.hub_length_h_m;
-        r_base * (1.0 - xi) + r_pipe_od * xi
+        r_hub_corner * (1.0 - xi) + r_pipe_od * xi
     };
     // `(outer radius, z at the bore, z at the outside)` of each layer above the ring back.
     let mut neck: Vec<(f64, f64, f64)> = Vec::new();
@@ -2190,20 +2209,32 @@ pub fn generate_flange_tet10_mesh(
     };
     let (gasket_r_min, gasket_r_max) = (front_line(gasket_r_min), front_line(gasket_r_max));
 
+    let groove = ring_joint::groove_of(spec);
     for f in &ext_faces {
+        if let Some(g) = groove {
+            let corners = std::array::from_fn(|k| (f.corner_r[k], f.corner_xyz[k][2]));
+            if ring_joint::is_contact(g, corners) {
+                gasket_band.push(f);
+            }
+            if ring_joint::is_wet(spec, g, corners, f.normal[2]) {
+                wetted_face.push(f);
+            }
+        }
         // 1. Wetted bore: all 3 corner vertices lie on exact inner bore radius r_i (immune to curved chord sag)
         if f.corner_r.iter().all(|&r| (r - r_i).abs() < tol_r) && f.normal[2].abs() < 0.25 {
             wetted_bore.push(f);
         }
         // 2. Gasket contact band: front face z == 0 within [gasket_r_min, gasket_r_max]
-        if f.corner_xyz.iter().all(|p| p[2].abs() < tol_z)
+        if groove.is_none()
+            && f.corner_xyz.iter().all(|p| p[2].abs() < tol_z)
             && f.normal[2] < -0.9
             && f.corner_r.iter().all(|&r| r >= gasket_r_min - tol_r && r <= gasket_r_max + tol_r)
         {
             gasket_band.push(f);
         }
         // 2b. Pressurized front face between the bore and the gasket ID (hydrostatic force H_T)
-        if f.corner_xyz.iter().all(|p| p[2].abs() < tol_z)
+        if groove.is_none()
+            && f.corner_xyz.iter().all(|p| p[2].abs() < tol_z)
             && f.normal[2] < -0.9
             && f.corner_r.iter().all(|&r| r <= gasket_r_min + tol_r)
         {
@@ -2298,7 +2329,7 @@ pub fn generate_flange_tet10_mesh(
         &mut named_regions,
         "gasket_contact_band",
         &gasket_band,
-        Some([0.0, 0.0, -1.0]),
+        if groove.is_none() { Some([0.0, 0.0, -1.0]) } else { None },
     );
     push_region(
         &mut named_regions,
@@ -2461,7 +2492,9 @@ pub fn generate_flange_tet10_mesh(
         // Appendix 2 / Para. 4.16 locations of S_R (ring at the hub OD) and S_T (ring at the bore).
         // A meshed fillet moves the free surface of the ring back out to its toe.
         let r_hub = r_i + spec.hub_large_g1_m + HubFillet::for_mesh(config)?.map_or(0.0, |f| f.toe);
-        let z_hub_start = if r_hub < 0.5 * spec.raised_face_od_m { 0.0 } else { h_rf };
+        // The line may not start in the ring groove.
+        let over_groove = groove.map(|g| g.flank_radii_m(0.0)).is_some_and(|(a, b)| r_hub > a - 1e-4 && r_hub < b + 1e-4);
+        let z_hub_start = if r_hub < 0.5 * spec.raised_face_od_m && !over_groove { 0.0 } else { h_rf };
         part5_scls.push(Part5SclPath {
             id: "SCL_RING_AT_HUB_OD".into(),
             description: "Ring through-thickness SCL at the hub outside radius (location of S_R).".into(),
@@ -2943,9 +2976,10 @@ mod tests {
         crate::flange_db::list_catalog_presets()
             .into_iter()
             .map(|p| {
-                let geometry =
-                    resolve_catalog_flange(p.standard, p.flange_type, &p.nps_inch, p.pressure_class, PipeSchedule::Sch40Std, None)
-                        .unwrap();
+                // API 6A limits the bore, so its flanges go on heavier pipe.
+                let api = p.standard == crate::flange_db::FlangeStandard::Api6aType6b;
+                let schedule = if api { PipeSchedule::Sch160 } else { PipeSchedule::Sch40Std };
+                let geometry = resolve_catalog_flange(p.standard, p.flange_type, &p.nps_inch, p.pressure_class, schedule, None).unwrap();
                 let config = FlangeMeshConfig {
                     geometry,
                     gasket: Some(sample_gasket(p.gasket_id_mm * 1e-3, p.gasket_od_mm * 1e-3)),
@@ -3028,13 +3062,18 @@ mod tests {
             let half_hole = 0.5 * PI * (0.5 * g.bolt_hole_dia_m).powi(2) * g.ring_thickness_t_m;
             let cut = volume_m3(&solid) - volume_m3(&holed);
             // The rim of the raised face makes way for the nut seat where it would come too near the hole.
-            let trimmed = raised_face_edge_m(&config) < 0.5 * g.raised_face_od_m - 1e-6;
-            let most = if trimmed { 1.10 } else { 1.01 };
-            assert!((0.97..most).contains(&(cut / half_hole)), "{name}: cut {cut} for half a hole of {half_hole}");
+            let half_pitch = PI / g.bolt_count as f64;
+            let rim = 0.5 * half_pitch * ((0.5 * g.raised_face_od_m).powi(2) - raised_face_edge_m(&config).powi(2)) * g.raised_face_height_m;
+            let hole = (cut - rim) / half_hole;
+            // Beside a ring groove the line under the hub edge can be 1 mm away from it.
+            let most = if g.rtj_groove.is_some() { 1.015 } else { 1.01 };
+            assert!((0.97..most).contains(&hole), "{name}: cut {cut} less the rim {rim} for half a hole of {half_hole}");
             let seat = holed.named_regions.iter().find(|r| r.name == "bolt_bearing_spots").unwrap();
             let ring = 0.5 * PI * (bolt_seat_radius(g).powi(2) - (0.5 * g.bolt_hole_dia_m).powi(2));
             // The seat is smaller where the hub or the raised face leaves no room for a full nut.
-            assert!((0.6..1.12).contains(&(seat.area_m2 / ring)), "{name}: seat {} for {ring}", seat.area_m2);
+            // Beside a ring groove it can be half as large, which only changes the stresses under the nut.
+            let least = if g.rtj_groove.is_some() { 0.4 } else { 0.6 };
+            assert!((least..1.12).contains(&(seat.area_m2 / ring)), "{name}: seat {} for {ring}", seat.area_m2);
         }
     }
 }

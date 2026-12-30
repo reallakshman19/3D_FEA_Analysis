@@ -53,10 +53,10 @@ beforeEach(() => {
 });
 
 describe("flange database", () => {
-  it("covers B16.5 and B16.47 Series A without duplicates", () => {
+  it("covers B16.5, B16.47 Series A and API 6A type 6B without duplicates", () => {
     const keys = presets.map((p) => [p.standard, p.flangeType, p.npsInch, p.pressureClass].join("|"));
-    expect(new Set(keys).size).toBe(345);
-    const weldNeck = presets.filter((p) => p.flangeType === "weldNeck");
+    expect(new Set(keys).size).toBe(345 + 24);
+    const weldNeck = presets.filter((p) => p.flangeType === "weldNeck" && p.standard !== "api6aType6b");
     expect(new Set(weldNeck.map((p) => p.pressureClass))).toEqual(new Set([150, 300, 400, 600, 900, 1500, 2500]));
     expect(new Set(weldNeck.map((p) => p.npsInch)).size).toBe(37);
   });

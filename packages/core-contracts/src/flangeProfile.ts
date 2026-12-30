@@ -18,6 +18,26 @@ export const hubOutsideM = (g: FlangeGeometrySpec): number =>
 /** Leg of the weld at the pipe end of a slip-on flange: the pipe wall or 6 mm (ASME B31.3 Fig. 328.5.2B), 1 mm clear of the face. */
 export const slipOnFrontLegM = (g: FlangeGeometrySpec): number => Math.min(g.hubSmallG0M, 0.006, (g.socketAxialGapM ?? 0) - 0.001);
 
+/** Tangent of the 23 degrees between the flanks of a ring groove and the flange axis (ASME B16.20, API 6A). */
+export const RING_FLANK_TAN = Math.tan((23 * Math.PI) / 180);
+
+/** Corners of the ring groove from the bore outwards, or none without a ring joint. */
+export function grooveProfile(g: FlangeGeometrySpec): FlangeProfilePoint[] {
+  if (g.facing !== "ringTypeJoint" || !g.rtjGroove) return [];
+  const { pitchDiameterPM: pitch, grooveWidthFM: width, grooveDepthEM: depth } = g.rtjGroove;
+  const [mouth, floor] = [0.5 * width, 0.5 * width - depth * RING_FLANK_TAN];
+  return [[-mouth, 0], [-floor, depth], [floor, depth], [mouth, 0]].map(([dr, z]) => ({ r: 0.5 * pitch + dr, z }));
+}
+
+/** Section of the octagonal ring in the tightened joint, with the flange face at z = 0. */
+export function ringProfile(g: FlangeGeometrySpec): FlangeProfilePoint[] {
+  if (g.facing !== "ringTypeJoint" || !g.rtjGroove) return [];
+  const { pitchDiameterPM: pitch, ringWidthAM: width, ringHeightHM: height, ringFlatCM: flat, flangeGapM: gap } = g.rtjGroove;
+  const side = 0.5 * height - (0.5 * (width - flat)) / RING_FLANK_TAN;
+  return ([[flat, -height], [width, -2 * side], [width, 2 * side], [flat, height], [-flat, height], [-width, 2 * side], [-width, -2 * side], [-flat, -height]])
+    .map(([dr, z]) => ({ r: 0.5 * (pitch + dr), z: 0.5 * (z - gap) }));
+}
+
 /**
  * Closed half section of one flange, starting at the bore on the gasket face (z = 0) and going round
  * the outside. The bolt holes are not in it.
@@ -28,7 +48,7 @@ export function flangeProfile(g: FlangeGeometrySpec): FlangeProfilePoint[] {
   const back = face + g.ringThicknessTM;
   const end = back + g.hubLengthHM;
   const foot = ri + g.hubLargeG1M;
-  const out: FlangeProfilePoint[] = [{ r: ri, z: 0 }];
+  const out: FlangeProfilePoint[] = [{ r: ri, z: 0 }, ...grooveProfile(g)];
   if (face > 0) out.push({ r: 0.5 * g.raisedFaceOdM, z: 0 }, { r: 0.5 * g.raisedFaceOdM, z: face });
   out.push({ r: ra, z: face }, { r: ra, z: back });
 

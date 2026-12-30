@@ -9,7 +9,8 @@ import { useEffect, useRef } from "react";
 import type { CatalogFormState } from "../state/flangeTypes";
 import { useFlangeStore } from "../state/useFlangeStore";
 import { FlangeDimensions } from "./FlangeDimensions";
-import { FLANGE_TYPE_LABELS, GASKET_PRESET_OPTIONS } from "./flangeDefaults";
+import { classLabel, FLANGE_TYPE_LABELS } from "./flangeDefaults";
+import { gasketChange, gasketsFor, isApi6b, presetFor, standardChange } from "./flangeRingJoint";
 import { describeMesh, isChanged, nearestCatalogChoice, SCHEDULE_LABELS, startingLocalSizes, typedMeshSizes } from "./flangeDesign";
 import { BOLT_MATERIALS, FLANGE_MATERIALS, materialLabel } from "./flangeMaterialDb";
 import { Field, Group, INPUT, NumberField, PipingLoadFields, SECONDARY } from "./flangeFormParts";
@@ -69,6 +70,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
   const last = useRef(d);
   if (d) last.current = d;
   const shown = d ?? last.current;
+  const ring = shown?.spec.facing === "ringTypeJoint" ? shown.spec.rtjGroove : null;
   const ready = actions !== null && s.presets.length > 0;
 
   useEffect(() => {
@@ -91,6 +93,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
       p.standard === next.standard && p.flangeType === next.flangeType && p.npsInch === next.npsInch && p.pressureClass === next.pressureClass);
     s.patchCatalogForm({
       ...next,
+      ...standardChange(f, next.standard),
       ...GIVEN_SIZES,
       useCustomGasket: false,
       ...(entry && !f.meshAuto && f.localRefinement ? startingLocalSizes(entry.flangeThicknessMm, s.memoryEstimate?.resolvedSector) : {}),
@@ -120,6 +123,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
               onChange={(e) => choose({ standard: e.target.value as FlangeStandard })} className={INPUT}>
               <option value="asmeB165Ed2020">B16.5 (NPS 1/2–24)</option>
               <option value="asmeB1647SeriesAEd2020">B16.47 A (NPS 26–60)</option>
+              <option value="api6aType6b">API 6A type 6B (2-1/16–11)</option>
             </select>
           </Field>
           <Field label="Type">
@@ -130,7 +134,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
               ))}
             </select>
           </Field>
-          <Field label="Size (NPS)">
+          <Field label={isApi6b(f.standard) ? "Nominal size" : "Size (NPS)"}>
             <select aria-label="NPS size" value={f.npsInch} disabled={!ready} onChange={(e) => choose({ npsInch: e.target.value })} className={INPUT}>
               {(sizes.length > 0 ? sizes : [f.npsInch]).map((n) => <option key={n} value={n}>{n}"</option>)}
             </select>
@@ -138,14 +142,14 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
           <Field label="Pressure class">
             <select aria-label="Pressure class" value={f.pressureClass} disabled={!ready}
               onChange={(e) => choose({ pressureClass: Number(e.target.value) })} className={INPUT}>
-              {(classes.length > 0 ? classes : [f.pressureClass]).map((c) => <option key={c} value={c}>Class {c}</option>)}
+              {(classes.length > 0 ? classes : [f.pressureClass]).map((c) => <option key={c} value={c}>{classLabel(f.standard, c)}</option>)}
             </select>
           </Field>
           </>
         )}
         <Field label="Flange material">
           <select aria-label="Flange material" value={f.materialId} onChange={(e) => s.patchCatalogForm({ materialId: e.target.value })} className={INPUT}>
-            {FLANGE_MATERIALS.map((m) => <option key={m.id} value={m.id}>{materialLabel(m)}</option>)}
+            {FLANGE_MATERIALS.filter((m) => sized || m.id === f.materialId || (m.ptGroup === "API") === isApi6b(f.standard)).map((m) => <option key={m.id} value={m.id}>{materialLabel(m)}</option>)}
           </select>
         </Field>
         <NumberField label="Design temperature" unit="°C" value={f.temperatureC} step={5} onChange={(temperatureC) => s.patchCatalogForm({ temperatureC })} />
@@ -230,11 +234,12 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
 
       <Group title="Gasket and bolts">
         <Field label="Gasket">
-          <select aria-label="Gasket preset" value={f.gasketPresetId} onChange={(e) => s.patchCatalogForm({ gasketPresetId: e.target.value })} className={INPUT}>
-            {GASKET_PRESET_OPTIONS.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+          <select aria-label="Gasket preset" value={presetFor(f).id} onChange={(e) => s.patchCatalogForm(gasketChange(f, e.target.value))} className={INPUT}>
+            {gasketsFor(sized ? "custom" : f.standard).map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
           </select>
         </Field>
-        {!sized && (
+        {ring && <p className="text-[11px] text-slate-400">Ring {ring.ringNumber}, pitch diameter {showLength(ring.pitchDiameterPM, units, 2)}, {showLength(ring.ringWidthAM, units, 2)} wide.</p>}
+        {!sized && !ring && (
           <label className="flex items-center gap-2 text-[11px]">
             <input type="checkbox" checked={!f.useCustomGasket}
               onChange={(e) => s.patchCatalogForm({
@@ -244,14 +249,14 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
             Standard gasket size (B16.20)
           </label>
         )}
-        <div className="grid grid-cols-2 gap-2">
+        {!ring && <div className="grid grid-cols-2 gap-2">
           <NumberField label="Inside diameter" unit="mm" step={0.5} disabled={!f.useCustomGasket}
             value={!f.useCustomGasket && d ? Number((d.gasket.gasketIdM * 1e3).toFixed(1)) : f.customGasketIdMm}
             onChange={(customGasketIdMm) => s.patchCatalogForm({ customGasketIdMm })} />
           <NumberField label="Outside diameter" unit="mm" step={0.5} disabled={!f.useCustomGasket}
             value={!f.useCustomGasket && d ? Number((d.gasket.gasketOdM * 1e3).toFixed(1)) : f.customGasketOdMm}
             onChange={(customGasketOdMm) => s.patchCatalogForm({ customGasketOdMm })} />
-        </div>
+        </div>}
         <Field label="Bolt material">
           <select aria-label="Bolt material" value={f.boltMaterialId} onChange={(e) => s.patchCatalogForm({ boltMaterialId: e.target.value })} className={INPUT}>
             {BOLT_MATERIALS.map((m) => <option key={m.id} value={m.id}>{materialLabel(m)}</option>)}
@@ -278,7 +283,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
               These are the limits of my gasket&apos;s maker
             </label>
             <p className="text-[10px] text-amber-300">
-              The starting values are example figures quoted from ASME PCC-1, Appendix O. The friction coefficient is a low value for graphite. They are not for your gasket: type the values of its maker.
+              {ring ? "A ring joint starts without limits; 0 is not checked. " : ""}The starting values for other gaskets are example figures quoted from ASME PCC-1, Appendix O. The friction coefficient is a low value for graphite. They are not for your gasket: type the values of its maker.
             </p>
           </div>
         </details>

@@ -35,6 +35,7 @@ export function FlangeDimensions({ shown }: { shown: FlangeDesign }) {
   const { catalogForm: f, units } = s;
   const [editDimensions, setEditDimensions] = useState(false);
   const rows = shown.spec.flangeType === "slipOn" ? SLIP_ON : DIMENSIONS;
+  const groove = shown.spec.facing === "ringTypeJoint" ? shown.spec.rtjGroove : null;
   return (
     <>
       <table className="w-full text-[11px]">
@@ -49,6 +50,12 @@ export function FlangeDimensions({ shown }: { shown: FlangeDesign }) {
                     onChange={(mm) => s.patchCatalogForm({ dimensionOverridesMm: { ...f.dimensionOverridesMm, [key]: mm } })} />
                 ) : showLength(read(shown.spec), units)}
               </td>
+            </tr>
+          ))}
+          {groove && ([["Ring groove width", groove.grooveWidthFM], ["Ring groove depth", groove.grooveDepthEM]] as const).map(([label, m]) => (
+            <tr key={label} className="border-t border-slate-900">
+              <td className="py-0.5 text-slate-400">{label}</td>
+              <td className="py-0.5 text-right font-mono">{showLength(m, units, 2)}</td>
             </tr>
           ))}
           <tr className="border-t border-slate-900">

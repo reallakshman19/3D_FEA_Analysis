@@ -8,6 +8,8 @@ export type AsmeViii2Edition = "ed2021" | "ed2023" | "ed2025";
 export type FlangeStandard =
   | "asmeB165Ed2020"
   | "asmeB1647SeriesAEd2020"
+  /** API 6A type 6B, 2000 to 5000 psi. Its pressure class is the pressure in psi. */
+  | "api6aType6b"
   | "custom";
 
 export type FlangeType =
@@ -53,6 +55,27 @@ export interface RtjGrooveSpec {
   pitchDiameterPM: number;
   grooveWidthFM: number;
   grooveDepthEM: number;
+  /** Octagonal type R ring: width, height, and width of its flat top. */
+  ringWidthAM: number;
+  ringHeightHM: number;
+  ringFlatCM: number;
+  /** Distance between the faces of the tightened flanges. */
+  flangeGapM: number;
+}
+
+/** The ring joint of a catalog flange. */
+export interface CatalogRingJoint {
+  number: string;
+  pitchMm: number;
+  ringWidthMm: number;
+  ringHeightMm: number;
+  ringFlatMm: number;
+  grooveWidthMm: number;
+  grooveDepthMm: number;
+  faceOdMm: number;
+  gapMm: number;
+  /** Largest bore API 6A allows. */
+  maxBoreMm: number | null;
 }
 
 export type CatalogProvenance =
@@ -155,9 +178,11 @@ export interface CatalogPresetEntry {
   lengthThroughHubMm: number;
   pipeOdMm: number;
   boltHoleMm: number;
-  /** Sealing element of the ASME B16.20 spiral-wound gasket. */
+  /** Sealing element of the ASME B16.20 spiral-wound gasket; the ring for API 6B, which has no other. */
   gasketIdMm: number;
   gasketOdMm: number;
+  /** The ring joint face of this flange; null without one. */
+  ring: CatalogRingJoint | null;
   source: string;
 }
 
