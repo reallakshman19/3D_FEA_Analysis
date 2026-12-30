@@ -18,7 +18,7 @@ export function FlangeSizingForm({ actions }: { actions: FlangeUiActions | null 
     if (actions && s.presets.length > 0) void refreshSizing(actions);
   }, [actions, s.presets, f]);
 
-  const sizes = Array.from(new Set(s.presets.filter((p) => p.flangeType === "weldNeck").map((p) => p.npsInch)));
+  const sizes = Array.from(new Set(s.presets.filter((p) => p.flangeType === "weldNeck" && p.standard !== "api6aType6b").map((p) => p.npsInch)));
   const wallMm = sizing ? Number((sizing.pipeWallM * 1e3).toFixed(2)) : f.wallMm;
 
   return (
@@ -85,7 +85,7 @@ export function FlangeSizingForm({ actions }: { actions: FlangeUiActions | null 
         </div>
         <Field label="Gasket">
           <select aria-label="Gasket for the design" value={f.gasketPresetId} onChange={(e) => patch({ gasketPresetId: e.target.value })} className={INPUT}>
-            {GASKET_PRESET_OPTIONS.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+            {GASKET_PRESET_OPTIONS.filter((g) => !g.ring || g.id === f.gasketPresetId).map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
           </select>
         </Field>
         <label className="flex items-center gap-2 text-[11px]">

@@ -1,11 +1,13 @@
+import { flangeBoreM, slipOnFrontLegM } from "@g3d/core-contracts";
 import type { FlangeContactStepResult, FlangeContactStudyReport, FlangeTet10Mesh, FlangeViii2416Report } from "@g3d/core-contracts";
 import type { FlangeDesign, FlangeReportInfo, FlangeUnits, LoadCase3d, LoadCaseCheck, MeshCheckResult, PressureLimits } from "../state/flangeTypes";
 import {
   buildCodeComparison, MESH_ERROR_TARGET_PCT, meshQualityRows, sclLabel, solutionQualityRows,
   type CheckStatus, type ComparisonGroup, type QualityRow,
 } from "./flangeCodeComparison";
+import { acceptedByRating } from "./flangeDefaults";
 import { describeMesh, meshConfigOf, meshKey } from "./flangeDesign";
-import { pipingText } from "./flangePiping";
+import { pipeWallCounts, pipingText } from "./flangePiping";
 import { sectionDrawing, stressPlot } from "./flangeReportDrawings";
 import { formatNumber, formulaHtml, symbolHtml, workedCalculation, type CalcSection } from "./flangeWorkedCalc";
 import { show, showLength, unitName } from "./flangeUnits";
@@ -125,6 +127,8 @@ svg text{font:11px system-ui,Arial,sans-serif;fill:#0f172a}.thin{stroke:#64748b;
 export function buildFlangeReportHtml(input: FlangeReportInput): string {
   const { info, design: d, report, contact, mesh, meshCheck, units, limits } = input;
   const { spec: g, gasket, flangeMaterial: fm, boltMaterial: bm } = d;
+  const slipOn = g.flangeType === "slipOn";
+  const groove = g.facing === "ringTypeJoint" ? g.rtjGroove : null;
   const { loads } = d.input416;
   const groups = buildCodeComparison(d, report, contact, units);
   const group = (id: ComparisonGroup["id"]) => groups.find((x) => x.id === id);
@@ -171,8 +175,8 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
   const section = (title: string, html: string) => parts.push(`<section><h2>${parts.length + 1}. ${title}</h2>${html}</section>`);
 
   section("Summary", table(["Check", "", "Result"], summary) +
-    (rules === "fail" && state(group("rating")) === "pass"
-      ? "<p>ASME VIII accepts a standard flange used within its rating without the 4.16 calculation. External loads and changed dimensions still need it.</p>" : ""));
+    (rules === "fail" && state(group("rating")) === "pass" && d.entry
+      ? `<p>${acceptedByRating(d.entry.standard)} External loads and changed dimensions still need the calculation.</p>` : ""));
 
   section("Design basis",
     `<h3>Loads</h3>` + table([], [
@@ -191,20 +195,25 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
       ["Source", esc(fm.operating.sourceCitation ?? "—"), esc(bm.operating.sourceCitation ?? "—")],
     ]) +
     `<h3>Gasket</h3>` + table([], [
-      ["Type", esc(gasket.description)], ["Inside / outside diameter", `${mm(gasket.gasketIdM)} / ${mm(gasket.gasketOdM)}`],
+      ["Type", esc(gasket.description)], groove ? ["Pitch diameter / width / height of the ring", `${mm(groove.pitchDiameterPM, 2)} / ${mm(groove.ringWidthAM, 2)} / ${mm(groove.ringHeightHM, 2)}`] : ["Inside / outside diameter", `${mm(gasket.gasketIdM)} / ${mm(gasket.gasketOdM)}`],
       ["Factor m, seating stress y", `${gasket.gasketFactorM}, ${q(gasket.seatingStressYPa / 1e6, "MPa")}`],
     ]));
 
   section("Flange",
-    (g.flangeType === "weldNeck" ? `<div class="figure">${sectionDrawing(g, gasket)}</div><p>Half section, to scale. The gasket thickness and the bolt are symbols only.</p>` : "") +
+    (g.flangeType !== "socketWeld" ? `<div class="figure">${sectionDrawing(g, gasket)}</div><p>Half section, to scale. The gasket thickness and the bolt are symbols only.</p>` : "") +
     table(["Dimension", "Symbol", "Size"], [
-      ["Outside diameter", "A", mm(g.outsideDiameterAM)], ["Bore", "B", mm(g.boreDiameterBM)], ["Bolt circle", "C", mm(g.boltCircleCM)],
-      ["Ring thickness, without the raised face", "t", mm(g.ringThicknessTM)], ["Hub at the pipe", "g<sub>0</sub>", mm(g.hubSmallG0M, 2)],
-      ["Hub at the ring", "g<sub>1</sub>", mm(g.hubLargeG1M, 2)], ["Hub length", "h", mm(g.hubLengthHM)],
-      ["Hub fillet radius", "", mm(g.hubFilletRadiusM)], ["Raised face, diameter × height", "", `${mm(g.raisedFaceOdM)} × ${mm(g.raisedFaceHeightM)}`],
+      ["Outside diameter", "A", mm(g.outsideDiameterAM)], [slipOn ? "Bore of the flange" : "Bore", "B", mm(flangeBoreM(g))], ["Bolt circle", "C", mm(g.boltCircleCM)],
+      ["Ring thickness, without the raised face", "t", mm(g.ringThicknessTM)], ...(slipOn
+        ? [["Hub", "g<sub>0</sub> = g<sub>1</sub>", mm(g.hubLargeG1M, 2)], ["Pipe, bore × wall", "", `${mm(g.boreDiameterBM)} × ${mm(g.hubSmallG0M, 2)}`],
+          ["Pipe end behind the gasket face", "", mm(g.socketAxialGapM ?? 0)],
+          ["Fillet welds, behind the hub / at the pipe end", "", `${mm(g.socketFilletLegM ?? 0)} / ${mm(slipOnFrontLegM(g))} legs`]]
+        : [["Hub at the pipe", "g<sub>0</sub>", mm(g.hubSmallG0M, 2)], ["Hub at the ring", "g<sub>1</sub>", mm(g.hubLargeG1M, 2)]]),
+       ["Hub length", "h", mm(g.hubLengthHM)],
+      ...(slipOn ? [] : [["Hub fillet radius", "", mm(g.hubFilletRadiusM)]]), ["Raised face, diameter × height", "", `${mm(g.raisedFaceOdM)} × ${mm(g.raisedFaceHeightM)}`],
+      ...(groove ? [["Ring groove, pitch diameter / width / depth", "", `${mm(groove.pitchDiameterPM, 2)} / ${mm(groove.grooveWidthFM, 2)} / ${mm(groove.grooveDepthEM, 2)}`]] : []),
       ["Bolts", "", `${g.boltCount} × ${esc(d.boltSizeIn)} in., holes ${mm(g.boltHoleDiaM)}, root area ${q(g.singleBoltRootAreaM2 * 1e6, "mm²")} each`],
       ...(d.corrosionMm > 0
-        ? [["When new: bore / hub at the pipe / hub at the ring", "", [g.boreDiameterBM - 2e-3 * d.corrosionMm, g.hubSmallG0M + 1e-3 * d.corrosionMm, g.hubLargeG1M + 1e-3 * d.corrosionMm].map((v) => mm(v, 2)).join(" / ")]]
+        ? [slipOn ? ["When new: pipe bore / wall", "", [g.boreDiameterBM - 2e-3 * d.corrosionMm, g.hubSmallG0M + 1e-3 * d.corrosionMm].map((v) => mm(v, 2)).join(" / ")] : ["When new: bore / hub at the pipe / hub at the ring", "", [g.boreDiameterBM - 2e-3 * d.corrosionMm, g.hubSmallG0M + 1e-3 * d.corrosionMm, g.hubLargeG1M + 1e-3 * d.corrosionMm].map((v) => mm(v, 2)).join(" / ")]]
         : []),
       ...(input.weightKg === null ? [] : [["Weight of one flange, without bolts", "", show(input.weightKg, "kg", units)]]),
     ]) +
@@ -213,7 +222,7 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
         ? `From the flange database (${esc(d.entry.source)}) with these values changed: ${esc(g.provenance.modified_fields.join(", "))}.`
         : `From the flange database (${esc(d.entry.source)}).`
       : `Not a standard flange. It comes from the design mode of this app${d.changed ? ", with sizes or bolts changed by hand" : ""}; the checks are for the loads and sizes given here.`}${
-      d.corrosionMm > 0 ? ` A corrosion allowance of ${showLength(d.corrosionMm / 1e3, units, Number.isInteger(d.corrosionMm) ? 0 : 1)} is already taken off the bore and the hub.` : ""}</p>`);
+      d.corrosionMm > 0 ? ` A corrosion allowance of ${showLength(d.corrosionMm / 1e3, units, Number.isInteger(d.corrosionMm) ? 0 : 1)} is already taken off ${slipOn ? "the pipe. The dry hub of the slip-on flange keeps its thickness" : "the bore and the hub"}.` : ""}</p>`);
 
   if (group("rating")) {
     const r = group("rating")!;
@@ -221,7 +230,7 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
   }
 
   section("Calculation to ASME VIII-2 Para. 4.16", calc
-    ? `<p>Units are N, mm and MPa${units === "us" ? " in this section, whatever the units of the other sections" : ""}. ${g.flangeType === "socketWeld" ? "The socket weld flange is calculated as an integral flange." : "The flange is calculated as an integral flange."}</p>` +
+    ? `<p>Units are N, mm and MPa${units === "us" ? " in this section, whatever the units of the other sections" : ""}. ${g.flangeType === "socketWeld" ? "The socket weld flange is calculated as an integral flange." : slipOn ? "The slip-on flange is calculated as a loose flange with a hub. Its welds and the pipe in it are not counted on." : "The flange is calculated as an integral flange."}</p>` +
       `<h3>Given values</h3>${table(["", "", "", "", "", ""], pairs(calc.given.filter((v) => v.symbol !== "Sa" && v.symbol !== "Sy")
         .map((v) => [symbolHtml(v.symbol), esc(v.meaning), `${formatNumber(v.value)} ${v.unit}`])), "given")}` +
       calc.sections.map(calcTable).join("") +
@@ -267,8 +276,8 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
     section("Largest allowable pressure", table(["Limited by", `At ${celsius(loads.designTemperatureC)}, with the piping loads above`], [
       ...(d.entry && !d.changed ? [["Pressure-temperature rating, less the piping loads", pressure(limits.ratingPa)]] : []),
       ["ASME VIII-2 Para. 4.16", pressure(limits.rulePa)],
-      ...(g.flangeType === "weldNeck" ? [["Pipe wall at the weld", pressure(limits.pipeWallPa)]] : []),
-    ]) + `<p>${d.entry && !d.changed ? "ASME VIII accepts a standard flange up to its rating, even where 4.16 gives less. " : ""}The gasket limits and the rest of the vessel or piping are not in these pressures.</p>`);
+      ...(pipeWallCounts(d) ? [["Pipe wall at the weld", pressure(limits.pipeWallPa)]] : []),
+    ]) + `<p>${d.entry && !d.changed ? `${acceptedByRating(d.entry.standard)} ` : ""}The gasket limits and the rest of the vessel or piping are not in these pressures.</p>`);
   }
 
   if (input.loadCases.length > 0) {
@@ -312,6 +321,9 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
     `The formulas of Para. 4.16 ${contact && !meshConfigOf(meshKey(d)).meshBoltHoles ? "and this 3D model" : ""} leave out the bolt holes, which make a real ring softer.`.replace("  ", " "),
     ...(d.entry ? [] : ["The room for the wrench follows TEMA Table D-5, not checked against a controlled copy."]),
     ...(d.entry && g.flangeType === "weldNeck" ? ["The hub fillet radius is an assumption unless it was typed from a drawing."] : []),
+    ...(slipOn ? ["The sizes of the two fillet welds follow ASME B31.3 Fig. 328.5.2B, not checked against a controlled copy. The pipe and the bore of the flange do not touch in the 3D model."] : []),
+    ...(groove ? ["The octagonal ring is in the 3D model as springs across the groove, without friction on its flanks and without its stiffness as a hoop. Stresses in the ring itself and the crushing of the groove are not calculated."] : []),
+    ...(d.entry?.standard === "api6aType6b" ? ["API 6A dimensions, materials and ratings come from the database and general references, not from a controlled API copy. The API load charts for combined loads (TR 6AF, 6AF1, 6AF2) are not used."] : []),
     ...(contact ? ["The 3D model is linear elastic. The mating flange is taken as identical. It often rotates more than the formulas say, partly because its gasket load sits at the middle of the gasket and not near the outer edge."] : []),
     ...d.notes.map(esc),
   ]));

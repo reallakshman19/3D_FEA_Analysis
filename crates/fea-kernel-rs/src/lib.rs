@@ -508,3 +508,5 @@ mod reference_replay;
 mod shell_point_moment_tests;
 #[cfg(test)]
 mod flange_benchmarks;
+#[cfg(test)]
+mod flange_ring_tests;

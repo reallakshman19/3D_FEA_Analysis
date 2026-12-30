@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+mod ring_joint;
 mod rows;
+pub use ring_joint::{pipe_size_of_api_size, CatalogRingJoint, RtjGrooveSpec, API_6A_RATING_MAX_TEMP_C, RING_FLANK_ANGLE_DEG};
+use ring_joint::{ring_joint, RingRowMm};
 use rows::{CATALOG_PRESETS, PT_RATINGS_BAR, RATING_CLASSES};
 
 /// Standard ASME B31.3 Para. 328.5.2 mandatory axial withdrawal gap for Socket Weld fit-up (1/16 in).
@@ -9,6 +12,13 @@ pub const SOCKET_WELD_MANDATORY_GAP_M: f64 = 0.0016;
 
 /// Minimum ASME B31.3 / VIII-2 socket weld fillet leg floor (1/8 in = 3.2 mm).
 pub const SOCKET_WELD_MIN_FILLET_FLOOR_M: f64 = 0.0032;
+
+/// Largest leg of the weld between the pipe end and the bore of a slip-on flange (ASME B31.3 Fig. 328.5.2B:
+/// the pipe wall or 6 mm, whichever is less).
+pub const SLIP_ON_FRONT_WELD_MAX_M: f64 = 0.006;
+
+/// How far that weld stays behind the gasket face.
+pub const SLIP_ON_FACE_CLEARANCE_M: f64 = 0.001;
 
 #[derive(Debug, Error)]
 pub enum FlangeDbError {
@@ -34,6 +44,8 @@ pub enum FlangeDbError {
 pub enum FlangeStandard {
     AsmeB165Ed2020,
     AsmeB1647SeriesAEd2020,
+    /// API 6A type 6B, 2000 to 5000 psi. The catalog keeps the pressure in psi as the class.
+    Api6aType6b,
     Custom,
 }
 
@@ -64,20 +76,6 @@ pub enum PipeSchedule {
     Sch40Std,
     Sch80Xs,
     Sch160,
-}
-
-/// Ring-Type Joint (RTJ) groove geometry per ASME B16.5 Table 5 / ASME B16.20.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "camelCase")]
-pub struct RtjGrooveSpec {
-    pub ring_number: String,
-    /// Pitch diameter P (m).
-    pub pitch_diameter_p_m: f64,
-    /// Groove width F (m).
-    pub groove_width_f_m: f64,
-    /// Groove depth E (m).
-    pub groove_depth_e_m: f64,
 }
 
 /// Explicitly tracks whether dimensions match an unmodified catalog entry or were customized.
@@ -142,11 +140,12 @@ pub struct FlangeGeometrySpec {
     pub single_bolt_root_area_m2: f64,
     /// Optional RTJ ring groove dimensions (required when facing == RingTypeJoint).
     pub rtj_groove: Option<RtjGrooveSpec>,
-    /// Socket Weld counterbore diameter B_sw (m) (None for WN).
+    /// Socket Weld counterbore diameter B_sw (m), or the bore of a slip-on flange (None for WN).
     pub socket_bore_dia_m: Option<f64>,
     /// Socket Weld counterbore depth D_sw (m) (None for WN).
     pub socket_depth_m: Option<f64>,
     /// Socket Weld axial root withdrawal gap (m) (1.6 mm per ASME B31.3 Para. 328.5.2).
+    /// Slip-on: distance from the gasket face to the end of the pipe.
     pub socket_axial_gap_m: Option<f64>,
     /// Socket Weld external fillet leg size (m) (must be >= max(1.09*t_pipe, 3.2 mm)).
     pub socket_fillet_leg_m: Option<f64>,
@@ -246,7 +245,7 @@ struct CatalogRowMm {
     bolt_hole_mm: f64,
     /// Sealing element inside and outside diameter of the ASME B16.20 spiral-wound gasket.
     gasket_mm: (f64, f64),
-    /// Socket bore and depth.
+    /// Socket bore and depth. For a slip-on flange its bore, and 0.
     sw_socket: Option<(f64, f64)>,
     source: RowSource,
 }
@@ -255,7 +254,8 @@ struct CatalogRowMm {
 enum RowSource {
     PipeComponentData,
     PvElite,
-    Both,
+    PipingTools,
+    PipingToolsApi6a,
 }
 
 impl RowSource {
@@ -263,8 +263,35 @@ impl RowSource {
         match self {
             Self::PipeComponentData => "PipeComponentData 7f40546",
             Self::PvElite => "PV Elite ANSIFlangeDimensions.txt",
-            Self::Both => "PipeComponentData 7f40546; hub length and socket bore from PV Elite ANSIFlangeDimensions.txt",
+            Self::PipingTools => "PipeComponentData 7f40546; hub length and bore from PipingTools_Analysis 0c03432 Flan/Flg*.csv",
+            Self::PipingToolsApi6a => "PipingTools_Analysis 0c03432 Fl6b/FL6B*.csv",
         }
+    }
+}
+
+impl FlangeGeometrySpec {
+    /// Bore of the flange itself; the pipe of a slip-on flange sits inside it.
+    pub fn flange_bore_radius_m(&self) -> f64 {
+        let bore = match self.flange_type {
+            FlangeType::SlipOn => self.socket_bore_dia_m.unwrap_or(self.pipe_od_m),
+            _ => self.bore_diameter_b_m,
+        };
+        0.5 * bore
+    }
+
+    /// Outside radius of the hub at the ring.
+    pub fn hub_outside_radius_m(&self) -> f64 {
+        let inside = match self.flange_type {
+            FlangeType::SlipOn | FlangeType::SocketWeld => self.socket_bore_dia_m.unwrap_or(self.pipe_od_m),
+            _ => self.bore_diameter_b_m,
+        };
+        0.5 * inside + self.hub_large_g1_m
+    }
+
+    /// Slip-on: leg along the bore of the weld at the end of the pipe.
+    pub fn slip_on_front_weld_leg_m(&self) -> f64 {
+        let setback = self.socket_axial_gap_m.unwrap_or(0.0);
+        self.hub_small_g0_m.min(SLIP_ON_FRONT_WELD_MAX_M).min(setback - SLIP_ON_FACE_CLEARANCE_M)
     }
 }
 
@@ -347,7 +374,7 @@ pub fn resolve_catalog_flange(
     pipe_schedule: PipeSchedule,
     overrides: Option<&FlangeCustomOverrides>,
 ) -> Result<FlangeGeometrySpec, FlangeDbError> {
-    let wall_m = lookup_pipe_wall_m(nps_inch, pipe_schedule)?;
+    let wall_m = lookup_pipe_wall_m(pipe_size_of_api_size(nps_inch), pipe_schedule)?;
     resolve_catalog_flange_for_wall(standard, flange_type, nps_inch, pressure_class, wall_m, overrides)
 }
 
@@ -389,6 +416,15 @@ pub fn resolve_catalog_flange_for_wall(
         });
     }
     let bore_b_m = pipe_od_m - 2.0 * pipe_wall_m;
+    let ring = if flange_type == FlangeType::WeldNeck { ring_joint(standard, nps_inch, pressure_class) } else { None };
+    if let Some(most) = ring.and_then(|r| r.max_bore_mm).filter(|most| bore_b_m * 1e3 > most + 0.05) {
+        return Err(FlangeDbError::InvalidGeometry {
+            reason: format!(
+                "API 6A allows a bore of at most {most:.1} mm in this flange, so the pipe wall must be at least {:.1} mm, not {:.1} mm.",
+                0.5 * (row.pipe_od_mm - most), pipe_wall_m * 1e3
+            ),
+        });
+    }
     let a_m = row.a_mm * MM;
     let t_m = row.tf_mm * MM;
     let hub_base_x_m = row.hub_base_x_mm * MM;
@@ -411,6 +447,14 @@ pub fn resolve_catalog_flange_for_wall(
                 Some(min_leg),
             )
         }
+        FlangeType::SlipOn => {
+            let bore = row.sw_socket.map_or(pipe_od_m, |(b, _)| b * MM);
+            let g1 = 0.5 * (hub_base_x_m - bore);
+            // ASME B31.3 Fig. 328.5.2B: 1.4 times the pipe wall, but not more than the hub is thick.
+            let leg = (1.4 * pipe_wall_m).max(SOCKET_WELD_MIN_FILLET_FLOOR_M).min(g1);
+            let setback = pipe_wall_m.min(SLIP_ON_FRONT_WELD_MAX_M) + SLIP_ON_FACE_CLEARANCE_M;
+            (pipe_wall_m, g1, len_y_m - t_m, Some(bore), None, Some(setback), Some(leg))
+        }
         _ => {
             let g1 = (0.5 * (hub_base_x_m - bore_b_m)).max(pipe_wall_m);
             let h = (len_y_m - t_m).max(0.005);
@@ -423,6 +467,7 @@ pub fn resolve_catalog_flange_for_wall(
         FlangeStandard::AsmeB1647SeriesAEd2020 => {
             format!("ASME B16.47-2020 Series A Class {pressure_class}")
         }
+        FlangeStandard::Api6aType6b => format!("API 6A type 6B {pressure_class} psi"),
         FlangeStandard::Custom => "Custom".into(),
     };
 
@@ -457,8 +502,27 @@ pub fn resolve_catalog_flange_for_wall(
         socket_fillet_leg_m: sw_leg,
     };
 
+    let asked = overrides.and_then(|ov| ov.facing);
+    if standard == FlangeStandard::Api6aType6b && asked.is_some_and(|f| f != FlangeFacing::RingTypeJoint) {
+        return Err(FlangeDbError::InvalidGeometry { reason: "API 6A type 6B flanges have a ring joint face only.".into() });
+    }
+    // The ring joint face of the standard is no change to the flange.
+    let standard_ring = ring.filter(|_| {
+        standard == FlangeStandard::Api6aType6b
+            || (asked == Some(FlangeFacing::RingTypeJoint) && overrides.is_some_and(|ov| ov.rtj_groove.is_none()))
+    });
+    if let Some(r) = standard_ring {
+        spec.facing = FlangeFacing::RingTypeJoint;
+        spec.raised_face_od_m = r.face_od_mm * MM;
+        spec.raised_face_height_m = if standard == FlangeStandard::Api6aType6b { row.rf_h_mm } else { r.groove_depth_mm } * MM;
+        spec.rtj_groove = Some(r.groove());
+    }
+
     if let Some(ov) = overrides {
         let mut modified = Vec::new();
+        if let (None, Some(g), None) = (standard_ring, &ov.rtj_groove, ov.raised_face_height_m) {
+            spec.raised_face_height_m = g.groove_depth_e_m;
+        }
         macro_rules! apply_opt {
             ($field:ident, $name:literal) => {
                 if let Some(val) = ov.$field {
@@ -467,7 +531,10 @@ pub fn resolve_catalog_flange_for_wall(
                 }
             };
         }
-        apply_opt!(facing, "facing");
+        if asked.is_some_and(|f| f != spec.facing) {
+            spec.facing = asked.unwrap();
+            modified.push("facing".to_string());
+        }
         apply_opt!(outside_diameter_a_m, "outsideDiameterA");
         apply_opt!(bore_diameter_b_m, "boreDiameterB");
         apply_opt!(bolt_circle_c_m, "boltCircleC");
@@ -506,7 +573,10 @@ pub fn resolve_catalog_flange_for_wall(
             if ca > 0.0 {
                 spec.bore_diameter_b_m += 2.0 * ca;
                 spec.hub_small_g0_m = (spec.hub_small_g0_m - ca).max(1e-4);
-                spec.hub_large_g1_m = (spec.hub_large_g1_m - ca).max(spec.hub_small_g0_m);
+                // The hub of a slip-on flange stays dry behind the weld at the pipe end.
+                if spec.flange_type != FlangeType::SlipOn {
+                    spec.hub_large_g1_m = (spec.hub_large_g1_m - ca).max(spec.hub_small_g0_m);
+                }
                 modified.push("corrosionAllowance".into());
             }
         }
@@ -556,12 +626,15 @@ pub fn compute_pcc1_assembly_preload(
 }
 
 /// ASME B16.5 working pressure (Pa) of a class and material group, linear between temperatures.
-/// ASME B16.47 uses the same ratings.
+/// ASME B16.47 uses the same ratings. For 2000, 3000 and 5000 it is the API 6A working pressure in psi.
 pub fn rated_working_pressure_pa(
     pressure_class: u16,
     material_group: &str,
     temperature_c: f64,
 ) -> Result<f64, String> {
+    if ring_joint::is_api_6a_pressure(pressure_class) {
+        return ring_joint::api_6a_working_pressure_pa(pressure_class, material_group, temperature_c);
+    }
     let col = RATING_CLASSES
         .iter()
         .position(|c| *c == pressure_class)
@@ -627,7 +700,7 @@ pub fn check_b165_pt_rating(
         }
     };
     let util = (design_pressure_pa.max(0.0) + external_equivalent_pressure_pa) / rated_pa;
-    let table_cit = format!("{citation} / Table 2-{material_group}");
+    let table_cit = if material_group == "API" { citation } else { format!("{citation} / Table 2-{material_group}") };
 
     if util <= 1.0 {
         B165PtRatingCheck::Compliant {
@@ -680,40 +753,33 @@ pub fn validate_flange_geometry(spec: &FlangeGeometrySpec) -> Result<(), FlangeD
             reason: "Bolt count must be >= 4.".into(),
         });
     }
-    if spec.hub_large_g1_m < spec.hub_small_g0_m {
+    if spec.hub_large_g1_m < spec.hub_small_g0_m && spec.flange_type != FlangeType::SlipOn {
         return Err(FlangeDbError::InvalidGeometry {
             reason: "Hub thicknesses must satisfy 0 < g0 <= g1.".into(),
         });
     }
-    let radial_clearance =
-        0.5 * (spec.bolt_circle_c_m - spec.bore_diameter_b_m) - spec.hub_large_g1_m;
+    let radial_clearance = 0.5 * spec.bolt_circle_c_m - spec.hub_outside_radius_m();
     if radial_clearance <= 0.0 {
         return Err(FlangeDbError::InvalidGeometry {
             reason: format!(
-                "Bolt circle interferes with hub base (R = (C - B)/2 - g1 = {:.4} m <= 0).",
+                "Bolt circle interferes with hub base (clearance {:.4} m <= 0).",
                 radial_clearance
             ),
         });
     }
-    if spec.facing == FlangeFacing::RingTypeJoint {
-        match &spec.rtj_groove {
-            None => {
-                return Err(FlangeDbError::InvalidGeometry {
-                    reason: "RingTypeJoint facing requires an explicit rtj_groove specification (P, F, E).".into(),
-                });
-            }
-            Some(rtj) => {
-                if rtj.pitch_diameter_p_m <= spec.bore_diameter_b_m
-                    || rtj.pitch_diameter_p_m >= spec.bolt_circle_c_m
-                    || rtj.groove_width_f_m <= 0.0
-                    || rtj.groove_depth_e_m <= 0.0
-                    || rtj.groove_depth_e_m >= spec.ring_thickness_t_m
-                {
-                    return Err(FlangeDbError::InvalidGeometry {
-                        reason: "Invalid RTJ groove geometry: must satisfy B < P < C and 0 < E < t.".into(),
-                    });
-                }
-            }
+    ring_joint::validate(spec)?;
+    if spec.flange_type == FlangeType::SlipOn {
+        let (pipe_od, length) = (spec.bore_diameter_b_m + 2.0 * spec.hub_small_g0_m, spec.raised_face_height_m + spec.ring_thickness_t_m + spec.hub_length_h_m);
+        let setback = spec.socket_axial_gap_m.unwrap_or(0.0);
+        let bad = |reason: &str| Err(FlangeDbError::InvalidGeometry { reason: reason.into() });
+        if !(2.0 * spec.flange_bore_radius_m() > pipe_od + 1e-4) {
+            return bad("The bore of a slip-on flange must be larger than the pipe.");
+        }
+        if !(spec.slip_on_front_weld_leg_m() > 5e-4 && setback < 0.5 * length) {
+            return bad("The end of the pipe must be behind the gasket face of the slip-on flange, with room for its weld, and in the front half of the flange.");
+        }
+        if !(spec.hub_length_h_m > 1e-3 && spec.socket_fillet_leg_m.is_some_and(|leg| leg > 1e-3)) {
+            return bad("A slip-on flange needs a hub and a weld behind it.");
         }
     }
     if spec.flange_type == FlangeType::SocketWeld {
@@ -756,6 +822,8 @@ pub struct CatalogPresetEntry {
     pub bolt_hole_mm: f64,
     pub gasket_id_mm: f64,
     pub gasket_od_mm: f64,
+    /// The ring joint face of this flange; null without one.
+    pub ring: Option<CatalogRingJoint>,
     pub source: String,
 }
 
@@ -782,6 +850,7 @@ pub fn list_catalog_presets() -> Vec<CatalogPresetEntry> {
             bolt_hole_mm: r.bolt_hole_mm,
             gasket_id_mm: r.gasket_mm.0,
             gasket_od_mm: r.gasket_mm.1,
+            ring: ring_joint(r.standard, r.nps, r.class).filter(|_| r.flange_type == FlangeType::WeldNeck).map(|j| j.entry()),
             source: r.source.label().to_string(),
         })
         .collect()
@@ -835,21 +904,53 @@ mod tests {
 
     #[test]
     fn every_catalog_flange_resolves_with_its_gasket_on_the_raised_face() {
-        for r in CATALOG_PRESETS {
+        for r in CATALOG_PRESETS.iter().filter(|r| r.standard != FlangeStandard::Api6aType6b) {
             for schedule in [PipeSchedule::Sch40Std, PipeSchedule::Sch80Xs, PipeSchedule::Sch160] {
-                let spec = match resolve_catalog_flange(r.standard, r.flange_type, r.nps, r.class, schedule, None) {
+                let spec: FlangeGeometrySpec = match resolve_catalog_flange(r.standard, r.flange_type, r.nps, r.class, schedule, None) {
                     Ok(spec) => spec,
                     Err(FlangeDbError::ScheduleNotFound { .. }) if schedule == PipeSchedule::Sch160 => continue,
                     Err(e) => panic!("NPS {} Class {}: {e}", r.nps, r.class),
                 };
                 assert!((spec.bore_diameter_b_m + 2.0 * spec.hub_small_g0_m - spec.pipe_od_m).abs() < 1e-9);
-                assert!(spec.hub_length_h_m > 0.0029, "NPS {} Class {}", r.nps, r.class);
-                assert!(r.gasket_mm.0 * 1e-3 > spec.bore_diameter_b_m && r.gasket_mm.1 <= r.rf_od_mm,
+                // The metric table rounds `Y` to 1 mm, which counts most in the shortest hubs.
+                assert!(spec.hub_length_h_m > 0.0027, "NPS {} Class {}", r.nps, r.class);
+                assert!(r.gasket_mm.0 * 1e-3 >= 2.0 * spec.flange_bore_radius_m() - 1e-9 && r.gasket_mm.0 * 1e-3 > spec.bore_diameter_b_m && r.gasket_mm.1 <= r.rf_od_mm,
                     "NPS {} Class {} gasket", r.nps, r.class);
             }
             assert!(rated_working_pressure_pa(r.class, "1.1", 200.0).is_ok());
         }
-        assert_eq!(CATALOG_PRESETS.len(), 243);
+        assert_eq!(CATALOG_PRESETS.len(), 345 + 24);
+    }
+
+    /// The Pipedata-Pro 14 drawings of an NPS 10 Class 150 slip-on and an NPS 2 Class 150 socket weld flange.
+    #[test]
+    fn slip_on_and_socket_weld_match_the_reference_drawings() {
+        let get = |t, nps| resolve_catalog_flange(FlangeStandard::AsmeB165Ed2020, t, nps, 150, PipeSchedule::Sch40Std, None).unwrap();
+        let near = |have_m: f64, want_mm: f64| assert!((have_m * 1e3 - want_mm).abs() < 0.05, "{} for {want_mm}", have_m * 1e3);
+        let so = get(FlangeType::SlipOn, "10");
+        let drawn = [405.0, 362.0, 323.8, 2.0, 28.6, 276.2, 305.0, 48.0];
+        let have = |g: &FlangeGeometrySpec| [
+            g.outside_diameter_a_m, g.bolt_circle_c_m, g.raised_face_od_m, g.raised_face_height_m, g.ring_thickness_t_m,
+            g.socket_bore_dia_m.unwrap(), 2.0 * g.hub_outside_radius_m(), g.ring_thickness_t_m + g.hub_length_h_m,
+        ];
+        have(&so).into_iter().zip(drawn).for_each(|(h, w)| near(h, w));
+        assert_eq!((so.bolt_count, (so.bolt_nominal_dia_m * 1e4).round()), (12, 222.0));
+        near(so.bolt_hole_dia_m, 25.4);
+        let sw = get(FlangeType::SocketWeld, "2");
+        have(&sw).into_iter().zip([150.0, 120.7, 92.1, 2.0, 17.5, 61.9, 78.0, 24.0]).for_each(|(h, w)| near(h, w));
+        near(sw.socket_depth_m.unwrap(), 17.0);
+        assert_eq!(sw.bolt_count, 4);
+    }
+
+    #[test]
+    fn slip_on_corrosion_thins_the_pipe_and_leaves_the_hub() {
+        let get = |ov| resolve_catalog_flange(FlangeStandard::AsmeB165Ed2020, FlangeType::SlipOn, "10", 150, PipeSchedule::Sch40Std, ov).unwrap();
+        let (new, worn) = (get(None), get(Some(&FlangeCustomOverrides { corrosion_allowance_m: Some(0.003), ..Default::default() })));
+        assert_eq!(new.hub_large_g1_m, worn.hub_large_g1_m);
+        assert!((new.hub_small_g0_m - worn.hub_small_g0_m - 0.003).abs() < 1e-12);
+        let mut bad = new.clone();
+        bad.socket_axial_gap_m = Some(0.0);
+        assert!(validate_flange_geometry(&bad).is_err());
     }
 
     #[test]

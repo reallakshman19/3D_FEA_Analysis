@@ -46,7 +46,7 @@ const catalogForm = (f: DesignFormState, entry: CatalogPresetEntry): CatalogForm
 /** Classes of the pipe, lowest first, and those rated for the pressure. */
 async function classesFor(actions: FlangeUiActions, f: DesignFormState, presets: CatalogPresetEntry[], npsInch: string) {
   const all = presets
-    .filter((p) => p.flangeType === "weldNeck" && p.npsInch === npsInch)
+    .filter((p) => p.flangeType === "weldNeck" && p.standard !== "api6aType6b" && p.npsInch === npsInch)
     .sort((a, b) => a.pressureClass - b.pressureClass);
   const { ptGroup } = flangeMaterialAt(f.materialId, f.temperatureC).entry;
   const rated: CatalogPresetEntry[] = [];
@@ -97,7 +97,7 @@ export async function sizeFlange(
   if (!f.wallAuto && !(f.wallMm > f.corrosionMm)) throw new Error("The wall must be thicker than the corrosion allowance.");
 
   // The nearest pipe in the database gives the raised face height and, for a listed pipe, the gasket.
-  const weldNecks = presets.filter((p) => p.flangeType === "weldNeck");
+  const weldNecks = presets.filter((p) => p.flangeType === "weldNeck" && p.standard !== "api6aType6b");
   const typedOdMm = f.boreMm + 2 * wallForBoreMm(f.boreMm, pressurePa, allowable, f.corrosionMm, f.millTolerancePct);
   const nps = f.npsInch ??
     weldNecks.reduce((a, b) => (Math.abs(b.pipeOdMm - typedOdMm) < Math.abs(a.pipeOdMm - typedOdMm) ? b : a)).npsInch;

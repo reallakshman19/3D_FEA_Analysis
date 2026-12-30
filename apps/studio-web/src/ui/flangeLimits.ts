@@ -1,6 +1,6 @@
 import type { FlangeUiActions, FlangeViii2416Report } from "@g3d/core-contracts";
 import type { FlangeDesign, PressureLimits } from "../state/flangeTypes";
-import { pipeWallLoads, pipeWallStresses } from "./flangePiping";
+import { pipeWallCounts, pipeWallLoads, pipeWallStresses } from "./flangePiping";
 
 /** Highest use of a Para. 4.16 limit; Infinity for a check that cannot pass, null while inputs are missing. */
 export function ruleUse(report: FlangeViii2416Report): { use: number; ruleId: string; when: "operating" | "seating" } | null {
@@ -19,7 +19,7 @@ export function ruleUse(report: FlangeViii2416Report): { use: number; ruleId: st
 /** Pressure at which the stress in the pipe wall reaches the allowable stress of the flange material. */
 function pipeWallPressure(d: FlangeDesign): number | null {
   const s = d.input416.flangeAllowableOperating.basicAllowablePa;
-  if (s === null || d.spec.flangeType !== "weldNeck") return null;
+  if (s === null || !pipeWallCounts(d)) return null;
   const { boreDiameterBM: b, hubSmallG0M: g0 } = d.spec;
   const wall = Math.PI * g0 * (b + g0);
   const piping = pipeWallStresses(b, g0, { ...pipeWallLoads(d), pressurePa: 0 });

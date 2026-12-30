@@ -10,7 +10,7 @@ import {
   type ComparisonGroup,
   type ComparisonRow,
 } from "./flangeCodeComparison";
-import { downloadTextFile } from "./flangeDefaults";
+import { acceptedByRating, downloadTextFile } from "./flangeDefaults";
 import { FlangeReportCard } from "./FlangeReportCard";
 import type { FlangeDesign, FlangeUnits } from "../state/flangeTypes";
 import { useFlangeStore } from "../state/useFlangeStore";
@@ -132,7 +132,7 @@ export function FlangeCodePanel({ actions, design, report, contact, contactStale
         </table>
         {ruleVerdict === "fail" && rating === "pass" && (
           <p className="text-[10px] text-slate-400">
-            ASME VIII accepts a standard flange used within its rating without this calculation. External loads and changed dimensions still need it.
+            {design.entry && acceptedByRating(design.entry.standard)} External loads and changed dimensions still need the calculation.
           </p>
         )}
         <button type="button" onClick={() => downloadTextFile(`${design.fileName}_code_check.csv`, comparisonToCsv(groups, units))}

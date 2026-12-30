@@ -25,7 +25,10 @@ export type FlangeDimensionKey =
   | "hubLargeG1"
   | "hubLength"
   | "hubFillet"
-  | "boltHole";
+  | "boltHole"
+  | "flangeBore"
+  | "pipeEnd"
+  | "backWeld";
 
 /** Loads the piping puts on the joint, at the middle of the gasket face. */
 export interface PipingLoads {
@@ -223,6 +226,8 @@ export interface FlangeMaterialEntry {
   /** Specified minimum yield strength at room temperature. */
   yieldKsi: number;
   allowableKsi: number[];
+  /** Not from ASME II-D: where the allowable stress comes from, and the highest temperature it holds for. */
+  other?: { citation: string; maxC: number };
 }
 
 export interface BoltSizeRow {

@@ -9,6 +9,7 @@ import type {
   Part5SclLinearizedResult,
 } from "@g3d/core-contracts";
 import type { FlangeDesign, FlangeUnits } from "../state/flangeTypes";
+import { classLabel, STANDARD_LABELS } from "./flangeDefaults";
 import { gasketPressures, servicePressure3d, slipForces } from "./flangeGasketCheck";
 import { pipeWallCheck } from "./flangePiping";
 import { show, showLength, toShown, unitName } from "./flangeUnits";
@@ -86,6 +87,10 @@ const SCL_LABELS: Record<string, string> = {
   SCL_RING_AT_BORE: "Ring at the bore",
   SCL_SW_FILLET_THROAT: "Socket fillet weld throat",
   SCL_SW_ADJACENT_PIPE_WALL: "Pipe beside the socket weld",
+  SCL_SO_BACK_WELD_THROAT: "Weld behind the hub, throat",
+  SCL_SO_FRONT_WELD_THROAT: "Weld at the pipe end, throat",
+  SCL_SO_PIPE_AT_BACK_WELD: "Pipe beside the weld",
+  SCL_SO_HUB_AT_RING: "Hub at the ring",
 };
 export const sclLabel = (id: string): string => SCL_LABELS[id] ?? id.replace(/^SCL_/, "").replaceAll("_", " ").toLowerCase();
 
@@ -94,8 +99,8 @@ const linearizedMax = (s: Part5SclLinearizedResult) => Math.max(s.membranePlusBe
 /** Energy error above which the solver asks for a finer mesh. */
 export const MESH_ERROR_TARGET_PCT = 5;
 
-/** K_R of the rigidity rule 4.16.11 for integral flanges. J is the calculated rotation divided by it. */
-const RIGIDITY_ROTATION_DEG = 0.3;
+/** K_R of the rigidity rule 4.16.11, for loose and for integral flanges. J is the calculated rotation divided by it. */
+const rigidityRotationDeg = (report: FlangeViii2416Report): number => (report.designClass === "looseWithHub" ? 0.2 : 0.3);
 
 function feaRows(
   step: FlangeContactStepResult, stressPa: number | null, rangePa: number | null,
@@ -133,10 +138,12 @@ function gasketGroup(design: FlangeDesign, contact: FlangeContactStudyReport | n
       ? "The limits are those typed as the gasket maker's."
       : "The limits are examples, so there is no verdict. Type those of your gasket maker under Gasket and bolts, and confirm them there."} A leak rate is not calculated.`,
     rows: [
-      row("Seating: pressure after tightening", "Smallest seating stress", "MPa", p.tightened / 1e6, seatingMinPa / 1e6, "min"),
+      ...(seatingMinPa > 0 ? [row("Seating: pressure after tightening", "Smallest seating stress", "MPa", p.tightened / 1e6, seatingMinPa / 1e6, "min")] : []),
       ...(maxPa > 0 ? [row("Crushing: pressure after tightening", "Largest gasket stress", "MPa", p.tightened / 1e6, maxPa / 1e6)] : []),
-      row(`Tightness in service, ${relaxationPct} % bolt load lost`, "Force balance, smallest service stress", "MPa", p.service / 1e6, serviceMinPa / 1e6, "min"),
-      ...(contact
+      ...(serviceMinPa > 0
+        ? [row(`Tightness in service, ${relaxationPct} % bolt load lost`, "Force balance, smallest service stress", "MPa", p.service / 1e6, serviceMinPa / 1e6, "min")]
+        : []),
+      ...(contact && serviceMinPa > 0
         ? [row("Tightness in service, 3D model", "Mean over the gasket, same loss", "MPa", servicePressure3d(contact, design, relaxationPct) / 1e6, serviceMinPa / 1e6, "min")]
         : []),
       ...(slip
@@ -159,17 +166,18 @@ export function buildCodeComparison(
   const { externalAxialForceN, externalBendingMomentNm } = design.input416.loads;
   const pipingLoads = externalAxialForceN !== 0 || externalBendingMomentNm !== 0;
   const equivalent = "external_equivalent_pressure_pa" in pt ? pt.external_equivalent_pressure_pa / 1e6 : null;
+  const api = design.entry?.standard === "api6aType6b";
   // A flange that is not from a standard has no pressure-temperature rating.
   if (design.entry) groups.push({
     id: "rating",
-    title: `${design.entry.standard === "asmeB165Ed2020" ? "B16.5" : "B16.47"} pressure-temperature rating`,
+    title: `${STANDARD_LABELS[design.entry.standard].replace(/^ASME | Series A$/g, "")} pressure-temperature rating`,
     note: "reason" in pt
       ? pt.reason
       : pipingLoads
-        ? "The equivalent pressure of the axial force and the bending moment is a conservative estimate; shear and torsion are not in it. A joint above the rating can still pass the 4.16 check."
+        ? `${api ? "API publishes load charts for its flanges (TR 6AF, 6AF1 and 6AF2), which are not in this app. " : ""}The equivalent pressure of the axial force and the bending moment is a conservative estimate; shear and torsion are not in it. A joint above the rating can still pass the 4.16 check.`
         : undefined,
     rows: [
-      row("Design pressure", `Class ${design.entry.pressureClass}, Group ${design.flangeMaterial.entry.ptGroup}, ${show(design.input416.loads.designTemperatureC, "°C", units, 0)}`,
+      row("Design pressure", `${classLabel(design.entry.standard, design.entry.pressureClass)}, ${api ? design.flangeMaterial.label : `Group ${design.flangeMaterial.entry.ptGroup}`}, ${show(design.input416.loads.designTemperatureC, "°C", units, 0)}`,
         "MPa", design.pressurePa / 1e6, rated),
       ...(pipingLoads
         ? [row("Design pressure with piping loads", "P + 16 M / πG³ + 4 F / πG²", "MPa",
@@ -193,7 +201,8 @@ export function buildCodeComparison(
       row("Highest stress with the piping loads", "Hoop, and 320.2 along the pipe, ≤ S", "MPa", wall.stressPa / 1e6, wall.limitPa === null ? null : wall.limitPa / 1e6),
     ],
   });
-  if (design.totalBoltPreloadN > 0) groups.push(gasketGroup(design, contact));
+  const gasket = design.totalBoltPreloadN > 0 ? gasketGroup(design, contact) : null;
+  if (gasket && gasket.rows.length > 0) groups.push(gasket);
   if (contact) {
     const sHot = design.flangeMaterial.operating.basicAllowablePa;
     const sCold = design.flangeMaterial.ambient.basicAllowablePa;
@@ -243,13 +252,14 @@ export function buildRuleVersusFea(
     fea: step.full360BoltLoadN / 1e3,
     limit: null,
   }];
-  const hub = scl("SCL_WN_HUB_RING_JUNCTION");
+  const hub = scl("SCL_WN_HUB_RING_JUNCTION") ?? scl("SCL_SO_HUB_AT_RING");
   const ringHub = scl("SCL_RING_AT_HUB_OD");
   const ringBore = scl("SCL_RING_AT_BORE");
   if (hub) out.push({ label: "SH", unit: "MPa", rule: Math.abs(state.hubStressShPa) / 1e6, fea: Math.abs(hub.cylMbEndRrTtZzPa[2]) / 1e6, limit: limit("_SH") });
   if (ringHub) out.push({ label: "SR", unit: "MPa", rule: Math.abs(state.radialStressSrPa) / 1e6, fea: Math.abs(ringHub.cylMbStartRrTtZzPa[0]) / 1e6, limit: limit("_SR") });
   if (ringBore) out.push({ label: "ST", unit: "MPa", rule: Math.abs(state.tangentialStressStPa) / 1e6, fea: Math.abs(ringBore.cylMbStartRrTtZzPa[1]) / 1e6, limit: limit("_ST") });
-  out.push({ label: "Rotation", unit: "deg", rule: Math.abs(state.rigidityIndexJ) * RIGIDITY_ROTATION_DEG, fea: Math.abs(step.flangeRotationDeg), limit: RIGIDITY_ROTATION_DEG });
+  const most = rigidityRotationDeg(report);
+  out.push({ label: "Rotation", unit: "deg", rule: Math.abs(state.rigidityIndexJ) * most, fea: Math.abs(step.flangeRotationDeg), limit: most });
   return out;
 }
 

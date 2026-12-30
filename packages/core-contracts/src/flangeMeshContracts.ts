@@ -177,6 +177,8 @@ export interface FlangeOcctBrepRecipe {
   flangeProfileRz: RevolveVertexRz[];
   swPipeProfileRz: RevolveVertexRz[] | null;
   swFilletProfileRz: RevolveVertexRz[] | null;
+  /** Slip-on: the weld at the pipe end. */
+  frontFilletProfileRz: RevolveVertexRz[] | null;
   boltHoles: BoltHoleCylinderSpec[];
   meshSizesM: [number, number, number];
   gasketRadialBandM: [number, number];

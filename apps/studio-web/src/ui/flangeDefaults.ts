@@ -2,6 +2,8 @@ import type {
   FlangeMeshDensity,
   GasketContactLaw,
   GasketSpec416,
+  FlangeStandard,
+  FlangeType,
 } from "@g3d/core-contracts";
 
 export interface GasketPresetOption {
@@ -9,8 +11,25 @@ export interface GasketPresetOption {
   label: string;
   m: number;
   yPa: number;
+  /** An octagonal ring in a groove. */
+  ring?: true;
   law: GasketContactLaw;
 }
+
+/**
+ * An elastic steel ring wedged between two flanks at 23 degrees is about 25 GPa stiff along the flange axis, over
+ * its width and half of it as depth: 2 E sin² 23° times the flank area over the area of the ring from above. It
+ * yields while it is seated, so it is taken softer then. The bolts set the load in that step, not this number.
+ * The thickness is replaced by the width of the ring in its groove.
+ */
+const ringLaw = (m: number, yPa: number): GasketContactLaw => ({
+  thicknessM: 0.008,
+  loadingModulusPa: 5000.0e6,
+  unloadingModulusPa: 25000.0e6,
+  en13555UnloadingTable: null,
+  gasketFactorM: m,
+  minSeatingStressYPa: yPa,
+});
 
 export const GASKET_PRESET_OPTIONS: GasketPresetOption[] = [
   {
@@ -47,17 +66,19 @@ export const GASKET_PRESET_OPTIONS: GasketPresetOption[] = [
   },
   {
     id: "rtj_soft_iron",
-    label: "RTJ ring factors on the raised face (no groove)",
+    label: "Ring joint, octagonal type R, soft iron or low-carbon steel",
     m: 5.5,
     yPa: 124.1e6,
-    law: {
-      thicknessM: 0.008,
-      loadingModulusPa: 5000.0e6,
-      unloadingModulusPa: 15000.0e6,
-      en13555UnloadingTable: null,
-      gasketFactorM: 5.5,
-      minSeatingStressYPa: 124.1e6,
-    },
+    ring: true,
+    law: ringLaw(5.5, 124.1e6),
+  },
+  {
+    id: "rtj_stainless",
+    label: "Ring joint, octagonal type R, stainless steel",
+    m: 6.5,
+    yPa: 179.3e6,
+    ring: true,
+    law: ringLaw(6.5, 179.3e6),
   },
 ];
 
@@ -113,3 +134,22 @@ export const inches = (size: string) =>
     const [a, b = "1"] = part.split("/");
     return sum + Number(a) / Number(b);
   }, 0);
+
+export const FLANGE_TYPE_LABELS: Partial<Record<FlangeType, string>> = { weldNeck: "Weld neck", slipOn: "Slip-on", socketWeld: "Socket weld" };
+
+export const STANDARD_LABELS: Record<FlangeStandard, string> = {
+  asmeB165Ed2020: "ASME B16.5", asmeB1647SeriesAEd2020: "ASME B16.47 Series A", api6aType6b: "API 6A type 6B", custom: "Custom",
+};
+
+export const classLabel = (standard: FlangeStandard, pressureClass: number): string =>
+  standard === "api6aType6b" ? `${pressureClass} psi` : `Class ${pressureClass}`;
+
+/** Size and class of a standard flange, as it is usually named. */
+export const flangeName = (p: { standard: FlangeStandard; npsInch: string; pressureClass: number }): string =>
+  p.standard === "api6aType6b" ? `API 6B ${p.npsInch} in. ${p.pressureClass} psi` : `NPS ${p.npsInch} Class ${p.pressureClass}`;
+
+/** Who accepts a flange within its rating without the calculation of ASME VIII. */
+export const acceptedByRating = (standard: FlangeStandard): string =>
+  standard === "api6aType6b"
+    ? "API 6A accepts its flanges up to their rating, even where 4.16 gives less. Check that the code of your vessel or piping accepts API 6A flanges."
+    : "ASME VIII accepts a standard flange up to its rating, even where 4.16 gives less.";

@@ -13,6 +13,9 @@ const MEDIUM: Level["sizes"] = [0.06, 0.06, 0.1, 1.6];
 const PITCH_THIN = [level("standard", FINE), level("standard", MEDIUM), level("coarse", [0.12, 0.1, 0.12, 2.0])];
 const PITCH_THICK = [level("coarse", [0.12, 0.1, 0.12, 2.0]), level("coarse", [0.25, 0, 0, 3.0])];
 const SOCKET = [level("coarse", FINE), level("coarse", MEDIUM), level("coarse", null)];
+const SLIP_ON = [level("coarse", FINE), level("coarse", MEDIUM), level("coarse", [0.12, 0.1, 0.12, 2.0]), level("coarse", null)];
+/** The corners of a ring groove need small elements; the stresses away from it hardly change with them. */
+const RING_JOINT = [level("coarse", [0.06, 0.015, 0.1, 1.6]), level("coarse", [0.08, 0.025, 0.1, 1.8]), ...PITCH_THICK];
 /** A bending moment needs half the flange, which has many times the elements. */
 const HALF = [
   level("coarse", [0.25, 0, 0, 3.0]),
@@ -44,7 +47,10 @@ export async function automaticMesh(
 ): Promise<FlangeMeshConfig> {
   const with_ = (l: Level): FlangeMeshConfig =>
     ({ ...cfg, density: { preset: l.density }, localRefinement: refinement(cfg, l), meshBoltHoles: l.holes });
-  const pitch = cfg.geometry.flangeType === "socketWeld" ? SOCKET : cfg.geometry.ringThicknessTM < THIN_RING_M ? PITCH_THIN : PITCH_THICK;
+  const { flangeType } = cfg.geometry;
+  const pitch = flangeType === "socketWeld" ? SOCKET : flangeType === "slipOn" ? SLIP_ON
+    : cfg.geometry.ringThicknessTM < THIN_RING_M ? PITCH_THIN
+    : cfg.geometry.facing === "ringTypeJoint" ? RING_JOINT : PITCH_THICK;
   const { resolvedSector } = await actions.estimateMeshMemory(with_(level("coarse", null, false)));
   const [levels, most] = resolvedSector === "singleBoltHalfSector" ? [pitch, MAX_EQUATIONS.pitch] : [HALF, MAX_EQUATIONS.half];
   for (const l of levels) {

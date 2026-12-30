@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::flange_contact::{
-    add_pipe_cut_face_loads, compute_tri6_nodal_areas, FlangeContactError, FlangeContactStudyConfig,
-    GasketContactLaw, SymmetryFrame,
+    add_pipe_cut_face_loads, compute_tri6_nodal_areas, gasket_points, half_bolt_length_m, FlangeContactError,
+    FlangeContactStudyConfig, GasketContactLaw, SymmetryFrame,
 };
 use crate::flange_db::FlangeGeometrySpec;
 use crate::flange_mesh::{FlangeTet10Mesh, WETTED_FACE_REGION};
@@ -202,7 +202,7 @@ pub fn export_flange_calculix_deck(
             .find(|r| r.name == name)
             .ok_or_else(|| FlangeCcxError::MissingRegion(name.to_string()))
     };
-    let (gasket_nodes, _) = compute_tri6_nodal_areas(&mesh.node_coords_f64, get_reg("gasket_contact_band")?);
+    let (gasket, _) = gasket_points(mesh, &config.geometry).map_err(|e| FlangeCcxError::InvalidConfig(e.to_string()))?;
     let (bolt_nodes, bolt_area) = compute_tri6_nodal_areas(&mesh.node_coords_f64, get_reg("bolt_bearing_spots")?);
     get_reg("wetted_bore")?;
 
@@ -223,11 +223,11 @@ pub fn export_flange_calculix_deck(
     // One flange against the middle of the gasket: it squeezes half the gasket thickness.
     let gasket_depth_m = 0.5 * config.gasket_law.thickness_m;
     let k_gasket = config.gasket_law.loading_modulus_pa / gasket_depth_m;
-    for &(node, area) in &gasket_nodes {
-        springs.add_compression_only("E_GASKET", node, None, k_gasket * area, 0.0);
+    for p in &gasket {
+        let node = if let [(node, _)] = p.terms[..] { node } else { springs.add_combined_node(&p.terms) };
+        springs.add_compression_only("E_GASKET", node, None, k_gasket * p.area_m2, 0.0);
     }
-    let bolt_half_length =
-        config.geometry.ring_thickness_t_m + config.geometry.raised_face_height_m.max(0.0) + gasket_depth_m;
+    let bolt_half_length = half_bolt_length_m(&config.geometry, &config.gasket_law);
     let bolt_root_area = config.geometry.bolt_count as f64 * config.geometry.single_bolt_root_area_m2 * sec_frac;
     let k_bolt = config.bolt_youngs_modulus_pa * bolt_root_area / bolt_half_length.max(1e-4);
     let f_pre = config.total_bolt_preload_n * sec_frac;
@@ -237,6 +237,7 @@ pub fn export_flange_calculix_deck(
         springs.add_bolt(node, None, k_bolt * frac, f_pre * frac, Some(yield_n));
     }
     springs.write_model(&mut out);
+    let gasket_nodes: Vec<usize> = gasket.iter().map(|p| p.terms[0].0).collect();
     write_symmetry_constraints(&mut out, mesh, 0, &gasket_nodes)
         .map_err(|e| FlangeCcxError::InvalidConfig(e.to_string()))?;
     springs.write_model_boundary(&mut out);
@@ -335,7 +336,7 @@ pub(crate) fn write_symmetry_constraints(
     out: &mut String,
     mesh: &FlangeTet10Mesh,
     node_offset: usize,
-    gasket_nodes: &[(usize, f64)],
+    gasket_nodes: &[usize],
 ) -> Result<(), FlangeContactError> {
     let frame = SymmetryFrame::build(mesh, gasket_nodes)?;
     let mut fixed = String::new();
@@ -435,6 +436,8 @@ pub(crate) struct CcxSpringWriter {
     groups: BTreeMap<(&'static str, &'static str, String), Vec<[usize; 3]>>,
     equations: String,
     bolts: Vec<CcxBolt>,
+    /// Nodes that stand for a combination of others along z.
+    combined: Vec<usize>,
 }
 
 impl CcxSpringWriter {
@@ -446,6 +449,7 @@ impl CcxSpringWriter {
             groups: BTreeMap::new(),
             equations: String::new(),
             bolts: Vec::new(),
+            combined: Vec::new(),
         }
     }
 
@@ -468,6 +472,22 @@ impl CcxSpringWriter {
         let card = format!("*GAP, ELSET=@\n{gap_m:.8E}, 0.0, 0.0, 1.0, , {stiffness:.8E}, 1.0E-3\n");
         let other = b.map_or(self.ground_node, |b| b + 1);
         self.add_element(set, "GAPUNI", other, a + 1, card);
+    }
+
+    /// A new node whose displacement along z is `sum(dir . u)` over other nodes. Returns its 0-based number.
+    pub(crate) fn add_combined_node(&mut self, terms: &[(usize, [f64; 3])]) -> usize {
+        let id = self.next_node;
+        self.next_node += 1;
+        let parts: Vec<String> = terms
+            .iter()
+            .flat_map(|&(n, d)| (0..3).filter(move |&k| d[k].abs() > 1e-12).map(move |k| format!("{}, {}, {:.12E}", n + 1, k + 1, -d[k])))
+            .collect();
+        let _ = writeln!(self.equations, "*EQUATION\n{}\n{id}, 3, 1.0", parts.len() + 1);
+        for four in parts.chunks(4) {
+            let _ = writeln!(self.equations, "{}", four.join(", "));
+        }
+        self.combined.push(id);
+        id - 1
     }
 
     pub(crate) fn add_grounded_linear(&mut self, set: &'static str, node: usize, stiffness: f64) {
@@ -513,6 +533,12 @@ impl CcxSpringWriter {
         for b in &self.bolts {
             let _ = writeln!(out, "{}, 0.0, 0.0, 0.0", b.aux_node);
         }
+        if !self.combined.is_empty() {
+            let _ = writeln!(out, "*NODE, NSET=N_GASKET_AUX");
+            for n in &self.combined {
+                let _ = writeln!(out, "{n}, 0.0, 0.0, 0.0");
+            }
+        }
         for (k, ((set, kind, card), members)) in self.groups.iter().enumerate() {
             let group = format!("{set}_{}", k + 1);
             let _ = writeln!(out, "** {set}\n*ELEMENT, TYPE={kind}, ELSET={group}");
@@ -526,6 +552,9 @@ impl CcxSpringWriter {
 
     pub(crate) fn write_model_boundary(&self, out: &mut String) {
         let _ = writeln!(out, "*BOUNDARY\nN_GROUND, 1, 3, 0.0\nN_BOLT_AUX, 2, 2, 0.0");
+        if !self.combined.is_empty() {
+            let _ = writeln!(out, "N_GASKET_AUX, 1, 2, 0.0");
+        }
     }
 
     pub(crate) fn write_preload_step(&self, out: &mut String) {

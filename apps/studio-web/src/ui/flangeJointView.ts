@@ -1,4 +1,4 @@
-import { flangeBoltAngles, flangeProfile, type FlangeGeometrySpec, type GasketSpec416, type MeshBufferPayload } from "@g3d/core-contracts";
+import { flangeBoltAngles, flangeProfile, ringProfile, type FlangeGeometrySpec, type GasketSpec416, type MeshBufferPayload } from "@g3d/core-contracts";
 
 export interface JointPart {
   id: string;
@@ -146,8 +146,15 @@ function boltsMesh(g: FlangeGeometrySpec, middle: number): MeshBufferPayload {
   return s.build();
 }
 
-function gasketMesh(gasket: GasketSpec416, thickness: number): MeshBufferPayload {
+function gasketMesh(g: FlangeGeometrySpec, gasket: GasketSpec416, thickness: number): MeshBufferPayload {
   const s = new Surface();
+  const ring = ringProfile(g);
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    turned(s, [a.r, a.z], [b.r, b.z], 128);
+    s.line(circle(a.r, a.z, 128));
+  });
+  if (ring.length > 0) return s.build();
   const [ri, ro] = [0.5 * gasket.gasketIdM, 0.5 * gasket.gasketOdM];
   const corners: [number, number][] = [[ri, -thickness], [ro, -thickness], [ro, 0], [ri, 0]];
   corners.forEach((a, i) => {
@@ -159,11 +166,11 @@ function gasketMesh(gasket: GasketSpec416, thickness: number): MeshBufferPayload
 
 /** The whole joint for the 3D view: the flange with its face at z = 0, gasket, equal mating flange, studs and nuts. */
 export function buildJointParts(g: FlangeGeometrySpec, gasket: GasketSpec416, gasketThicknessM: number): JointPart[] {
-  const middle = -0.5 * gasketThicknessM;
+  const middle = -0.5 * (g.facing === "ringTypeJoint" && g.rtjGroove ? g.rtjGroove.flangeGapM : gasketThicknessM);
   return [
     { id: "__joint_flange", mesh: flangeMesh(g, null), colorHex: "#8fa3b8" },
     { id: "__joint_mating", mesh: flangeMesh(g, middle), colorHex: "#6f7f92" },
-    { id: "__joint_gasket", mesh: gasketMesh(gasket, gasketThicknessM), colorHex: "#d97706" },
+    { id: "__joint_gasket", mesh: gasketMesh(g, gasket, gasketThicknessM), colorHex: "#d97706" },
     { id: "__joint_bolts", mesh: boltsMesh(g, middle), colorHex: "#b8a15a" },
   ];
 }

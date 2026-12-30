@@ -11,7 +11,7 @@ use crate::flange_ccx_export::{
 };
 use crate::flange_contact::{solve_flange_2step_contact, FlangeContactStudyConfig};
 use crate::flange_db::{
-    list_catalog_presets, list_pt_ratings, lookup_asme_bolt_spec_si, lookup_pipe_wall_m, rated_working_pressure_pa, resolve_catalog_flange_for_wall, FlangeCustomOverrides,
+    list_catalog_presets, list_pt_ratings, lookup_asme_bolt_spec_si, lookup_pipe_wall_m, pipe_size_of_api_size, rated_working_pressure_pa, resolve_catalog_flange_for_wall, FlangeCustomOverrides,
     FlangeStandard, FlangeType, PipeSchedule,
 };
 use crate::flange_mesh::{
@@ -168,7 +168,7 @@ pub fn resolve_catalog_flange_wasm(req_js: JsValue) -> Result<JsValue, JsValue> 
         .map_err(|e| JsValue::from_str(&format!("Invalid ResolveCatalogFlangeRequest: {e}")))?;
     let wall_m = match req.pipe_wall_m {
         Some(wall_m) => Ok(wall_m),
-        None => lookup_pipe_wall_m(&req.nps_inch, req.pipe_schedule),
+        None => lookup_pipe_wall_m(pipe_size_of_api_size(&req.nps_inch), req.pipe_schedule),
     };
     let spec = wall_m
         .and_then(|wall_m| {

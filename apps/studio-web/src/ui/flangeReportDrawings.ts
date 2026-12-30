@@ -1,15 +1,16 @@
+import { flangeBoreM, grooveProfile, hubOutsideM, ringProfile, slipOnFrontLegM } from "@g3d/core-contracts";
 import type { FlangeContactStepResult, FlangeGeometrySpec, FlangeTet10Mesh, GasketSpec416 } from "@g3d/core-contracts";
 
 const n = (v: number) => v.toFixed(2);
 
-/** Half section of a weld neck flange, to scale, with the dimensions of the calculation. */
+/** Half section of a weld neck or slip-on flange, to scale, with the dimensions of the calculation. */
 export function sectionDrawing(g: FlangeGeometrySpec, gasket: GasketSpec416): string {
   const mm = 1e3;
   const [ri, ra, rc] = [g.boreDiameterBM, g.outsideDiameterAM, g.boltCircleCM].map((d) => 0.5 * d * mm);
   const [t, h, g0, g1, face, hole] =
     [g.ringThicknessTM, g.hubLengthHM, g.hubSmallG0M, g.hubLargeG1M, g.raisedFaceHeightM, g.boltHoleDiaM].map((v) => v * mm);
   const [gi, go, rf] = [gasket.gasketIdM, gasket.gasketOdM, g.raisedFaceOdM].map((d) => 0.5 * d * mm);
-  const stub = 0.35 * (t + h);
+  const stub = 0.35 * (t + h) + (g.flangeType === "slipOn" ? (g.socketFilletLegM ?? 0) * mm : 0);
   const height = face + t + h + stub;
   // The pictures are drawn in pixels, so text and line widths do not follow the size of the flange.
   const scale = Math.min(330 / (ra - ri), 260 / height);
@@ -21,7 +22,21 @@ export function sectionDrawing(g: FlangeGeometrySpec, gasket: GasketSpec416): st
   const fillet = Math.min(g.hubFilletRadiusM * mm, 0.5 * h, 0.5 * (ra - ri - g1));
   const end = back + h + stub;
   const slope = (g1 - g0) / h;
-  const body = `M${n(x(ri))},${n(y(0))} L${at([[rf, 0]])} L${at([[rf, face]])} L${at([[ra, face]])} L${at([[ra, back]])} L${at([[ri + g1 + fillet, back]])} ` +
+  const slipOn = g.flangeType === "slipOn";
+  const [bore, hub] = [flangeBoreM(g), hubOutsideM(g)].map((d) => 0.5 * d * mm);
+  const od = ri + g0;
+  const poly = (points: [number, number][]) => `M${points.map((p) => at([p])).join(" L")} Z`;
+  const [pipeEnd, leg, front] = [g.socketAxialGapM ?? 0, g.socketFilletLegM ?? 0, slipOnFrontLegM(g)].map((v) => v * mm);
+  // Flange, pipe and the two welds, each with its own outline.
+  const slipOnBody = () => [
+    poly([[bore, 0], [rf, 0], [rf, face], [ra, face], [ra, back], [hub, back], [hub, back + h], [bore, back + h]]),
+    poly([[ri, pipeEnd], [od, pipeEnd], [od, end], [ri, end]]),
+  ].join(" ");
+  const welds = () => [
+    poly([[od, back + h], [Math.min(od + leg, hub), back + h], [od, back + h + leg]]),
+    poly([[bore, pipeEnd], [od - front, pipeEnd], [bore, pipeEnd - front]]),
+  ].join(" ");
+  const body = slipOn ? slipOnBody() : `M${n(x(ri))},${n(y(0))} ${grooveProfile(g).map((p) => `L${at([[p.r * mm, p.z * mm]])} `).join("")}L${at([[rf, 0]])} L${at([[rf, face]])} L${at([[ra, face]])} L${at([[ra, back]])} L${at([[ri + g1 + fillet, back]])} ` +
     `Q${at([[ri + g1, back]])} ${at([[ri + g1 - slope * fillet, back + fillet]])} L${at([[ri + g0, back + h]])} L${at([[ri + g0, end]])} L${at([[ri, end]])} Z`;
   const line = (r1: number, z1: number, r2: number, z2: number, cls = "thin") =>
     `<line x1="${n(x(r1))}" y1="${n(y(z1))}" x2="${n(x(r2))}" y2="${n(y(z2))}" class="${cls}"/>`;
@@ -30,8 +45,9 @@ export function sectionDrawing(g: FlangeGeometrySpec, gasket: GasketSpec416): st
   const along = (px: number, r: number, z1: number, z2: number, label: string, side: "start" | "end") =>
     `<path class="dim" d="M${n(px)},${n(y(z1))} V${n(y(z2))}"/><path class="thin" d="M${n(x(r))},${n(y(z1))} H${n(px)} M${n(x(r))},${n(y(z2))} H${n(px)}"/>` +
     text(px + (side === "start" ? 7 : -7), 0.5 * (y(z1) + y(z2)) + 4, label, side);
+  const ring = ringProfile(g);
   /** Diameter, given at its radius below the face. */
-  const diameters: [r: number, label: string][] = [[ri, "B"], [gi, "gasket inside"], [go, "gasket outside"], [rc, "C"], [ra, "A"]];
+  const diameters: [r: number, label: string][] = [[slipOn ? bore : ri, "B"], ...(ring.length > 0 ? [[0.5 * (gi + go), "P (ring pitch)"]] as [number, string][] : [[gi, "gasket inside"], [go, "gasket outside"]] as [number, string][]), [rc, "C"], [ra, "A"]];
   const foot = y(0);
   const below = diameters.map(([r, label], i) => {
     const level = foot + 26 + 17 * i;
@@ -42,14 +58,16 @@ export function sectionDrawing(g: FlangeGeometrySpec, gasket: GasketSpec416): st
   return `<svg viewBox="0 0 600 ${n(foot + 104)}" role="img" aria-label="Half section of the flange, to scale">
 <defs><pattern id="cut" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#64748b" stroke-width="0.7"/></pattern>
 <marker id="tip" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L8,4 L0,7 Z" fill="#0f172a"/></marker></defs>
-<path d="${body}" fill="url(#cut)" stroke="#0f172a" stroke-width="1.4"/>
+<path d="${body}" fill="url(#cut)" stroke="#0f172a" stroke-width="1.4"/>${slipOn ? `<path d="${welds()}" fill="#0f172a"/>` : ""}
 <rect x="${n(x(rc - hole / 2))}" y="${n(y(back))}" width="${n(hole * scale)}" height="${n(t * scale)}" fill="#fff" stroke="#0f172a"/>
 ${line(rc, back + 0.25 * t, rc, face - 0.25 * t, "axis")}
-<rect x="${n(x(gi))}" y="${n(foot)}" width="${n((go - gi) * scale)}" height="6" fill="#d97706" stroke="#92400e"/>
+${ring.length > 0
+    ? `<path d="${poly(ring.map((p) => [p.r * mm, p.z * mm]))}" fill="#d97706" stroke="#92400e"/>`
+    : `<rect x="${n(x(gi))}" y="${n(foot)}" width="${n((go - gi) * scale)}" height="6" fill="#d97706" stroke="#92400e"/>`}
 ${along(x(ra) + 24, ra, face, back, "t", "start")}
-${along(x(ra) + 60, ri + g0, back, back + h, "h", "start")}
-${across(back + h + 0.5 * stub, ri, ri + g0, "g0")}
-${across(back + Math.min(1.3 * fillet, 0.35 * h), ri, ri + g1, "g1")}
+${along(x(ra) + 60, slipOn ? hub : ri + g0, back, back + h, "h", "start")}
+${across(back + h + (slipOn ? leg : 0) + 0.5 * (stub - (slipOn ? leg : 0)), ri, od, slipOn ? "pipe wall" : "g0")}
+${slipOn ? across(back + 0.5 * h, bore, hub, "g0 = g1") : across(back + Math.min(1.3 * fillet, 0.35 * h), ri, ri + g1, "g1")}
 ${below}
 </svg>`;
 }
