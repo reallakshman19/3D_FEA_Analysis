@@ -1,5 +1,6 @@
 import {nominalYieldPa,studyTargetMaterial} from "./materialLibrary";
-import {bucklingMethodLabel,analysisInputSha,analysisMeshSha,engineeringFreshness,normalizeAnalysisStudy,type Freshness} from "@g3d/core-contracts";
+import {shoeLoadReport} from "./shoeLoadReport";
+import {shoeResultKey,bucklingMethodLabel,analysisInputSha,analysisMeshSha,engineeringFreshness,normalizeAnalysisStudy,type Freshness} from "@g3d/core-contracts";
 import type {
   FeaResultPayload,
   FeaStudySpec,
@@ -154,7 +155,7 @@ export function buildEngineeringReportHtml(input: EngineeringReportInput): strin
   </table>` : ""}
 
   ${staticResult?.trunnionHotspotResult&&staticResult.trunnionHotspotResult.key===JSON.stringify(study.trunnionHotspot)?`<h2>3C. Provisional signed trunnion hot spots (${esc(staticResult.trunnionHotspotResult.method)})</h2><table><tr><th>Point</th><th>0.4t MPa</th><th>1.0t MPa</th><th>Toe MPa</th></tr>${staticResult.trunnionHotspotResult.rows.map(q=>`<tr><td>${esc(q.location)}</td>${q.samples.map(s=>`<td>${s?.stressMpa.toFixed(5)??"Held"}</td>`).join("")}<td>${q.hotSpotMpa?.toFixed(5)??"Held"}</td></tr>`).join("")}</table>`:""}
-  ${staticResult?.shoeStudyResult&&staticResult.shoeStudyResult.key===JSON.stringify(study.shoeStudy)?`<h2>3D. Provisional signed shoe hot spots (${esc(staticResult.shoeStudyResult.method)})</h2><p>Directional movement ${staticResult.shoeStudyResult.movementUm.toFixed(6)} um; no weld-resolved qualification. Missing physical reference stations remain held.</p><table><tr><th>Point</th><th>0.4t MPa</th><th>1.0t MPa</th><th>Total toe MPa</th><th>Local toe MPa</th><th>Local section MPa</th></tr>${(staticResult.shoeStudyResult.hotSpots??[]).map(r=>`<tr><td>${esc(r.id+" "+r.face)}</td>${r.samples.map(s=>`<td>${s?.stressMpa.toFixed(6)??"Held"}${s?.surfaceGapM!==undefined?` (gap ${(s.surfaceGapM*1000).toFixed(4)} mm)`:""}</td>`).join("")}<td>${r.hotSpotMpa?.toFixed(6)??"Held"}</td><td>${r.localHotSpotMpa?.toFixed(6)??"Held"}</td><td>${r.sectionLocalMpa?.toFixed(6)??"Held"}</td></tr>`).join("")}</table>`:""}
+  ${staticResult?.shoeStudyResult&&staticResult.shoeStudyResult.key===shoeResultKey(study)?`<h2>3D. Provisional signed shoe hot spots (${esc(staticResult.shoeStudyResult.method)})</h2>${shoeLoadReport(study.shoeStudy,staticResult.shoeStudyResult)}<p>No weld-resolved qualification. Missing physical reference stations remain held.</p><table><tr><th>Point</th><th>0.4t MPa</th><th>1.0t MPa</th><th>Total toe MPa</th><th>Local toe MPa</th><th>Local section MPa</th></tr>${(staticResult.shoeStudyResult.hotSpots??[]).map(r=>`<tr><td>${esc(r.id+" "+r.face)}</td>${r.samples.map(s=>`<td>${s?.stressMpa.toFixed(6)??"Held"}${s?.surfaceGapM!==undefined?` (gap ${(s.surfaceGapM*1000).toFixed(4)} mm)`:""}</td>`).join("")}<td>${r.hotSpotMpa?.toFixed(6)??"Held"}</td><td>${r.localHotSpotMpa?.toFixed(6)??"Held"}</td><td>${r.sectionLocalMpa?.toFixed(6)??"Held"}</td></tr>`).join("")}</table>`:""}
   ${modalResult ? `<h2>4. ${modalResult.buckling?"Linear buckling, "+esc(bucklingMethodLabel(modalResult.buckling)):"Natural Frequencies &amp; Effective Modal Mass"}</h2>
   <table>
     ${modalResult.buckling?"<tr><th>Mode</th><th>Critical pressure (MPa)</th><th>Load factor</th><th>Lobes / eigen residual</th></tr>":"<tr><th>Mode</th><th>Frequency (Hz)</th><th>Angular Freq (rad/s)</th><th>Effective Mass Ratio (X / Y / Z)</th></tr>"}

@@ -87,7 +87,8 @@ export function convergenceMetrics(result:FeaResultPayload):ConvergenceMetric[]{
  const put=(id:string,unit:string,value:number|null|undefined,origin:string)=>{if(value!=null&&Number.isFinite(value))rows.push({id,unit,value,origin});};
  put("max displacement (diagnostic)","m",result.maxDisplacementM,"global-magnitude");
  if(result.branchFlexResult)put("branch/trunnion flexibility k","",result.branchFlexResult.flexibilityK,result.branchFlexResult.key);
- if(result.shoeStudyResult)put("shoe movement","µm",result.shoeStudyResult.movementUm,result.shoeStudyResult.key);
+ if(result.shoeStudyResult?.movementUm)put("shoe movement","µm",result.shoeStudyResult.movementUm,result.shoeStudyResult.key);
+ if(result.shoeStudyResult?.rotationUrad)put("shoe rotation","µrad",result.shoeStudyResult.rotationUrad,result.shoeStudyResult.key);
  for(const r of result.trunnionHotspotResult?.rows??[])put(`trunnion ${r.location} ${r.direction}`,"MPa",r.hotSpotMpa,
    JSON.stringify([result.trunnionHotspotResult?.key,result.trunnionHotspotResult?.method,r.samples.map(s=>s?.recoveryMethod??null)]));
  for(const r of result.wrcPhysicalStations?.rows??[]){

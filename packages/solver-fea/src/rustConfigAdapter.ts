@@ -1,7 +1,7 @@
 import {buildBearingConfig} from "./bearingConfig";
 import {harmonicAxialDatum,harmonicPressureConfig} from "./harmonicCylinderConfig";
 import {cylindricalConstraint} from "./cylindricalConstraint";
-import {crossVec3,subVec3,normalOffsetEllipseDistance,cylinderBucklingPressure} from "@g3d/core-contracts";
+import {SHOE_FORCE_ID,SHOE_MOMENT_ID,crossVec3,subVec3,normalOffsetEllipseDistance,cylinderBucklingPressure} from "@g3d/core-contracts";
 import type {
   FeaStudySpec,
   Generic3dDocument,
@@ -196,7 +196,7 @@ export function buildRustSolveConfig(
     if(l.id==="harmonic_cylinder_pressure"){if(groups.length!==1||l.kind!=="pressure")throw Error("Harmonic pressure needs one qualified cylinder");loads.push(harmonicPressureConfig(study,groups[0],mesh));continue;}
     const { surface_tris, nodes_per_tri } = requireSurfaceTriangles(groups, mesh, load);
     if (l.kind === "pressure") loads.push({ kind: "pressure", surface_tris, nodes_per_tri, pressure_pa: l.pressurePa });
-    else if(l.kind==="force"&&study.shoeStudy&&l.id==="shoe_source_force"&&groups[0]?.qualifiedShoeFootprint){
+    else if(l.kind==="force"&&study.shoeStudy&&l.id===SHOE_FORCE_ID&&groups[0]?.qualifiedShoeFootprint){
       const g=groups[0].qualifiedShoeFootprint,r=g.sourcePoint.map((v,k)=>v-g.centroid[k]),f=l.vectorN;
       loads.push({kind:"force_and_moment",surface_tris,nodes_per_tri,force_n:f,moment_nm:[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]]});
     } else if (l.kind === "force") loads.push({ kind: "total_face_force", surface_tris, nodes_per_tri, force_n: l.vectorN });
@@ -239,6 +239,19 @@ function collectEdgeSegments(groups: readonly PhysicalGroupSet[]): number[] {
   return segs;
 }
 
+/** The solver spreads a moment as forces along the loaded edges. Forces on one straight
+ * line have no moment about that line, and it would be dropped without a word. */
+function assertEdgeCarriesMoment(segments: readonly number[], xyz: Float64Array, moment: Vec3, load: string): void {
+  const size = Math.hypot(...moment), at = (i: number): Vec3 => [xyz[3 * i], xyz[3 * i + 1], xyz[3 * i + 2]];
+  if (!(size > 0) || !segments.length) return;
+  const from = at(segments[0]);
+  let far: Vec3 = [0, 0, 0];
+  for (const i of segments) { const d = subVec3(at(i), from); if (Math.hypot(...d) > Math.hypot(...far)) far = d; }
+  const length = Math.hypot(...far), line = far.map(v => v / length) as Vec3;
+  if (segments.some(i => Math.hypot(...crossVec3(line, subVec3(at(i), from))) > 1e-6 * length)) return;
+  if (Math.abs(line.reduce((s, v, k) => s + v * moment[k], 0)) > 1e-9 * size) throw new Error(`${load} turns a single straight shell edge about itself, which shell FE cannot carry. Use 3D Solid Tet10.`);
+}
+
 export function buildRustGeneralShellConfig(
   doc: Generic3dDocument,
   study: FeaStudySpec,
@@ -276,6 +289,7 @@ export function buildRustGeneralShellConfig(
       } else {
         const footprint=groups.find(g=>g.qualifiedFootprint)?.qualifiedFootprint;
         if(footprint&&groups.length!==1)throw Error("Equivalent footprint wrench requires a single explicit target.");
+        if(!usesSurface&&l.id===SHOE_MOMENT_ID)assertEdgeCarriesMoment(edge_segments,mesh.nodeCoordsF64,l.momentNm,load);
         const delta=footprint?crossVec3(subVec3(footprint.tipCenter,footprint.centroid),l.forceN):[0,0,0];
         loads.push({ kind: "force_and_moment", surface_tris, edge_segments, force_n: l.forceN, moment_nm: l.momentNm.map((m,i)=>m+delta[i]) });
       }

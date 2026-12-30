@@ -56,7 +56,7 @@ describe("Solid weld beads",()=>{
   expect(err({...two(true),padArcWidthM:.13})).toMatch(/runs off the pad/);
  });
  it("is refused by the shell, Tet4 and the quarter-model export, and accepted by Tet10",async()=>{
-  const run=(shoe:ShoeDimensions,formulation:string,elementOrder=2)=>{const d=build(shoe),study={id:"s",name:"s",analysisType:"linear_static",targetNodeIds:["shoe"],...shoeSetup(d.nodes.shoe,"toward",1000),meshSettings:{preset:"draft",elementOrder,curvatureRefinement:true,formulation}} as unknown as FeaStudySpec;
+  const run=(shoe:ShoeDimensions,formulation:string,elementOrder=2)=>{const d=build(shoe),study={id:"s",name:"s",analysisType:"linear_static",targetNodeIds:["shoe"],...shoeSetup(d.nodes.shoe,{W:1000}),meshSettings:{preset:"draft",elementOrder,curvatureRefinement:true,formulation}} as unknown as FeaStudySpec;
    return createSimulationBridge({exportBRep:vi.fn(async()=>{throw Error("REACHED CAD EXPORT");})} as unknown as SolidKernelPort).runStudy(d,study,()=>{});};
   const beads=setShoeBeads(two(true),true);
   await expect(run(beads,"shell_5dof")).rejects.toThrow(/solid weld beads/);await expect(run(beads,"tet10",1)).rejects.toThrow(/requires Tet10/);await expect(run(beads,"tet10")).rejects.toThrow("REACHED");
@@ -132,8 +132,8 @@ describe("CalculiX reference for new layouts",()=>{
   const out=shoeBenchmarkRows(profile(two(true)),{direction:"across",forceN:2500},"shell",{movementUm:2.5*ref*1.1,hotSpots:[]},steel)!;
   expect(out.rows).toHaveLength(1);expect(out.rows[0].reference).toBeCloseTo(2.5*ref,9);expect(out.rows[0].differencePct).toBeCloseTo(10,6);
  });
- it("holds a converged reference for every new layout, model and direction",()=>{
-  const all=Object.entries(SHOE_PARTS_REFERENCE.results as unknown as Record<string,{movementUm:number[]}>);expect(all).toHaveLength(3*2*3);
-  for(const [,r] of all){expect(r.movementUm[0]).toBeGreaterThan(0);expect(r.movementUm[1]).toBeLessThan(2);}
+ it("holds a converged reference for every new layout, model, force and moment",()=>{
+  const all=Object.entries(SHOE_PARTS_REFERENCE.results as unknown as Record<string,{movementUm?:number[];rotationUrad?:number[]}>);expect(all).toHaveLength(3*2*6);
+  for(const [,r] of all){const v=(r.movementUm??r.rotationUrad)!;expect(v[0]).toBeGreaterThan(0);expect(v[1]).toBeLessThan(2);}
  });
 });

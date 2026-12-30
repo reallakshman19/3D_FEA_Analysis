@@ -13,6 +13,7 @@ export * from "./shellStressLayers";
 export * from "./radialThermal";
 export * from "./shoeTypes";
 export * from "./shoeSpec";
+export * from "./shoeLoads";
 export * from "./shoeArrangement";
 export * from "./shoeParts";
 export * from "./shoeWelds";

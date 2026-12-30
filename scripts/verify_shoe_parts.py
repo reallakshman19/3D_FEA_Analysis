@@ -9,8 +9,12 @@ from verify_nx07_browser import get_receipt, open_app
 from verify_nx_browser import Handler
 
 LAYOUTS = {"2W1G": ("two-webs", False), "2W1G-pad": ("two-webs", True), "4W1G-pad": ("J", True)}
-DIRECTIONS = ["toward", "along", "across"]
+LOAD_LABELS = {"toward": "W toward pipe (N)", "along": "WL along pipe (N)", "across": "WC across pipe (N)", "ML": "ML tilt along (N·m)", "MC": "MC tilt across (N·m)", "MT": "MT twist (N·m)"}
+DIRECTIONS = list(LOAD_LABELS)   # one force of 1 kN or one moment of 100 N·m at a time
 MOVEMENT_PCT = {"shell_5dof": 6, "tet10": 5}
+# The CalculiX S8R model is soft in twist (one web: 1905 µrad against 1058 for its own solid model
+# and 1075 here), so the shell limit for rotations is wider. A finer mesh does not change the gap.
+ROTATION_PCT = {"shell_5dof": 8, "tet10": 5}
 HOTSPOT_PCT = {"shell_5dof": 25, "tet10": 35}   # stations carrying at least half of the case maximum
 
 
@@ -31,11 +35,11 @@ def solve(p, form, direction, path, sizes):
     if sizes:
         p.get_by_label("Mesh density preset").select_option("custom")
         for label, v in zip(("Min size (mm)", "Max size (mm)", "Junction size (mm)"), sizes): p.get_by_label(label, exact=True).fill(str(v))
-    p.get_by_label("Shoe load direction").select_option(direction)
+    for k, label in LOAD_LABELS.items(): p.get_by_label(label, exact=True).fill(("100" if k.startswith("M") else "1000") if k == direction else "0")
     p.get_by_role("button", name="Apply shoe load and rigid base").click()
     button = p.get_by_role("button", name="Solve Shell FE" if form == "shell_5dof" else "Mesh & Solve", exact=True)
     start = time.monotonic(); button.click(); expect(button).to_be_enabled(timeout=300000)
-    moved = p.get_by_text("Directional movement:"); expect(moved).to_be_visible(timeout=10000)
+    moved = p.get_by_text("Shoe base at the load point"); expect(moved).to_be_visible(timeout=10000)
     summary = p.get_by_text("Signed stress stations"); expect(summary).to_be_visible(); summary.click()
     r = get_receipt(p, "Export signed station receipt (.JSON)", path)["result"]; summary.click()
     r["elapsedSeconds"] = round(time.monotonic() - start, 1); return r
@@ -60,7 +64,7 @@ def main():
                 held = [h["id"] for h in r["hotSpots"] if h["hotSpotMpa"] is None]; top = max(abs(q["reference"]) for q in b["rows"][1:])
                 print(f"{name} {args.form} {direction} {r['elapsedSeconds']}s stations {len(r['hotSpots'])-len(held)}/{len(r['hotSpots'])}", flush=True)
                 for q in b["rows"]:
-                    first = q["unit"] != "MPa"; limit = MOVEMENT_PCT[args.form] if first else HOTSPOT_PCT[args.form] if abs(q["reference"]) >= .5 * top else None
+                    first = q["unit"] != "MPa"; limit = (ROTATION_PCT if q["unit"] == "µrad" else MOVEMENT_PCT)[args.form] if first else HOTSPOT_PCT[args.form] if abs(q["reference"]) >= .5 * top else None
                     bad = limit is not None and abs(q["differencePct"]) > limit
                     print(f"   {q['label']:52s} {q['value']:9.4f} {q['reference']:9.4f} {q['unit']:3s} {q['differencePct']:+7.1f}%  (reference mesh {q['meshChangePct']:.1f}%){'  OVER LIMIT' if bad else ''}", flush=True)
                     if bad: failures.append(f"{name} {direction} {q['label']}: {q['differencePct']:.1f}%")

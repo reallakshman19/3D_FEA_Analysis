@@ -1,5 +1,6 @@
 import type {Vec3} from "./math3d";
 import {parseShoeParts} from "./shoeParts";
+import type {ShoeLoadCase,ShoeLoads} from "./shoeLoads";
 import type {ShoeDimensions} from "./shoeTypes";
 export interface ShoeMeshProfile{dimensions:ShoeDimensions;innerRadiusM:number;hostThicknessM:number;lengthM:number;origin:Vec3;axis:Vec3;up:Vec3;transverse:Vec3}
 export function parseShoe(value:unknown):ShoeDimensions{
@@ -21,9 +22,14 @@ export function parseShoeWeldStationPlan(value:unknown):ShoeWeldStation[]{
   ids.add(r.id);return {id:r.id,plateIndex:r.plateIndex,edge:r.edge,component:r.component,sign:r.sign,toeXM:r.toeXM,toeArcM:r.toeArcM};
  });
 }
-export interface ShoeStudySettings{geometryKey:string;direction:"toward"|"along"|"across";forceN:number;unitDirection:Vec3;stationPlan?:ShoeWeldStation[]}
+/** `direction` names a single force or moment, or "combined". `forceN` is that force
+ * with its sign, or the size of the resultant; `unitDirection` is where movement is measured. */
+export interface ShoeStudySettings{geometryKey:string;direction:ShoeLoadCase|"combined";forceN:number;unitDirection:Vec3;loads?:ShoeLoads;stationPlan?:ShoeWeldStation[]}
+/** Rigid motion of the shoe base at the load point, in the loads' own directions.
+ * A rotation is null where the base is a single line and cannot show it. */
+export interface ShoeBaseMotion{towardUm:number;alongUm:number;acrossUm:number;tiltAlongUrad:number|null;tiltAcrossUrad:number|null;twistUrad:number|null}
 export interface ShoeBenchmarkRow{label:string;unit:string;value:number;reference:number;differencePct:number;meshChangePct:number}
-export interface ShoeStudyResult{movementUm:number;key:string;method:string;benchmark?:{id:string;rows:ShoeBenchmarkRow[]};hotSpots?:Array<{id:string;face:string;station?:ShoeWeldStation;localHotSpotMpa?:number|null;sectionLocalMpa?:number|null;samples:Array<{distanceM:number;stressMpa:number;localStressMpa?:number;beamStressMpa?:number;pointM?:Vec3;surfaceGapM?:number}|null>;hotSpotMpa:number|null}>}
+export interface ShoeStudyResult{movementUm:number;key:string;method:string;/** Turn about the applied moment, when there is one. */rotationUrad?:number;base?:ShoeBaseMotion;/** Loads or supports differ from what the shoe panel applied. */setupChanged?:boolean;benchmark?:{id:string;rows:ShoeBenchmarkRow[]};hotSpots?:Array<{id:string;face:string;station?:ShoeWeldStation;localHotSpotMpa?:number|null;sectionLocalMpa?:number|null;samples:Array<{distanceM:number;stressMpa:number;localStressMpa?:number;beamStressMpa?:number;pointM?:Vec3;surfaceGapM?:number}|null>;hotSpotMpa:number|null}>}
 
 /** Physical outer-pad gusset toe, W source quarter-model station. No weld bead
  * is modelled; the weld leg only offsets the extrapolation datum. */

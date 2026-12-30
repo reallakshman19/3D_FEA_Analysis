@@ -17,7 +17,7 @@ const part=(d:Generic3dDocument,id:string)=>d.nodes[id] as PrimitiveNode;
 const move=(d:Generic3dDocument,id:string,z:number)=>{const n=part(d,id);d.nodes[id]={...n,transform:{...n.transform,position:[n.transform.position[0],n.transform.position[1],z]}};};
 function study(d:Generic3dDocument,formulation:"shell_5dof"|"tet10",withShoeSetup=true):FeaStudySpec{
  return {id:"s",name:"Static",analysisType:"linear_static",targetNodeIds:["shoe"],constraints:[],loads:[],
-  meshSettings:{preset:"draft",elementOrder:2,curvatureRefinement:true,formulation},...(withShoeSetup?shoeSetup(d.nodes.shoe,"toward",1000):{})} as unknown as FeaStudySpec;
+  meshSettings:{preset:"draft",elementOrder:2,curvatureRefinement:true,formulation},...(withShoeSetup?shoeSetup(d.nodes.shoe,{W:1000}):{})} as unknown as FeaStudySpec;
 }
 /** The CAD export is the first step after the guards, so reaching it means "accepted". */
 function run(d:Generic3dDocument,s:FeaStudySpec){

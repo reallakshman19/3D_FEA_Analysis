@@ -1,8 +1,9 @@
-import {shoeBenchmarkRows,type FeaResultPayload,type ShoeMeshProfile,type ShoeStudyResult,type ShoeStudySettings,type VolumeMeshPayload} from "@g3d/core-contracts";
+import {shoeBaseLoads,shoeBenchmarkRows,shoeResultKey,shoeSetupIntact,type FeaStudySpec,type FeaResultPayload,type ShoeMeshProfile,type ShoeStudyResult,type ShoeStudySettings,type VolumeMeshPayload} from "@g3d/core-contracts";
 import {shoeMethodLabel} from "./shoeRoute";
-/** Movement of the rigid shoe base along the load, weld stress stations and, when
- * one exists for exactly this shoe, the independent CalculiX comparison. */
-export async function shoeStudyResult(p:ShoeMeshProfile|undefined,s:ShoeStudySettings,mesh:VolumeMeshPayload,result:FeaResultPayload,shell:boolean,material?:{youngsModulusPa:number;poissonsRatio:number}):Promise<ShoeStudyResult>{
+/** Movement and turn of the rigid shoe base, weld stress stations and, when one exists
+ * for exactly this shoe and this single load, the independent CalculiX comparison. */
+export async function shoeStudyResult(p:ShoeMeshProfile|undefined,study:Pick<FeaStudySpec,"loads"|"constraints">&{shoeStudy?:ShoeStudySettings},mesh:VolumeMeshPayload,result:FeaResultPayload,shell:boolean,material?:{youngsModulusPa:number;poissonsRatio:number}):Promise<ShoeStudyResult>{
+ const s=study.shoeStudy;if(!s)throw Error("Missing shoe load setup.");
  const g=mesh.physicalGroups.find(g=>g.name==="face_950003");if(!g?.nodeIndices.length)throw Error("Missing rigid shoe base.");
  const u=result.nodalDisplacementF32,disp=(i:number)=>s.unitDirection.reduce((sum,v,k)=>sum+v*u[3*i+k],0);let m=0,weight=0;
  if(p?.dimensions.arrangement&&g.edgeSegments?.length){
@@ -11,6 +12,11 @@ export async function shoeStudyResult(p:ShoeMeshProfile|undefined,s:ShoeStudySet
  if(!(weight>0))throw Error("Invalid rigid shoe base integration.");
  const movement=!shell&&g.qualifiedShoeFootprint?(await import("./shoePhysicalMovement")).shoePhysicalMovement(p!,s,mesh,result,g):m/weight;
  const movementUm=1e6*movement,hotSpots=p?(await import("./shoeStressSampling")).sampleShoeStress(p,s,mesh,result):undefined;
- const benchmark=p?shoeBenchmarkRows(p,s,shell?"shell":"solid",{movementUm,hotSpots},material)??undefined:undefined;
- return {movementUm,key:JSON.stringify(s),method:shoeMethodLabel(p?.dimensions,shell?"Parametric shell":"Physical Tet10",Boolean(benchmark)),hotSpots,...(benchmark?{benchmark}:{})};
+ const base=p?(await import("./shoeBaseMotion")).shoeBaseMotion(p,mesh,u,g.nodeIndices):undefined;
+ const on=p&&s.loads?shoeBaseLoads(s.loads,p.dimensions.heightM):undefined,M=on?Math.hypot(on.ML,on.MC,on.MT):0;
+ const turns=on&&base&&M>0?([[on.ML,base.tiltAlongUrad],[on.MC,base.tiltAcrossUrad],[on.MT,base.twistUrad]] as const).filter(([m])=>m!==0):[];
+ const rotationUrad=turns.length&&turns.every(([,r])=>r!==null)?turns.reduce((sum,[m,r])=>sum+m*r!,0)/M:undefined;
+ const intact=!p||shoeSetupIntact(study,p.dimensions.heightM);
+ const benchmark=p&&intact?shoeBenchmarkRows(p,s,shell?"shell":"solid",{movementUm,hotSpots,base},material)??undefined:undefined;
+ return {movementUm,...(rotationUrad===undefined?{}:{rotationUrad}),...(base?{base}:{}),...(intact?{}:{setupChanged:true}),key:shoeResultKey(study),method:shoeMethodLabel(p?.dimensions,shell?"Parametric shell":"Physical Tet10",Boolean(benchmark)),hotSpots,...(benchmark?{benchmark}:{})};
 }

@@ -103,7 +103,7 @@ describe("Weld lines",()=>{
 
 describe("Solver routes for shoe parts",()=>{
  const run=(shoe:ShoeDimensions,formulation:"shell_5dof"|"tet10",elementOrder=2)=>{
-  const d=build(shoe),study={id:"s",name:"s",analysisType:"linear_static",targetNodeIds:["shoe"],...shoeSetup(d.nodes.shoe,"toward",1000),meshSettings:{preset:"draft",elementOrder,curvatureRefinement:true,formulation}} as unknown as FeaStudySpec;
+  const d=build(shoe),study={id:"s",name:"s",analysisType:"linear_static",targetNodeIds:["shoe"],...shoeSetup(d.nodes.shoe,{W:1000}),meshSettings:{preset:"draft",elementOrder,curvatureRefinement:true,formulation}} as unknown as FeaStudySpec;
   return createSimulationBridge({exportBRep:vi.fn(async()=>{throw Error("REACHED CAD EXPORT");})} as unknown as SolidKernelPort).runStudy(d,study,()=>{});
  };
  it("accepts the parts list on shell and Tet10, with and without a pad",async()=>{
