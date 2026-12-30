@@ -119,6 +119,12 @@ fn slope(points: &[(f64, f64)]) -> f64 {
 /// Appendix A, Figs. A3 to A6, read off the figures. Rotation in minutes against bolt load in 1000 lb
 /// (below 550, before the report expects yielding), and extra rotation against pressure in psi.
 /// The report's own shell theory is 23 % above the measured C-1 slope for bolt load.
+///
+/// This is not a test of the solver under pressure, because the tested joint is not the one solved here.
+/// C-1 and C-2 were bolted to each other with a solid plate between them, the iron gaskets yielded, the
+/// faces rubbed on the plate, and the pressure was cycled at each bolt load. An independent model with
+/// those effects mostly comes within about 10 % of the measured slopes, and with an elastic gasket it is as high
+/// as this solver: `scripts/flange_iron_gasket_reference.py`. The O-ring joint below is the direct test.
 #[test]
 fn rotation_agrees_with_the_measured_ornl_flanges() {
     let flange = |b, t, g1, h| Hub {
@@ -154,10 +160,46 @@ fn rotation_agrees_with_the_measured_ornl_flanges() {
         let on = (r.step2_operating.flange_rotation_deg - r.step1_bolt_seating.flange_rotation_deg) * 60.0 / 300.0;
         println!("{name}: per 1000 lb {up:.5} measured {by_bolt_load:.5}, per psi {on:.5} measured {by_pressure:.5}");
         assert!((up / by_bolt_load - 1.0).abs() < 0.15, "{name}");
-        // The computed extra rotation is too high, for C-1 by about half. The iron gasket yielded in the
-        // test, which an elastic gasket does not show, and the report does not give the bolt load per point.
+        // Too high, for C-1 by about half, for the reasons above.
         assert!((1.0..1.5).contains(&(on / by_pressure)), "{name}");
     }
+}
+
+/// Two equal 180 inch flanges, metal to metal inside the bolts with O-rings as the seal: ORNL/Sub-2913-3
+/// (OSTI 7246900), Appendix A, Figs. A7 to A9, read off the figures. Extra rotation in minutes and bolt
+/// stress in long tons per square inch against pressure in psi, from 9.5 tons per square inch at the start.
+/// The faces part at about 110 psi. The raised face outside the O-rings is solved as a steel gasket.
+/// Before that the rotation is small and computed 0.8 to 1.7 minutes too high, so the bolt stress is checked there.
+#[test]
+fn rotation_under_pressure_agrees_with_the_measured_o_ring_joint() {
+    let bolt_area = 253.4;
+    let hub = Hub {
+        a: 190.9375, b: 177.9375, t: 5.0, g0: 1.0625, g1: 2.75, h: 10.5, c: 187.9375, fillet: 0.25,
+        gasket: (180.0, 185.0), bolts: 180, bolt_dia: 1.5, root_area: bolt_area / 180.0,
+    };
+    let ton = 2240.0;
+    let cases = [
+        (60.0, 1.9, Some(7.5)), (76.0, 3.8, Some(6.6)), (94.0, 5.0, Some(5.75)),
+        // With the faces apart the measured bolt stress is about 12 % below what balances the pressure.
+        (153.0, 12.1, None), (176.5, 15.2, None), (208.0, 21.25, None),
+    ];
+    let (mut computed, mut measured) = (vec![], vec![]);
+    for (pressure, rotation, bolt_stress) in cases {
+        let r = hub.solve(true, 0.05, 3.0e7, 9.5 * ton * bolt_area, pressure);
+        let on = (r.step2_operating.flange_rotation_deg - r.step1_bolt_seating.flange_rotation_deg) * 60.0;
+        let stress = r.step2_operating.full_360_bolt_load_n / LBF / bolt_area / ton;
+        println!("{pressure} psi: {on:.2} measured {rotation}, bolt stress {stress:.2} measured {bolt_stress:?}");
+        if let Some(bolt_stress) = bolt_stress {
+            assert!((stress / bolt_stress - 1.0).abs() < 0.07, "bolt stress at {pressure} psi");
+        } else {
+            assert!((on / rotation - 1.0).abs() < 0.08, "rotation at {pressure} psi");
+        }
+        computed.push((on, pressure));
+        measured.push((rotation, pressure));
+    }
+    let ratio = slope(&computed) / slope(&measured);
+    println!("slope against the measured one {ratio:.3}");
+    assert!((ratio - 1.0).abs() < 0.05);
 }
 
 /// The 60 inch Class 300 API 605 flange of ORNL-5035 (OSTI 4069207), example 4(a): 6.312e6 lb bolt
@@ -269,3 +311,4 @@ fn stress_agrees_with_the_published_18_inch_class_300_flange() {
         assert!(step.zz_error_audit.global_energy_error_percent < 5.0);
     }
 }
+
