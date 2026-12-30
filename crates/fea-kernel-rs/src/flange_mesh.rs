@@ -8,6 +8,7 @@ use crate::flange_db::{
     validate_flange_geometry, FlangeGeometrySpec, FlangeType, SOCKET_WELD_MANDATORY_GAP_M,
     SOCKET_WELD_MIN_FILLET_FLOOR_M,
 };
+use crate::flange_contact::{SCHUR_MAX_DOFS, SCHUR_MAX_GASKET_NODES};
 use crate::flange_viii2_416::GasketSpec416;
 
 /// Default browser 32-bit WASM linear-memory soft ceiling (1.2 GiB).
@@ -137,6 +138,53 @@ impl Default for FlangeMeshDensity {
     }
 }
 
+/// Element sizes at the places where stress changes fast, on top of the overall density.
+/// A size of 0 leaves that place at the overall density.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct LocalMeshRefinement {
+    /// First element beside the hub-to-ring corner (m).
+    pub hub_corner_m: f64,
+    /// First element beside the gasket ID and OD (m).
+    pub gasket_edge_m: f64,
+    /// First element beside the inner and outer edge of the bolt seat (m).
+    pub bolt_seat_m: f64,
+    /// Size of each element over the one before it, going away from a refined place.
+    pub growth_ratio: f64,
+    /// Meshes `hub_fillet_radius_m` instead of a sharp hub-to-ring corner (weld neck only).
+    pub mesh_hub_fillet: bool,
+}
+
+/// Smallest local element size (m). Below this the thin elements no longer solve reliably.
+pub const MIN_LOCAL_ELEMENT_M: f64 = 0.0005;
+
+/// Fewest elements round the arc of a meshed hub fillet.
+const MIN_FILLET_ELEMENTS: usize = 3;
+
+impl LocalMeshRefinement {
+    fn validate(&self) -> Result<(), FlangeMeshError> {
+        for (name, size) in [
+            ("hub corner", self.hub_corner_m),
+            ("gasket edge", self.gasket_edge_m),
+            ("bolt seat", self.bolt_seat_m),
+        ] {
+            if size != 0.0 && !(MIN_LOCAL_ELEMENT_M - 1e-12..=1.0).contains(&size) {
+                return Err(FlangeMeshError::InvalidGeometry(format!(
+                    "The {name} element size must be 0 (off) or at least {:.1} mm.",
+                    MIN_LOCAL_ELEMENT_M * 1e3
+                )));
+            }
+        }
+        if !(1.1..=3.0).contains(&self.growth_ratio) {
+            return Err(FlangeMeshError::InvalidGeometry(
+                "The element growth ratio must be between 1.1 and 3.".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -151,6 +199,9 @@ pub struct FlangeMeshConfig {
     pub pipe_stub_length_m: Option<f64>,
     /// Optional browser WASM memory budget in bytes (defaults to 1.2 GiB).
     pub wasm_memory_budget_bytes: Option<u64>,
+    /// Smaller elements at the hub corner, gasket edges and bolt seats. `None` meshes evenly.
+    #[serde(default)]
+    pub local_refinement: Option<LocalMeshRefinement>,
 }
 
 /// ASME VIII-2 Part 5 Stress Classification Line (SCL) purpose.
@@ -231,6 +282,11 @@ pub struct FlangeMeshMemoryEstimate {
     pub estimated_peak_ram_bytes: u64,
     pub budget_bytes: u64,
     pub fits_browser_wasm_budget: bool,
+    pub estimated_gasket_node_count: usize,
+    /// Above either size the contact solver has to iterate, which thin elements mostly defeat.
+    pub direct_solver_max_dofs: usize,
+    pub direct_solver_max_gasket_nodes: usize,
+    pub fits_direct_solver: bool,
     pub recommendation: MemoryBudgetRecommendation,
 }
 
@@ -371,6 +427,32 @@ fn resolve_angular_grid(
     }
 }
 
+/// Exact number of elements, nodes and gasket nodes, from the first one and two angular steps of the mesh.
+fn count_mesh(config: &FlangeMeshConfig, sector: ResolvedSectorMode) -> Option<(usize, usize, usize)> {
+    let ang = resolve_density_params(config.density).3;
+    let (angle, n_theta, periodic) = resolve_angular_grid(&config.geometry, sector, ang);
+    let (r_in, r_out) = config.gasket.as_ref().map_or((0.0, 0.0), |g| (0.5 * g.gasket_id_m, 0.5 * g.gasket_od_m));
+    let count = |steps: usize| {
+        let mut b = Tet10Builder::new();
+        build_flange_body(&mut b, config, steps, angle * steps as f64 / n_theta as f64, false).ok()?;
+        // The gasket edges are the front mesh lines nearest to them, as in the named region.
+        let front_line = |target: f64| {
+            b.tets
+                .iter()
+                .flat_map(|t| t[..4].iter().map(|&n| b.cyl_coords[n as usize]))
+                .filter(|c| c[2].abs() < 1e-6)
+                .map(|c| c[0])
+                .min_by(|a, b| (a - target).abs().total_cmp(&(b - target).abs()))
+        };
+        let (from, to) = (front_line(r_in)? - 1e-6, front_line(r_out)? + 1e-6);
+        let on_gasket = b.cyl_coords.iter().filter(|c| c[2].abs() < 1e-6 && c[0] > from && c[0] < to).count();
+        Some((b.tets.len(), b.cyl_coords.len(), on_gasket))
+    };
+    let (one, two) = (count(1)?, count(2)?);
+    let total = |n1: usize, n2: usize| (n2 - n1) * n_theta + if periodic { 0 } else { 2 * n1 - n2 };
+    Some((one.0 * n_theta, total(one.1, two.1), total(one.2, two.2)))
+}
+
 /// Pre-flight browser WASM peak memory estimator for a flange Tet10 static/contact solve.
 pub fn estimate_flange_tet10_memory(config: &FlangeMeshConfig) -> FlangeMeshMemoryEstimate {
     let resolved = select_flange_sector_mode(config.sector_mode, &config.load_hint);
@@ -388,6 +470,9 @@ pub fn estimate_flange_tet10_memory(config: &FlangeMeshConfig) -> FlangeMeshMemo
     let tet10_est = cells_2d * n_theta * 6;
     // Structured Tet10 vertex+mid-edge count ~ 1.45 * tet10_count / 6 * 8 ~ 1.65 * tet10_count
     let node_est = ((tet10_est as f64) * 1.55) as usize;
+    // The formula is only for a configuration that cannot be meshed.
+    let (tet10_est, node_est, gasket_nodes) =
+        count_mesh(config, resolved).unwrap_or((tet10_est, node_est, 0));
     let dof_est = node_est * 3;
 
     // Empirical faer sparse supernodal Cholesky + assembly peak bytes for 3D Tet10 (~22 KB/DOF for moderate fill)
@@ -414,6 +499,10 @@ pub fn estimate_flange_tet10_memory(config: &FlangeMeshConfig) -> FlangeMeshMemo
         estimated_peak_ram_bytes: peak_bytes,
         budget_bytes: budget,
         fits_browser_wasm_budget: fits,
+        estimated_gasket_node_count: gasket_nodes,
+        direct_solver_max_dofs: SCHUR_MAX_DOFS,
+        direct_solver_max_gasket_nodes: SCHUR_MAX_GASKET_NODES,
+        fits_direct_solver: dof_est <= SCHUR_MAX_DOFS && gasket_nodes <= SCHUR_MAX_GASKET_NODES,
         recommendation,
     }
 }
@@ -637,12 +726,234 @@ fn subdivide_span(start: f64, end: f64, count: usize) -> Vec<f64> {
         .collect()
 }
 
+/// Element size along one axis: small at the refined places, growing by a fixed ratio away from them.
+struct SizeField {
+    /// `(from, to, size)`; the size holds between `from` and `to`.
+    places: Vec<(f64, f64, f64)>,
+    growth: f64,
+}
+
+impl SizeField {
+    /// Places with a size of 0 are left out.
+    fn new(places: &[(f64, f64, f64)], growth: f64) -> Self {
+        Self { places: places.iter().copied().filter(|p| p.2 > 0.0).collect(), growth }
+    }
+
+    /// Elements per metre at `x`. Next to a place of size `s` this gives cells `s, s*q, s*q^2, ...`.
+    fn density(&self, x: f64) -> f64 {
+        let q = self.growth;
+        self.places
+            .iter()
+            .map(|&(from, to, s)| {
+                let d = (from - x).max(x - to).max(0.0);
+                if d > 0.0 { (q - 1.0) / (q.ln() * (s + (q - 1.0) * d)) } else { 1.0 / s }
+            })
+            .fold(0.0, f64::max)
+    }
+
+    /// Keeps every line in `stations` and adds lines between them where the field asks for more.
+    fn refine(&self, stations: &[f64]) -> Vec<f64> {
+        if self.places.is_empty() || stations.len() < 2 {
+            return stations.to_vec();
+        }
+        const SAMPLES: usize = 400;
+        let mut out = vec![stations[0]];
+        for w in stations.windows(2) {
+            let dx = (w[1] - w[0]) / SAMPLES as f64;
+            let mut sum = vec![0.0];
+            for i in 0..SAMPLES {
+                sum.push(sum[i] + dx * self.density(w[0] + (i as f64 + 0.5) * dx));
+            }
+            // A tenth of an element too much is not worth another line.
+            let n = (sum[SAMPLES] - 0.1).ceil().max(1.0) as usize;
+            for k in 1..n {
+                let want = sum[SAMPLES] * k as f64 / n as f64;
+                let i = sum.partition_point(|&s| s < want).max(1);
+                out.push(w[0] + dx * (i as f64 - (sum[i] - want) / (sum[i] - sum[i - 1])));
+            }
+            out.push(w[1]);
+        }
+        out
+    }
+}
+
+/// Hub-to-ring fillet: an arc tangent to the ring back and to the hub taper.
+#[derive(Debug, Clone, Copy)]
+struct HubFillet {
+    radius: f64,
+    /// Radial distance from the sharp corner to where the arc meets the ring back.
+    toe: f64,
+    /// Height above the ring back where the arc meets the taper.
+    height: f64,
+    /// Arc angle (rad).
+    angle: f64,
+}
+
+impl HubFillet {
+    fn new(spec: &FlangeGeometrySpec) -> Self {
+        let radius = spec.hub_fillet_radius_m;
+        let taper = ((spec.hub_large_g1_m - spec.hub_small_g0_m) / spec.hub_length_h_m).atan();
+        Self {
+            radius,
+            toe: radius * (1.0 - taper.sin()) / taper.cos(),
+            height: radius * (1.0 - taper.sin()),
+            angle: 0.5 * PI - taper,
+        }
+    }
+
+    /// The fillet to mesh, if asked for, or why it does not fit.
+    fn for_mesh(config: &FlangeMeshConfig) -> Result<Option<Self>, FlangeMeshError> {
+        let spec = &config.geometry;
+        if spec.flange_type == FlangeType::SocketWeld
+            || !config.local_refinement.is_some_and(|l| l.mesh_hub_fillet)
+        {
+            return Ok(None);
+        }
+        let fillet = Self::new(spec);
+        let r_hub = 0.5 * spec.bore_diameter_b_m + spec.hub_large_g1_m;
+        let room = 0.5 * spec.bolt_circle_c_m - bolt_seat_radius(spec) - r_hub;
+        let per_m = fillet.toe / fillet.radius;
+        let largest = (0.25 * spec.hub_length_h_m * fillet.radius / fillet.height).min(room / per_m);
+        if !(fillet.radius > 1e-4 && fillet.radius <= largest + 1e-9) {
+            return Err(FlangeMeshError::InvalidGeometry(format!(
+                "A hub fillet radius of {:.1} mm does not fit. The largest between the hub and the bolt seats is {:.1} mm.",
+                fillet.radius * 1e3,
+                largest.max(0.0) * 1e3
+            )));
+        }
+        Ok(Some(fillet))
+    }
+}
+
+/// Radius of the face each bolt bears on.
+fn bolt_seat_radius(spec: &FlangeGeometrySpec) -> f64 {
+    (0.75 * spec.bolt_nominal_dia_m).max(0.55 * spec.bolt_hole_dia_m)
+}
+
+/// Size fields of the ring across the radius, the ring and raised face through the thickness, and the hub.
+struct LocalSizes {
+    radial: SizeField,
+    ring_axial: SizeField,
+    hub_axial: SizeField,
+    /// Bolt seat edges, which get their own mesh lines when refined.
+    seat_edges: Vec<f64>,
+    hub_size: f64,
+}
+
+impl LocalSizes {
+    /// `corner` is the radial extent of the hub corner, `z_back` the ring back and `z_hub` where the hub mesh starts.
+    fn new(config: &FlangeMeshConfig, corner: (f64, f64), fillet: Option<HubFillet>, z_back: f64, z_hub: f64) -> Self {
+        let spec = &config.geometry;
+        let Some(l) = config.local_refinement else {
+            let none = || SizeField::new(&[], 1.5);
+            return Self { radial: none(), ring_axial: none(), hub_axial: none(), seat_edges: vec![], hub_size: 0.0 };
+        };
+        // A fillet needs at least three elements round its arc, also when the corner is not refined.
+        let hub_size = match fillet.map(|f| f.radius * f.angle / MIN_FILLET_ELEMENTS as f64) {
+            Some(third) if l.hub_corner_m > 0.0 => l.hub_corner_m.min(third),
+            Some(third) => third,
+            None => l.hub_corner_m,
+        };
+        let (r_c, r_a) = (0.5 * spec.bolt_circle_c_m, 0.5 * spec.outside_diameter_a_m);
+        let seat = bolt_seat_radius(spec);
+        let seat_edges: Vec<f64> = [r_c - seat, r_c + seat]
+            .into_iter()
+            .filter(|&r| l.bolt_seat_m > 0.0 && r > corner.1 + 1e-3 && r < r_a - 1e-3)
+            .collect();
+        let mut radial = vec![(corner.0, corner.1, hub_size)];
+        radial.extend(seat_edges.iter().map(|&r| (r, r, l.bolt_seat_m)));
+        if let Some(g) = &config.gasket {
+            radial.extend([g.gasket_id_m, g.gasket_od_m].map(|d| (0.5 * d, 0.5 * d, l.gasket_edge_m)));
+        }
+        let q = l.growth_ratio;
+        Self {
+            radial: SizeField::new(&radial, q),
+            ring_axial: SizeField::new(
+                &[(0.0, 0.0, l.gasket_edge_m), (z_back, z_back, hub_size), (z_back, z_back, l.bolt_seat_m)],
+                q,
+            ),
+            hub_axial: SizeField::new(&[(z_hub, z_hub, hub_size)], q),
+            seat_edges,
+            hub_size,
+        }
+    }
+}
+
+/// Meshes the space between two layers of nodes `[ir][it]`, over the radial cells both have.
+fn emit_slab(builder: &mut Tet10Builder, lower: &[Vec<u32>], upper: &[Vec<u32>], n_theta: usize) {
+    for ir in 0..lower.len().min(upper.len()) - 1 {
+        for it in 0..n_theta {
+            let it_next = (it + 1) % lower[ir].len();
+            builder.emit_hex([
+                lower[ir][it],
+                lower[ir + 1][it],
+                upper[ir + 1][it],
+                upper[ir][it],
+                lower[ir][it_next],
+                lower[ir + 1][it_next],
+                upper[ir + 1][it_next],
+                upper[ir][it_next],
+            ]);
+        }
+    }
+}
+
+/// Meshes the raised face, one layer unless the gasket edges are refined. `back` lies on the ring front.
+fn emit_raised_face(
+    builder: &mut Tet10Builder,
+    radii: &[f64],
+    thetas: &[f64],
+    height: f64,
+    back: &[Vec<u32>],
+    sizes: &SizeField,
+    n_theta: usize,
+) {
+    let z = sizes.refine(&[0.0, height]);
+    let mut lower = builder.alloc_grid_layer(radii, thetas, 0.0);
+    for &zi in &z[1..z.len() - 1] {
+        let upper = builder.alloc_grid_layer(radii, thetas, zi);
+        emit_slab(builder, &lower, &upper, n_theta);
+        lower = upper;
+    }
+    emit_slab(builder, &lower, &back[..radii.len()], n_theta);
+}
+
+struct BuiltBody {
+    socket: Option<SwGapMetadata>,
+    /// Layers through the hub wall and through the ring thickness.
+    wall_layers: usize,
+    ring_layers: usize,
+}
+
+/// Builds either flange type over `n_theta` steps of the sector.
+fn build_flange_body(
+    builder: &mut Tet10Builder,
+    config: &FlangeMeshConfig,
+    n_theta: usize,
+    sector_angle_rad: f64,
+    periodic: bool,
+) -> Result<BuiltBody, FlangeMeshError> {
+    if let Some(l) = &config.local_refinement {
+        l.validate()?;
+    }
+    let (rw, ra, ha, _, stub_layers) = resolve_density_params(config.density);
+    let req_decay = compute_pipe_decay_length_m(&config.geometry);
+    let stub_len = config.pipe_stub_length_m.unwrap_or(req_decay).max(req_decay);
+    match config.geometry.flange_type {
+        FlangeType::SocketWeld => build_socket_weld_mesh(
+            builder, config, n_theta, sector_angle_rad, periodic, rw, ra, stub_layers, stub_len,
+        ),
+        _ => build_weld_neck_mesh(
+            builder, config, n_theta, sector_angle_rad, periodic, rw, ra, ha, stub_layers, stub_len,
+        ),
+    }
+}
+
 // ---------- Weld Neck (WN) Structured Conformal Builder ----------
 
 fn build_weld_neck_mesh(
     builder: &mut Tet10Builder,
-    spec: &FlangeGeometrySpec,
-    gasket: Option<&GasketSpec416>,
+    config: &FlangeMeshConfig,
     n_theta: usize,
     sector_angle_rad: f64,
     periodic: bool,
@@ -651,16 +962,23 @@ fn build_weld_neck_mesh(
     ha: usize,
     stub_layers: usize,
     stub_len: f64,
-) -> Result<(), FlangeMeshError> {
+) -> Result<BuiltBody, FlangeMeshError> {
+    let (spec, gasket) = (&config.geometry, config.gasket.as_ref());
+    let fillet = HubFillet::for_mesh(config)?;
     let r_i = 0.5 * spec.bore_diameter_b_m;
-    let r_hub_base = r_i + spec.hub_large_g1_m;
+    let r_hub_corner = r_i + spec.hub_large_g1_m;
+    // The neck stands on the ring back up to the fillet toe.
+    let r_hub_base = r_hub_corner + fillet.map_or(0.0, |f| f.toe);
     let r_pipe_od = r_i + spec.hub_small_g0_m;
     let r_rf = (0.5 * spec.raised_face_od_m).clamp(r_i + 1e-3, 0.5 * spec.outside_diameter_a_m);
     let r_c = 0.5 * spec.bolt_circle_c_m;
     let r_a = 0.5 * spec.outside_diameter_a_m;
     let h_rf = spec.raised_face_height_m.max(0.0);
     let t = spec.ring_thickness_t_m;
-    let h_hub = spec.hub_length_h_m;
+
+    let z_back = h_rf + t;
+    let z_taper = z_back + fillet.map_or(0.0, |f| f.height);
+    let sizes = LocalSizes::new(config, (r_hub_corner, r_hub_base), fillet, z_back, z_taper);
 
     // 1. Build ring radial stations ensuring >= `rw` layers across [r_i, r_hub_base]
     let mut r_anchors: Vec<(f64, StationRank)> = Vec::new();
@@ -687,9 +1005,11 @@ fn build_weld_neck_mesh(
         r_anchors.push((r_c + bolt_half, StationRank::Filler));
     }
     r_anchors.push((r_a, StationRank::Edge));
+    r_anchors.extend(sizes.seat_edges.iter().map(|&r| (r, StationRank::Edge)));
 
     let min_r_sep = (0.0015_f64).min(0.25 * spec.hub_small_g0_m);
     let r_ring = build_sorted_stations(&r_anchors, edge_merge_m(r_rf, sector_angle_rad / n_theta as f64), min_r_sep, 0.004);
+    let r_ring = sizes.radial.refine(&r_ring);
     let idx_hub = find_station_idx(&r_ring, r_hub_base);
     if idx_hub < MIN_THROUGH_WALL_LAYERS {
         return Err(FlangeMeshError::BuildFailed(
@@ -698,111 +1018,70 @@ fn build_weld_neck_mesh(
     }
     let idx_rf = find_station_idx(&r_ring, r_rf);
 
-    // 2. Axial stations: [optional RF] -> [Flange Ring] -> [Tapered Hub] -> [Pipe Stub]
-    let z_ring = subdivide_span(h_rf, h_rf + t, ra);
-    let z_hub = subdivide_span(h_rf + t, h_rf + t + h_hub, ha);
-    let z_stub = subdivide_span(h_rf + t + h_hub, h_rf + t + h_hub + stub_len, stub_layers);
+    // 2. Axial stations: [optional RF] -> [Flange Ring] -> [Hub fillet] -> [Tapered Hub] -> [Pipe Stub]
+    let z_top = z_back + spec.hub_length_h_m;
+    let z_ring = sizes.ring_axial.refine(&subdivide_span(h_rf, z_back, ra));
+    let z_hub = sizes.hub_axial.refine(&subdivide_span(z_taper, z_top, ha));
+    let z_stub = subdivide_span(z_top, z_top + stub_len, stub_layers);
 
     let n_ang_verts = if periodic { n_theta } else { n_theta + 1 };
     let thetas: Vec<f64> = (0..n_ang_verts)
         .map(|k| sector_angle_rad * (k as f64 / n_theta as f64))
         .collect();
 
-    // Allocate flange ring axial layers (iz = 0..=ra)
+    // Allocate flange ring axial layers
     let mut ring_layers: Vec<Vec<Vec<u32>>> = Vec::with_capacity(z_ring.len());
     for &z in &z_ring {
         ring_layers.push(builder.alloc_grid_layer(&r_ring, &thetas, z));
     }
 
-    // Optional Raised Face layer at z = 0 connecting conformally to ring_layers[0][0..=idx_rf]
+    // Optional Raised Face connecting conformally to ring_layers[0][0..=idx_rf]
     if h_rf > 1e-5 && idx_rf >= 1 {
-        let rf_front = builder.alloc_grid_layer(&r_ring[..=idx_rf], &thetas, 0.0);
-        for ir in 0..idx_rf {
-            for it in 0..n_theta {
-                let it_next = (it + 1) % n_ang_verts;
-                let h = [
-                    rf_front[ir][it],
-                    rf_front[ir + 1][it],
-                    ring_layers[0][ir + 1][it],
-                    ring_layers[0][ir][it],
-                    rf_front[ir][it_next],
-                    rf_front[ir + 1][it_next],
-                    ring_layers[0][ir + 1][it_next],
-                    ring_layers[0][ir][it_next],
-                ];
-                builder.emit_hex(h);
-            }
-        }
+        emit_raised_face(builder, &r_ring[..=idx_rf], &thetas, h_rf, &ring_layers[0], &sizes.ring_axial, n_theta);
+    }
+    for w in ring_layers.windows(2) {
+        emit_slab(builder, &w[0], &w[1], n_theta);
     }
 
-    // Emit Flange Ring hexes
-    for iz in 0..ra {
-        for ir in 0..(r_ring.len() - 1) {
-            for it in 0..n_theta {
-                let it_next = (it + 1) % n_ang_verts;
-                let h = [
-                    ring_layers[iz][ir][it],
-                    ring_layers[iz][ir + 1][it],
-                    ring_layers[iz + 1][ir + 1][it],
-                    ring_layers[iz + 1][ir][it],
-                    ring_layers[iz][ir][it_next],
-                    ring_layers[iz][ir + 1][it_next],
-                    ring_layers[iz + 1][ir + 1][it_next],
-                    ring_layers[iz + 1][ir][it_next],
-                ];
-                builder.emit_hex(h);
-            }
-        }
-    }
-
-    // Tapered Hub: shares base layer with ring_layers[ra][0..=idx_hub]
-    let hub_r_fracs: Vec<f64> = (0..=idx_hub)
+    // Hub and pipe share the base layer with the ring back; every layer keeps the same share of the wall.
+    let wall_fracs: Vec<f64> = (0..=idx_hub)
         .map(|ir| (r_ring[ir] - r_i) / (r_ring[idx_hub] - r_i).max(1e-9))
         .collect();
+    let r_base = if fillet.is_some() { r_hub_corner } else { r_ring[idx_hub] };
+    let r_taper = |z: f64| {
+        let xi = (z - z_back) / spec.hub_length_h_m;
+        r_base * (1.0 - xi) + r_pipe_od * xi
+    };
+    // `(outer radius, z at the bore, z at the outside)` of each layer above the ring back.
+    let mut neck: Vec<(f64, f64, f64)> = Vec::new();
+    if let Some(f) = fillet {
+        // Equal steps round the arc outside and up the bore inside.
+        let n = ((f.radius * f.angle / sizes.hub_size - 0.1).ceil() as usize).max(MIN_FILLET_ELEMENTS);
+        neck.extend((1..=n).map(|k| {
+            let share = k as f64 / n as f64;
+            let (sin, cos) = (f.angle * share).sin_cos();
+            (r_hub_base - f.radius * sin, z_back + f.height * share, z_back + f.radius * (1.0 - cos))
+        }));
+    }
+    neck.extend(z_hub[1..].iter().map(|&z| (r_taper(z), z, z)));
+    neck.extend(z_stub[1..].iter().map(|&z| (r_pipe_od, z, z)));
 
-    let mut neck_layers: Vec<Vec<Vec<u32>>> = Vec::new();
-    neck_layers.push(ring_layers[ra][..=idx_hub].to_vec());
-
-    for iz in 1..z_hub.len() {
-        let xi = (iz as f64) / (ha as f64);
-        let r_out = r_ring[idx_hub] * (1.0 - xi) + r_pipe_od * xi;
-        let radii: Vec<f64> = hub_r_fracs
+    let mut neck_layers: Vec<Vec<Vec<u32>>> = vec![ring_layers[ring_layers.len() - 1][..=idx_hub].to_vec()];
+    for (r_out, z_in, z_out) in neck {
+        let layer = wall_fracs
             .iter()
-            .map(|&f| r_i + f * (r_out - r_i))
+            .map(|&f| {
+                let (r, z) = (r_i + f * (r_out - r_i), z_in + f * (z_out - z_in));
+                thetas.iter().map(|&th| builder.add_cyl_node(r, th, z)).collect()
+            })
             .collect();
-        neck_layers.push(builder.alloc_grid_layer(&radii, &thetas, z_hub[iz]));
+        neck_layers.push(layer);
+    }
+    for w in neck_layers.windows(2) {
+        emit_slab(builder, &w[0], &w[1], n_theta);
     }
 
-    // Pipe Stub: constant wall [r_i, r_pipe_od]
-    let pipe_radii: Vec<f64> = hub_r_fracs
-        .iter()
-        .map(|&f| r_i + f * (r_pipe_od - r_i))
-        .collect();
-    for iz in 1..z_stub.len() {
-        neck_layers.push(builder.alloc_grid_layer(&pipe_radii, &thetas, z_stub[iz]));
-    }
-
-    // Emit Tapered Hub + Pipe Stub hexes
-    for iz in 0..(neck_layers.len() - 1) {
-        for ir in 0..idx_hub {
-            for it in 0..n_theta {
-                let it_next = (it + 1) % n_ang_verts;
-                let h = [
-                    neck_layers[iz][ir][it],
-                    neck_layers[iz][ir + 1][it],
-                    neck_layers[iz + 1][ir + 1][it],
-                    neck_layers[iz + 1][ir][it],
-                    neck_layers[iz][ir][it_next],
-                    neck_layers[iz][ir + 1][it_next],
-                    neck_layers[iz + 1][ir + 1][it_next],
-                    neck_layers[iz + 1][ir][it_next],
-                ];
-                builder.emit_hex(h);
-            }
-        }
-    }
-
-    Ok(())
+    Ok(BuiltBody { socket: None, wall_layers: idx_hub, ring_layers: z_ring.len() - 1 })
 }
 
 // ---------- Socket Weld (SW) Explicit Un-Fused Gap + External Fillet Collar Builder ----------
@@ -822,8 +1101,7 @@ struct SwGapMetadata {
 
 fn build_socket_weld_mesh(
     builder: &mut Tet10Builder,
-    spec: &FlangeGeometrySpec,
-    gasket: Option<&GasketSpec416>,
+    config: &FlangeMeshConfig,
     n_theta: usize,
     sector_angle_rad: f64,
     periodic: bool,
@@ -831,7 +1109,8 @@ fn build_socket_weld_mesh(
     ra: usize,
     stub_layers: usize,
     stub_len: f64,
-) -> Result<SwGapMetadata, FlangeMeshError> {
+) -> Result<BuiltBody, FlangeMeshError> {
+    let (spec, gasket) = (&config.geometry, config.gasket.as_ref());
     let r_i = 0.5 * spec.bore_diameter_b_m;
     let r_pipe_od = r_i + spec.hub_small_g0_m;
     let r_sw = 0.5 * spec.socket_bore_dia_m.unwrap_or(spec.pipe_od_m + 0.0012);
@@ -877,6 +1156,8 @@ fn build_socket_weld_mesh(
         .map(|k| sector_angle_rad * (k as f64 / n_theta as f64))
         .collect();
 
+    let sizes = LocalSizes::new(config, (r_hub_od, r_hub_od), None, z_ring_back, z_ring_back);
+
     // --- BODY A: Flange Body (RF + Solid Ring ahead of counterbore + Counterbored Ring/Hub) ---
     // Radial stations of flange body:
     //   [r_i .. r_sw] (solid bore shoulder), [r_sw .. r_weld_od .. r_hub_od] (hub wall >= 2 layers),
@@ -911,9 +1192,11 @@ fn build_socket_weld_mesh(
         r_anchors.push((r_c + bolt_half, StationRank::Filler));
     }
     r_anchors.push((r_a, StationRank::Edge));
+    r_anchors.extend(sizes.seat_edges.iter().map(|&r| (r, StationRank::Edge)));
 
     let min_r_sep = (0.0010_f64).min(0.25 * spec.hub_small_g0_m);
     let r_flange = build_sorted_stations(&r_anchors, edge_merge_m(r_rf, sector_angle_rad / n_theta as f64), min_r_sep, 0.004);
+    let r_flange = sizes.radial.refine(&r_flange);
     let idx_sw = find_station_idx(&r_flange, r_sw);
     let idx_weld_od = find_station_idx(&r_flange, r_weld_od);
     let idx_hub_od = find_station_idx(&r_flange, r_hub_od);
@@ -931,6 +1214,7 @@ fn build_socket_weld_mesh(
     } else {
         z_ring_pts.extend(subdivide_span(h_rf, z_ring_back, ra));
     }
+    let z_ring_pts = sizes.ring_axial.refine(&z_ring_pts);
     let idx_z_cb_ring = if cb_in_ring {
         find_station_idx(&z_ring_pts, z_cb_bottom)
     } else {
@@ -956,23 +1240,7 @@ fn build_socket_weld_mesh(
 
     // Optional Raised Face at z = 0
     if h_rf > 1e-5 && idx_rf >= 1 {
-        let rf_front = builder.alloc_grid_layer(&r_flange[..=idx_rf], &thetas, 0.0);
-        for ir in 0..idx_rf {
-            for it in 0..n_theta {
-                let it_next = (it + 1) % n_ang_verts;
-                let h = [
-                    rf_front[ir][it],
-                    rf_front[ir + 1][it],
-                    ring_layers[0].1[ir + 1][it],
-                    ring_layers[0].1[ir][it],
-                    rf_front[ir][it_next],
-                    rf_front[ir + 1][it_next],
-                    ring_layers[0].1[ir + 1][it_next],
-                    ring_layers[0].1[ir][it_next],
-                ];
-                builder.emit_hex(h);
-            }
-        }
+        emit_raised_face(builder, &r_flange[..=idx_rf], &thetas, h_rf, &ring_layers[0].1, &sizes.ring_axial, n_theta);
     }
 
     // Emit Flange Ring hexes (skipping counterbore cavity where r_start == idx_sw)
@@ -1009,7 +1277,8 @@ fn build_socket_weld_mesh(
     } else {
         z_hub_pts.extend(subdivide_span(z_ring_back, z_hub_end, 2));
     }
-    let idx_z_cb_hub = if cb_in_hub { 1usize } else { 0usize };
+    let z_hub_pts = sizes.hub_axial.refine(&z_hub_pts);
+    let idx_z_cb_hub = if cb_in_hub { find_station_idx(&z_hub_pts, z_cb_bottom) } else { 0usize };
     let mut hub_layers: Vec<(usize, Vec<Vec<u32>>)> = Vec::with_capacity(z_hub_pts.len());
     {
         let (s_back, ref g_back) = ring_layers[z_ring_pts.len() - 1];
@@ -1193,7 +1462,7 @@ fn build_socket_weld_mesh(
         root_notch_nodes.insert(nid);
     }
 
-    Ok(SwGapMetadata {
+    let socket = SwGapMetadata {
         z_cb_bottom,
         z_pipe_end,
         z_hub_end,
@@ -1204,7 +1473,8 @@ fn build_socket_weld_mesh(
         pipe_end_nodes,
         cb_bottom_nodes,
         root_notch_nodes,
-    })
+    };
+    Ok(BuiltBody { socket: Some(socket), wall_layers: idx_hub_od - idx_sw, ring_layers: z_ring_pts.len() - 1 })
 }
 
 // ---------- Exterior Skin, Conformance Audit & NamedRegionSet Extraction ----------
@@ -1404,7 +1674,7 @@ pub fn generate_flange_tet10_mesh(
 
     let spec = &config.geometry;
     let resolved_sector = select_flange_sector_mode(config.sector_mode, &config.load_hint);
-    let (rw, ra, ha, ang, stub_layers) = resolve_density_params(config.density);
+    let ang = resolve_density_params(config.density).3;
     let (sector_angle_rad, n_theta, periodic) =
         resolve_angular_grid(spec, resolved_sector, ang);
 
@@ -1412,36 +1682,8 @@ pub fn generate_flange_tet10_mesh(
     let stub_len = config.pipe_stub_length_m.unwrap_or(req_decay).max(req_decay);
 
     let mut builder = Tet10Builder::new();
-    let sw_meta = match spec.flange_type {
-        FlangeType::SocketWeld => Some(build_socket_weld_mesh(
-            &mut builder,
-            spec,
-            config.gasket.as_ref(),
-            n_theta,
-            sector_angle_rad,
-            periodic,
-            rw,
-            ra,
-            stub_layers,
-            stub_len,
-        )?),
-        _ => {
-            build_weld_neck_mesh(
-                &mut builder,
-                spec,
-                config.gasket.as_ref(),
-                n_theta,
-                sector_angle_rad,
-                periodic,
-                rw,
-                ra,
-                ha,
-                stub_layers,
-                stub_len,
-            )?;
-            None
-        }
-    };
+    let BuiltBody { socket: sw_meta, wall_layers, ring_layers } =
+        build_flange_body(&mut builder, config, n_theta, sector_angle_rad, periodic)?;
 
     let (ext_faces, non_conforming, min_sj, inverted) = extract_exterior_tri6_and_audit(&builder);
     if inverted > 0 || min_sj <= 0.0 {
@@ -1479,7 +1721,7 @@ pub fn generate_flange_tet10_mesh(
         ),
     };
     let r_c = 0.5 * spec.bolt_circle_c_m;
-    let bolt_spot_rad = (0.75 * spec.bolt_nominal_dia_m).max(0.55 * spec.bolt_hole_dia_m);
+    let bolt_spot_rad = bolt_seat_radius(spec);
     let bolt_pitch_rad = 2.0 * PI / (spec.bolt_count.max(4) as f64);
 
     let mut wetted_bore = Vec::new();
@@ -1530,7 +1772,7 @@ pub fn generate_flange_tet10_mesh(
             wetted_face.push(f);
         }
         // 3. Bolt bearing spots: back of flange ring z == z_ring_back around each bolt center
-        if f.corner_xyz.iter().all(|p| (p[2] - z_ring_back).abs() < tol_z) && f.normal[2] > 0.9 {
+        if f.corner_xyz.iter().all(|p| (p[2] - z_ring_back).abs() < 1e-6) && f.normal[2] > 0.9 {
             let dr = (f.centroid_r - r_c).abs();
             // Bolt #0 sits at theta = 0 (straddling the sector symmetry plane for SingleBoltHalfSector)
             let nearest_k = (f.centroid_theta / bolt_pitch_rad).round();
@@ -1765,7 +2007,8 @@ pub fn generate_flange_tet10_mesh(
         });
         part5_scls.push(ring_scl);
         // Appendix 2 / Para. 4.16 locations of S_R (ring at the hub OD) and S_T (ring at the bore).
-        let r_hub = r_i + spec.hub_large_g1_m;
+        // A meshed fillet moves the free surface of the ring back out to its toe.
+        let r_hub = r_i + spec.hub_large_g1_m + HubFillet::for_mesh(config)?.map_or(0.0, |f| f.toe);
         let z_hub_start = if r_hub < 0.5 * spec.raised_face_od_m { 0.0 } else { h_rf };
         part5_scls.push(Part5SclPath {
             id: "SCL_RING_AT_HUB_OD".into(),
@@ -1832,8 +2075,8 @@ pub fn generate_flange_tet10_mesh(
         min_scaled_jacobian: min_sj,
         inverted_tet_count: inverted,
         non_conforming_interior_face_count: non_conforming,
-        radial_wall_layers: rw,
-        ring_axial_layers: ra,
+        radial_wall_layers: wall_layers,
+        ring_axial_layers: ring_layers,
         sw_gap_verified_unfused: sw_gap_verified,
         sw_axial_gap_measured_m: sw_gap_measured,
         all_required_regions_non_empty: all_required_non_empty,
@@ -1948,6 +2191,7 @@ mod tests {
                 density: FlangeMeshDensity::Coarse,
                 pipe_stub_length_m: None,
                 wasm_memory_budget_bytes: None,
+                local_refinement: None,
             })
             .expect("WN Tet10 mesh generation should succeed");
 
@@ -2021,6 +2265,7 @@ mod tests {
             density: FlangeMeshDensity::Standard,
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
+            local_refinement: None,
         })
         .expect("SW Tet10 mesh generation should succeed");
 
@@ -2049,6 +2294,123 @@ mod tests {
         }));
     }
 
+    fn refined_config(flange_type: FlangeType, nps: &str, class: u16, local: Option<LocalMeshRefinement>) -> FlangeMeshConfig {
+        let geometry = resolve_catalog_flange(
+            FlangeStandard::AsmeB165Ed2020, flange_type, nps, class, PipeSchedule::Sch80Xs, None,
+        )
+        .unwrap();
+        let gasket = sample_gasket(geometry.raised_face_od_m - 0.040, geometry.raised_face_od_m - 0.006);
+        FlangeMeshConfig {
+            geometry,
+            gasket: Some(gasket),
+            sector_mode: FlangeSectorMode::SingleBoltHalfSector,
+            load_hint: FlangeLoadSymmetryHint::default(),
+            density: FlangeMeshDensity::Coarse,
+            pipe_stub_length_m: None,
+            wasm_memory_budget_bytes: None,
+            local_refinement: local,
+        }
+    }
+
+    fn local(size_m: f64, mesh_hub_fillet: bool) -> LocalMeshRefinement {
+        LocalMeshRefinement {
+            hub_corner_m: size_m,
+            gasket_edge_m: size_m,
+            bolt_seat_m: size_m,
+            growth_ratio: 1.6,
+            mesh_hub_fillet,
+        }
+    }
+
+    #[test]
+    fn local_refinement_puts_the_typed_size_at_each_place_and_is_counted_exactly() {
+        for (flange_type, nps, class) in [
+            (FlangeType::WeldNeck, "12", 300),
+            (FlangeType::WeldNeck, "4", 900),
+            (FlangeType::SocketWeld, "2", 600),
+            (FlangeType::SocketWeld, "2", 1500),
+        ] {
+            for (sector_mode, size, fillet) in [
+                (FlangeSectorMode::SingleBoltHalfSector, 0.001, false),
+                (FlangeSectorMode::SingleBoltHalfSector, 0.002, true),
+                (FlangeSectorMode::HalfModel180, 0.003, false),
+                (FlangeSectorMode::FullModel360, 0.003, true),
+            ] {
+                let config = FlangeMeshConfig {
+                    sector_mode,
+                    ..refined_config(flange_type, nps, class, Some(local(size, fillet)))
+                };
+                let mesh = generate_flange_tet10_mesh(&config).unwrap();
+                let q = &mesh.quality_audit;
+                assert_eq!((q.inverted_tet_count, q.non_conforming_interior_face_count), (0, 0));
+                let est = estimate_flange_tet10_memory(&config);
+                assert_eq!((est.estimated_tet10_count, est.estimated_node_count), (q.tet10_count, q.node_count));
+                let region = mesh.named_regions.iter().find(|r| r.name == "gasket_contact_band").unwrap();
+                assert_eq!(est.estimated_gasket_node_count, region.node_indices.len());
+
+                // Mesh lines on the front and back of the ring, theta = 0. Quadratic elements have a
+                // node half way, so nodes are half an element apart.
+                let spec = &config.geometry;
+                let z_back = spec.raised_face_height_m + spec.ring_thickness_t_m;
+                let gap = |z: f64, r: f64| {
+                    let mut radii: Vec<f64> = mesh
+                        .node_coords_f64
+                        .chunks_exact(3)
+                        .filter(|x| x[1].abs() < 1e-9 && x[0] > 0.0 && (x[2] - z).abs() < 1e-9)
+                        .map(|x| x[0])
+                        .collect();
+                    radii.sort_by(f64::total_cmp);
+                    radii.windows(2).filter(|w| w[0] < r + 1e-4 && w[1] > r - 1e-4).map(|w| 2.0 * (w[1] - w[0])).fold(0.0, f64::max)
+                };
+                let g = config.gasket.as_ref().unwrap();
+                let seat = 0.5 * spec.bolt_circle_c_m + bolt_seat_radius(spec);
+                for (place, found) in [
+                    ("gasket ID", gap(0.0, 0.5 * g.gasket_id_m)),
+                    ("gasket OD", gap(0.0, 0.5 * g.gasket_od_m)),
+                    ("bolt seat", gap(z_back, seat)),
+                ] {
+                    assert!(found > 0.0 && found < 1.15 * size, "{nps}/{class} {place}: {found} for {size}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn meshed_hub_fillet_has_the_volume_of_the_tangent_arc() {
+        let volume = |fillet: bool| {
+            let mut config = refined_config(FlangeType::WeldNeck, "12", 300, Some(local(0.0005, fillet)));
+            // Keeps the raised-face edge clear of the fillet toe, so that both meshes have the same line for it.
+            config.geometry.raised_face_od_m += 0.020;
+            let mesh = generate_flange_tet10_mesh(&config).unwrap();
+            let p = |n: u32| {
+                let i = n as usize * 3;
+                [mesh.node_coords_f64[i], mesh.node_coords_f64[i + 1], mesh.node_coords_f64[i + 2]]
+            };
+            let v: f64 = mesh.tet10_conn.chunks_exact(10).map(|t| det6v(p(t[0]), p(t[1]), p(t[2]), p(t[3])) / 6.0).sum();
+            (v, mesh.sector_angle_rad)
+        };
+        let (with, angle) = volume(true);
+        let (without, _) = volume(false);
+        let spec = refined_config(FlangeType::WeldNeck, "12", 300, None).geometry;
+        let f = HubFillet::new(&spec);
+        // Kite between the corner, both tangent points and the arc centre, less the arc's sector.
+        let area = f.radius * f.toe - 0.5 * f.radius * f.radius * f.angle;
+        let r_corner = 0.5 * spec.bore_diameter_b_m + spec.hub_large_g1_m;
+        let expected = area * angle * (r_corner + 0.2 * f.toe);
+        assert!(((with - without) / expected - 1.0).abs() < 0.05, "{} vs {expected}", with - without);
+    }
+
+    #[test]
+    fn local_refinement_refuses_sizes_that_do_not_work() {
+        let message = |config: &FlangeMeshConfig| generate_flange_tet10_mesh(config).unwrap_err().to_string();
+        let with = |l| refined_config(FlangeType::WeldNeck, "12", 300, Some(l));
+        assert!(message(&with(local(0.0001, false))).contains("at least 0.5 mm"));
+        assert!(message(&with(LocalMeshRefinement { growth_ratio: 1.0, ..local(0.002, false) })).contains("growth ratio"));
+        let mut big = with(local(0.002, true));
+        big.geometry.hub_fillet_radius_m = 0.080;
+        assert!(message(&big).contains("80.0 mm does not fit"));
+    }
+
     #[test]
     fn wasm_memory_guard_flags_oversized_dense_full360_model_for_calculix_or_sector() {
         let spec = resolve_catalog_flange(
@@ -2069,6 +2431,7 @@ mod tests {
             density: FlangeMeshDensity::Fine,
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: Some(512 * 1024 * 1024), // tight 512 MiB cap
+            local_refinement: None,
         });
 
         assert!(!est.fits_browser_wasm_budget);
@@ -2098,6 +2461,7 @@ mod tests {
             density: FlangeMeshDensity::Coarse,
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
+            local_refinement: None,
         })
         .expect("2\" Cl 1500 SW thick-hub mesh should succeed");
 

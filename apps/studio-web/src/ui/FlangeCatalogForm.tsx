@@ -1,5 +1,6 @@
 import type {
   FlangeGeometrySpec,
+  FlangeMeshMemoryEstimate,
   FlangeStandard,
   FlangeType,
   FlangeUiActions,
@@ -9,7 +10,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { CatalogFormState, FlangeDimensionKey } from "../state/flangeTypes";
 import { useFlangeStore } from "../state/useFlangeStore";
 import { GASKET_PRESET_OPTIONS } from "./flangeDefaults";
-import { nearestCatalogChoice, SCHEDULE_LABELS } from "./flangeDesign";
+import { nearestCatalogChoice, SCHEDULE_LABELS, startingLocalSizes } from "./flangeDesign";
 import { BOLT_MATERIALS, FLANGE_MATERIALS, materialLabel } from "./flangeMaterialDb";
 import {
   exportCatalogCcx,
@@ -17,6 +18,7 @@ import {
   refreshFlangeDesign,
   runCatalogContactSolve,
   runCatalogMesh,
+  runCatalogMeshCheck,
 } from "./flangeRunners";
 
 const INPUT =
@@ -35,6 +37,7 @@ const DIMENSIONS: [key: FlangeDimensionKey, label: string, read: (s: FlangeGeome
   ["hubSmallG0", "Hub at the pipe g0", (s) => s.hubSmallG0M],
   ["hubLargeG1", "Hub at the ring g1", (s) => s.hubLargeG1M],
   ["hubLength", "Hub length h", (s) => s.hubLengthHM],
+  ["hubFillet", "Hub fillet radius (assumed)", (s) => s.hubFilletRadiusM],
   ["boltHole", "Bolt hole", (s) => s.boltHoleDiaM],
 ];
 
@@ -72,6 +75,28 @@ function Group({ title, open, children }: { title: string; open?: boolean; child
   );
 }
 
+function MeshSize({ est, hubFillet }: { est: FlangeMeshMemoryEstimate; hubFillet: boolean }) {
+  const n = (v: number) => v.toLocaleString();
+  const size = `${n(est.estimatedTet10Count)} elements, ${n(est.estimatedDofCount)} equations, about ${(est.estimatedPeakRamBytes / 1048576).toFixed(0)} MiB.`;
+  if (!est.fitsDirectSolver) {
+    const over = est.estimatedDofCount > est.directSolverMaxDofs
+      ? `more than the ${n(est.directSolverMaxDofs)} equations`
+      : `${n(est.estimatedGasketNodeCount)} gasket nodes, more than the ${n(est.directSolverMaxGasketNodes)}`;
+    return (
+      <p role="status" className="text-[11px] text-amber-300">
+        {size} That is {over} the solver takes directly, so the run will probably fail. Use larger sizes, a higher growth or a smaller model.
+        {est.resolvedSector === "singleBoltHalfSector" ? "" : " For this model, start with 3 mm at the hub corner, 0 elsewhere and growth 2."}
+        {hubFillet && est.resolvedSector !== "singleBoltHalfSector" ? " If that is still too large, turn the hub fillet off." : ""}
+      </p>
+    );
+  }
+  return (
+    <p className={`text-[11px] ${est.fitsBrowserWasmBudget ? "text-slate-400" : "text-amber-300"}`}>
+      {size}{est.fitsBrowserWasmBudget ? "" : " The run can take minutes and may need more memory than the browser allows."}
+    </p>
+  );
+}
+
 export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
   const s = useFlangeStore();
   const f = s.catalogForm;
@@ -88,13 +113,18 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
   const classes = ofType.filter((p) => p.npsInch === f.npsInch).map((p) => p.pressureClass);
   const types = Array.from(new Set(s.presets.filter((p) => p.standard === f.standard).map((p) => p.flangeType)));
 
-  // Another flange brings its own dimensions, so typed ones and a typed gasket no longer apply.
-  const choose = (want: Partial<CatalogFormState>) =>
+  // Another flange brings its own dimensions, so typed ones, a typed gasket and local mesh sizes no longer apply.
+  const choose = (want: Partial<CatalogFormState>) => {
+    const next = nearestCatalogChoice(s.presets, { ...f, ...want });
+    const entry = s.presets.find((p) =>
+      p.standard === next.standard && p.flangeType === next.flangeType && p.npsInch === next.npsInch && p.pressureClass === next.pressureClass);
     s.patchCatalogForm({
-      ...nearestCatalogChoice(s.presets, { ...f, ...want }),
+      ...next,
       dimensionOverridesMm: {},
       useCustomGasket: false,
+      ...(entry && f.localRefinement ? startingLocalSizes(entry.flangeThicknessMm, s.memoryEstimate?.resolvedSector) : {}),
     });
+  };
   const disabled = busy || !d;
 
   return (
@@ -272,12 +302,44 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
             </select>
           </Field>
         </div>
-        {s.memoryEstimate && (
-          <p className={`text-[11px] ${s.memoryEstimate.fitsBrowserWasmBudget ? "text-slate-400" : "text-amber-300"}`}>
-            About {s.memoryEstimate.estimatedTet10Count.toLocaleString()} elements, {(s.memoryEstimate.estimatedPeakRamBytes / 1048576).toFixed(0)} MiB
-            {s.memoryEstimate.fitsBrowserWasmBudget ? "." : ". Too large for the browser: use a smaller model or export the CalculiX deck."}
-          </p>
+        <label className="flex items-center gap-2 text-[11px]">
+          <input type="checkbox" checked={f.localRefinement}
+            onChange={(e) => s.patchCatalogForm({
+              localRefinement: e.target.checked,
+              ...(e.target.checked && d ? startingLocalSizes(d.entry.flangeThicknessMm, s.memoryEstimate?.resolvedSector) : {}),
+            })} />
+          Smaller elements where stress changes fast
+        </label>
+        {f.localRefinement && (
+          <div className="space-y-2 border-l border-slate-700 pl-2">
+            <p className="text-[10px] text-slate-400">Size of the first element at each place, in mm. 0 turns a place off; the smallest is 0.5.</p>
+            <div className="grid grid-cols-2 gap-2">
+              <NumberField label="Hub-to-ring corner" min={0} step={0.5} value={f.hubCornerMm} onChange={(hubCornerMm) => s.patchCatalogForm({ hubCornerMm })} />
+              <NumberField label="Gasket edges" min={0} step={0.5} value={f.gasketEdgeMm} onChange={(gasketEdgeMm) => s.patchCatalogForm({ gasketEdgeMm })} />
+              <NumberField label="Bolt seat edges" min={0} step={0.5} value={f.boltSeatMm} onChange={(boltSeatMm) => s.patchCatalogForm({ boltSeatMm })} />
+              <NumberField label="Growth per element" min={1.1} max={3} step={0.1} value={f.growthRatio} onChange={(growthRatio) => s.patchCatalogForm({ growthRatio })} />
+            </div>
+            {f.flangeType === "weldNeck" && (
+              <>
+                <label className="flex items-center gap-2 text-[11px]">
+                  <input type="checkbox" checked={f.meshHubFillet} onChange={(e) => s.patchCatalogForm({ meshHubFillet: e.target.checked })} />
+                  Model the hub fillet instead of a sharp corner
+                </label>
+                {f.meshHubFillet && d && (
+                  <>
+                    <NumberField label="Hub fillet radius, mm" min={0.5} step={0.5}
+                      value={f.dimensionOverridesMm.hubFillet ?? Number((d.spec.hubFilletRadiusM * 1e3).toFixed(2))}
+                      onChange={(hubFillet) => s.patchCatalogForm({ dimensionOverridesMm: { ...f.dimensionOverridesMm, hubFillet } })} />
+                    {f.dimensionOverridesMm.hubFillet === undefined && (
+                      <p className="text-[10px] text-amber-300">This radius is an assumption (a quarter of g1, 2 to 5 mm). Type the radius from your flange drawing.</p>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </div>
         )}
+        {s.memoryEstimate && <MeshSize est={s.memoryEstimate} hubFillet={!!d?.meshCfg.localRefinement?.meshHubFillet} />}
       </Group>
 
       <div className="space-y-1.5 pt-1">
@@ -288,6 +350,10 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
         <button type="button" disabled={disabled} onClick={() => actions && void runCatalogContactSolve(actions)}
           className="w-full rounded bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-500 disabled:opacity-40">
           Run 3D analysis
+        </button>
+        <button type="button" disabled={disabled} onClick={() => actions && void runCatalogMeshCheck(actions)}
+          title="Solves the joint again on a second mesh and shows how much each stress changes" className={`w-full ${SECONDARY}`}>
+          Check the mesh
         </button>
         <div className="grid grid-cols-2 gap-1.5">
           <button type="button" disabled={disabled} onClick={() => actions && void exportCatalogCcx(actions, "limitLoadPara523")} className={SECONDARY}>

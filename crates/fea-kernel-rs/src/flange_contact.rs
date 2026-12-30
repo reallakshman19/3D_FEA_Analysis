@@ -56,8 +56,8 @@ const GMSH_TET10_EDGES: [(usize, usize); 6] = [
 ];
 
 /// Maximum gasket nodes and DOFs for direct `faer` sparse Cholesky + Schur-complement condensation.
-const SCHUR_MAX_GASKET_NODES: usize = 450;
-const SCHUR_MAX_DOFS: usize = 75_000;
+pub(crate) const SCHUR_MAX_GASKET_NODES: usize = 450;
+pub(crate) const SCHUR_MAX_DOFS: usize = 75_000;
 
 /// Maximum allowable full-3D equilibrium residual before failing hard.
 const HARD_EQUILIBRIUM_RESIDUAL_LIMIT: f64 = 1e-3;
@@ -1914,6 +1914,15 @@ pub fn solve_flange_2step_contact(
     let f_pre_sector = config.total_bolt_preload_n * sec_frac;
 
     let try_schur = gasket_nodes.len() <= SCHUR_MAX_GASKET_NODES && n_dofs <= SCHUR_MAX_DOFS;
+    let size_hint = if try_schur {
+        String::new()
+    } else {
+        format!(
+            " The mesh has {n_dofs} equations and {} gasket nodes. Above {SCHUR_MAX_DOFS} or {SCHUR_MAX_GASKET_NODES} \
+             the solver has to iterate, which often fails. Use larger elements or a smaller model.",
+            gasket_nodes.len()
+        )
+    };
     let m_g = gasket_nodes.len();
     let d0_gasket: Vec<f64> = gasket_nodes.iter().map(|&(_, ai)| k_load * ai).collect();
 
@@ -2006,7 +2015,7 @@ pub fn solve_flange_2step_contact(
     let s1_eq_res = compute_equilibrium_residual(&k_mat, &s1_final_diag, &rhs1, &frame, &u1);
     if !s1_eq_res.is_finite() || s1_eq_res > HARD_EQUILIBRIUM_RESIDUAL_LIMIT {
         return Err(FlangeContactError::ConvergenceFailure(format!(
-            "Step 1 bolt-up failed hard equilibrium gate (residual = {:.3e} > {:.1e}).",
+            "Step 1 bolt-up failed hard equilibrium gate (residual = {:.3e} > {:.1e}).{size_hint}",
             s1_eq_res, HARD_EQUILIBRIUM_RESIDUAL_LIMIT
         )));
     }
@@ -2225,7 +2234,7 @@ pub fn solve_flange_2step_contact(
     let s2_eq_res = compute_equilibrium_residual(&k_mat, &s2_final_diag, &s2_final_rhs, &frame, &u2);
     if !s2_eq_res.is_finite() || s2_eq_res > HARD_EQUILIBRIUM_RESIDUAL_LIMIT {
         return Err(FlangeContactError::ConvergenceFailure(format!(
-            "Step 2 operating failed hard equilibrium gate (residual = {:.3e} > {:.1e}).",
+            "Step 2 operating failed hard equilibrium gate (residual = {:.3e} > {:.1e}).{size_hint}",
             s2_eq_res, HARD_EQUILIBRIUM_RESIDUAL_LIMIT
         )));
     }
@@ -2464,6 +2473,7 @@ mod tests {
             density: FlangeMeshDensity::Coarse,
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
+            local_refinement: None,
         })
         .unwrap();
         let cfg = FlangeContactStudyConfig {
@@ -2577,6 +2587,7 @@ mod tests {
             density: FlangeMeshDensity::Coarse,
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
+            local_refinement: None,
         })
         .unwrap();
 
@@ -2792,6 +2803,7 @@ mod tests {
             density: FlangeMeshDensity::Standard,
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
+            local_refinement: None,
         })
         .unwrap();
         assert_eq!(mesh.quality_audit.inverted_tet_count, 0);
@@ -2889,6 +2901,7 @@ mod tests {
                 density: FlangeMeshDensity::Coarse,
                 pipe_stub_length_m: None,
                 wasm_memory_budget_bytes: None,
+                local_refinement: None,
             })
             .unwrap();
             let pressure = 4.0e6;
@@ -2922,6 +2935,66 @@ mod tests {
         }
     }
 
+    /// The peak stress at a sharp corner has no limit as elements shrink; at a meshed fillet it has one.
+    #[test]
+    fn peak_stress_settles_at_a_meshed_hub_fillet_but_not_at_a_sharp_corner() {
+        let peak = |hub_corner_m: f64, mesh_hub_fillet: bool| {
+            let geometry = resolve_catalog_flange(
+                FlangeStandard::AsmeB165Ed2020, FlangeType::WeldNeck, "4", 300, PipeSchedule::Sch40Std, None,
+            )
+            .unwrap();
+            let mesh = generate_flange_tet10_mesh(&FlangeMeshConfig {
+                geometry: geometry.clone(),
+                gasket: Some(GasketSpec416 {
+                    description: "fillet check".into(),
+                    gasket_od_m: 0.1492,
+                    gasket_id_m: 0.1207,
+                    facing_column: GasketFacingColumn::ColumnIIFlatOrRf,
+                    custom_b0_m: None,
+                    gasket_factor_m: 3.0,
+                    seating_stress_y_pa: 68.95e6,
+                    self_energizing: false,
+                }),
+                sector_mode: FlangeSectorMode::SingleBoltHalfSector,
+                load_hint: FlangeLoadSymmetryHint::default(),
+                density: FlangeMeshDensity::Coarse,
+                pipe_stub_length_m: None,
+                wasm_memory_budget_bytes: None,
+                local_refinement: Some(crate::flange_mesh::LocalMeshRefinement {
+                    hub_corner_m,
+                    gasket_edge_m: 0.0,
+                    bolt_seat_m: 0.0,
+                    growth_ratio: 1.6,
+                    mesh_hub_fillet,
+                }),
+            })
+            .unwrap();
+            let report = solve_flange_2step_contact(&mesh, &FlangeContactStudyConfig {
+                geometry,
+                flange_youngs_modulus_pa: 200.0e9,
+                flange_poissons_ratio: 0.30,
+                bolt_youngs_modulus_pa: 200.0e9,
+                total_bolt_preload_n: 5.6e5,
+                internal_pressure_pa: 4.0e6,
+                external_axial_force_n: 0.0,
+                external_bending_my_nm: 0.0,
+                external_bending_mz_nm: 0.0,
+                external_torsion_tx_nm: 0.0,
+                gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
+                max_contact_iterations: Some(30),
+                pcg_tolerance: None,
+                max_pcg_iterations: None,
+            })
+            .unwrap();
+            let line = report.step2_operating.part5_scl_results.iter().find(|s| s.scl_id == "SCL_RING_AT_HUB_OD").unwrap();
+            line.peak_start_pa.max(line.peak_end_pa)
+        };
+        let change = |fillet: bool| peak(0.0008, fillet) / peak(0.0016, fillet) - 1.0;
+        let (at_fillet, at_corner) = (change(true), change(false));
+        assert!(at_fillet.abs() < 0.10, "fillet: {at_fillet:.3}");
+        assert!(at_corner > 0.20, "sharp corner: {at_corner:.3}");
+    }
+
     #[test]
     fn stress_line_outside_the_mesh_is_an_error() {
         let spec = resolve_catalog_flange(
@@ -2936,6 +3009,7 @@ mod tests {
             density: FlangeMeshDensity::Coarse,
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
+            local_refinement: None,
         })
         .unwrap();
         let n = mesh.node_coords_f64.len() / 3;

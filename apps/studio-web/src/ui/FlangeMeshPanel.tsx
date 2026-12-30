@@ -1,7 +1,7 @@
 import type { FlangeTet10Mesh } from "@g3d/core-contracts";
 import { useFlangeStore } from "../state/useFlangeStore";
 import { meshQualityRows, sclLabel } from "./flangeCodeComparison";
-import { meshKey } from "./flangeDesign";
+import { meshConfigOf, meshKey } from "./flangeDesign";
 import { EmptyNotice, PanelSection, QualityTable, StaleNotice, ValueList } from "./flangePanelParts";
 
 const SECTOR_LABELS: Record<FlangeTet10Mesh["resolvedSector"], string> = {
@@ -33,6 +33,7 @@ export function FlangeMeshPanel() {
     );
   }
   const q = mesh.qualityAudit;
+  const local = s.meshKey ? meshConfigOf(s.meshKey).localRefinement : null;
   return (
     <div className="space-y-3">
       {s.design && s.meshKey !== meshKey(s.design) && <StaleNotice what="mesh" />}
@@ -52,7 +53,14 @@ export function FlangeMeshPanel() {
         {!s.contactReport && (
           <p className="text-[10px] text-slate-400">The 3D view is coloured by element shape: 1 is a regular tetrahedron, 0 is flat.</p>
         )}
-        <p className="text-[10px] text-slate-400">The hub fillet and the bolt holes are not meshed.</p>
+        {local && (
+          <p className="text-[10px] text-slate-400">
+            Small elements at the refined places are long around the flange, which lowers the scaled Jacobian. Judge them with Check the mesh.
+          </p>
+        )}
+        <p className="text-[10px] text-slate-400">
+          {local?.meshHubFillet ? "The hub fillet is meshed. The bolt holes are not." : "The hub fillet and the bolt holes are not meshed."}
+        </p>
       </PanelSection>
       <PanelSection title="Load and support faces">
         <table className="w-full text-left text-[11px]">

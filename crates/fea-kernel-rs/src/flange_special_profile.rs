@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::flange_db::FlangeType;
+use crate::flange_contact::{SCHUR_MAX_DOFS, SCHUR_MAX_GASKET_NODES};
 use crate::flange_mesh::{
     build_sorted_stations, select_flange_sector_mode, wall_stations, BeamToSolidCouplingSpec, FlangeLoadSymmetryHint,
     FlangeMeshDensity, FlangeMeshMemoryEstimate, FlangeMeshQualityAudit, FlangeNamedRegion,
@@ -1073,6 +1074,11 @@ pub fn generate_special_flange_tet10_mesh(
     let dof_count = node_count * 3;
     let est_ram = (dof_count as u64) * 16_000;
 
+    let gasket_nodes = gasket_band
+        .iter()
+        .flat_map(|f| f.corners.iter().chain(f.mids.iter()))
+        .collect::<BTreeSet<_>>()
+        .len();
     Ok(FlangeTet10Mesh {
         flange_type: FlangeType::IntegralBody,
         resolved_sector: resolved,
@@ -1124,6 +1130,10 @@ pub fn generate_special_flange_tet10_mesh(
             estimated_peak_ram_bytes: est_ram,
             budget_bytes: DEFAULT_WASM_MEMORY_BUDGET_BYTES,
             fits_browser_wasm_budget: est_ram <= DEFAULT_WASM_MEMORY_BUDGET_BYTES,
+            estimated_gasket_node_count: gasket_nodes,
+            direct_solver_max_dofs: SCHUR_MAX_DOFS,
+            direct_solver_max_gasket_nodes: SCHUR_MAX_GASKET_NODES,
+            fits_direct_solver: dof_count <= SCHUR_MAX_DOFS && gasket_nodes <= SCHUR_MAX_GASKET_NODES,
             recommendation: if est_ram <= DEFAULT_WASM_MEMORY_BUDGET_BYTES {
                 MemoryBudgetRecommendation::RunInBrowserWasm
             } else {

@@ -5,7 +5,7 @@ import { FlangeAnalysisPanel } from "./FlangeAnalysisPanel";
 import { FlangeCodePanel } from "./FlangeCodePanel";
 import { FlangeMeshPanel } from "./FlangeMeshPanel";
 import { formatMpa } from "./flangeDefaults";
-import { solveKey } from "./flangeDesign";
+import { meshConfigOf, solveKey } from "./flangeDesign";
 import { EmptyNotice, PanelSection, StaleNotice, StepSwitch, ValueList } from "./flangePanelParts";
 
 export interface FlangeRightPanelProps {
@@ -46,7 +46,7 @@ function CatalogResults({ switchStep }: { switchStep: (step: 1 | 2) => void }) {
   // Show the result that has just been produced.
   useEffect(() => {
     if (s.contactReport) setTab("analysis");
-  }, [s.contactReport]);
+  }, [s.contactReport, s.meshCheck]);
   useEffect(() => {
     if (s.mesh && !useFlangeStore.getState().contactReport) setTab("mesh");
   }, [s.mesh]);
@@ -70,7 +70,9 @@ function CatalogResults({ switchStep }: { switchStep: (step: 1 | 2) => void }) {
         ? (
           <>
             {stale && <StaleNotice what="analysis" />}
-            <FlangeAnalysisPanel report={s.contactReport} step={s.activeSteps.catalog} onChangeStep={switchStep} />
+            <FlangeAnalysisPanel report={s.contactReport} step={s.activeSteps.catalog} onChangeStep={switchStep}
+              meshCheck={s.meshCheck?.key === s.solveKey ? s.meshCheck : null}
+              sharpHubCorner={s.design?.spec.flangeType === "weldNeck" && !!s.meshKey && !meshConfigOf(s.meshKey).localRefinement?.meshHubFillet} />
           </>
         )
         : <EmptyNotice>No analysis yet. Press Run 3D analysis on the left.</EmptyNotice>)}

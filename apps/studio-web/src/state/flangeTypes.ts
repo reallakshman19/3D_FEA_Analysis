@@ -21,6 +21,7 @@ export type FlangeDimensionKey =
   | "hubSmallG0"
   | "hubLargeG1"
   | "hubLength"
+  | "hubFillet"
   | "boltHole";
 
 export interface CatalogFormState {
@@ -45,6 +46,13 @@ export interface CatalogFormState {
   boltPreloadPctSy: number;
   sectorMode: "auto" | "singleBoltHalfSector" | "halfModel180" | "fullModel360";
   density: "coarse" | "standard" | "fine";
+  localRefinement: boolean;
+  /** First element size at each place; 0 leaves it at the overall density. */
+  hubCornerMm: number;
+  gasketEdgeMm: number;
+  boltSeatMm: number;
+  growthRatio: number;
+  meshHubFillet: boolean;
   materialId: string;
   boltMaterialId: string;
   attachmentWeldQualified: boolean;
@@ -97,6 +105,20 @@ export interface ResolvedBoltMaterial {
   ambient: CitedAllowableRecord;
   /** Specified minimum yield; null when the material is not listed for this bolt size. */
   yieldPa: number | null;
+}
+
+/** Stresses of one run against the same joint on a second mesh. */
+export interface MeshCheckResult {
+  /** `solveKey` of the design it belongs to. */
+  key: string;
+  /** The second mesh is finer, or coarser where the solver cannot take a finer one. */
+  second: "finer" | "coarser";
+  /** Where the second mesh differs. */
+  where: string;
+  equations: [run: number, second: number];
+  meshErrorPct: [run: number, second: number];
+  /** `change`: finer mesh over coarser mesh, less 1. */
+  lines: { sclId: string; runPa: number; secondPa: number; change: number }[];
 }
 
 /** Everything the code check, the mesh and the solver need, filled in from the database and the form. */

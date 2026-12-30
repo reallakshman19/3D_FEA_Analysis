@@ -18,9 +18,9 @@ import {
   comparisonToCsv,
   meshQualityRows,
 } from "../src/ui/flangeCodeComparison";
-import { nearestCatalogChoice, requiredPipeWallM, resolveFlangeDesign, solveKey } from "../src/ui/flangeDesign";
+import { nearestCatalogChoice, requiredPipeWallM, resolveFlangeDesign, solveKey, startingLocalSizes } from "../src/ui/flangeDesign";
 import { boltMaterialAt, flangeMaterialAt } from "../src/ui/flangeMaterialDb";
-import { refreshFlangeDesign, runCatalogContactSolve, runCatalogMesh } from "../src/ui/flangeRunners";
+import { refreshFlangeDesign, runCatalogContactSolve, runCatalogMesh, runCatalogMeshCheck } from "../src/ui/flangeRunners";
 import { fillSpecialFromDatabase, runSpecialAssemblySolve } from "../src/ui/flangeSpecialRunners";
 
 const initial = useFlangeStore.getState();
@@ -222,6 +222,71 @@ describe("mesh, analysis and code comparison", () => {
       expect(ratio[label], label).toBeGreaterThan(0.6);
       expect(ratio[label], label).toBeLessThan(1.4);
     }
+  });
+});
+
+describe("local mesh refinement", () => {
+  it("is off by default and passes the typed sizes to the mesh when on", async () => {
+    expect((await design()).meshCfg.localRefinement).toBeNull();
+    const typed = { localRefinement: true, hubCornerMm: 1.5, gasketEdgeMm: 0, boltSeatMm: 4, growthRatio: 2 };
+    const wn = await design({ ...typed, dimensionOverridesMm: { hubFillet: 8 } });
+    expect(wn.meshCfg.localRefinement).toEqual({
+      hubCornerM: 0.0015, gasketEdgeM: 0, boltSeatM: 0.004, growthRatio: 2, meshHubFillet: true,
+    });
+    expect(wn.spec.hubFilletRadiusM).toBeCloseTo(0.008, 12);
+    // A socket weld hub has no fillet to mesh.
+    const sw = await design({ ...typed, flangeType: "socketWeld", npsInch: "2", pressureClass: 600 });
+    expect(sw.meshCfg.localRefinement!.meshHubFillet).toBe(false);
+
+    const estimate = await actions.estimateMeshMemory(wn.meshCfg);
+    const mesh = await actions.generateTet10Mesh(wn.meshCfg);
+    expect(estimate.estimatedDofCount).toBe(mesh.qualityAudit.dofCount);
+    expect(estimate.fitsDirectSolver).toBe(true);
+    const even = await actions.generateTet10Mesh((await design()).meshCfg);
+    expect(mesh.qualityAudit.tet10Count).toBeGreaterThan(3 * even.qualityAudit.tet10Count);
+  });
+
+  it("starts from sizes the solver can take on every database flange", async () => {
+    expect(startingLocalSizes(50.8)).toEqual({ hubCornerMm: 2, gasketEdgeMm: 3, boltSeatMm: 3, growthRatio: 1.6 });
+    for (const p of presets) {
+      const { standard, flangeType, npsInch, pressureClass } = p;
+      const d = await design({ standard, flangeType, npsInch, pressureClass, localRefinement: true, ...startingLocalSizes(p.flangeThicknessMm) });
+      const est = await actions.estimateMeshMemory(d.meshCfg);
+      expect(est.fitsDirectSolver, `${flangeType} NPS ${npsInch} Class ${pressureClass}: ${est.estimatedDofCount}`).toBe(true);
+    }
+  }, 60_000);
+
+  it("says before the run that a mesh is too large for the solver", async () => {
+    const sizes = { localRefinement: true, bendingMomentKnm: 100 };
+    const fits = async (patch: Partial<CatalogFormState>) =>
+      (await actions.estimateMeshMemory((await design({ ...sizes, ...patch })).meshCfg)).fitsDirectSolver;
+    expect(await fits({ hubCornerMm: 1, gasketEdgeMm: 1, boltSeatMm: 1 })).toBe(false);
+    expect(await fits({ hubCornerMm: 3, gasketEdgeMm: 0, boltSeatMm: 0, growthRatio: 2 })).toBe(true);
+  });
+
+  it("shows that the default mesh misses the hub corner and that a refined fillet settles", async () => {
+    const check = async (patch: Partial<CatalogFormState>) => {
+      store().patchCatalogForm({ npsInch: "4", ...patch });
+      await runCatalogMeshCheck(actions);
+      expect(store().errorText).toBeNull();
+      const { meshCheck, solveKey: key } = store();
+      expect(meshCheck!.key).toBe(key);
+      expect(meshCheck!.second).toBe("finer");
+      expect(meshCheck!.equations[1]).toBeGreaterThan(meshCheck!.equations[0]);
+      return Object.fromEntries(meshCheck!.lines.map((l) => [l.sclId, l.change]));
+    };
+    expect((await check({})).SCL_RING_AT_HUB_OD).toBeGreaterThan(0.1);
+    const settled = await check({ localRefinement: true });
+    expect(Object.keys(settled)).toHaveLength(5);
+    for (const [id, change] of Object.entries(settled)) expect(Math.abs(change), id).toBeLessThan(0.05);
+    expect(store().meshCheck!.meshErrorPct[0]).toBeLessThan(5);
+  }, 60_000);
+
+  it("says before solving that a large model has no second mesh to compare with", async () => {
+    store().patchCatalogForm({ npsInch: "4", localRefinement: true, bendingMomentKnm: 5, ...startingLocalSizes(30, "halfModel180") });
+    await runCatalogMeshCheck(actions);
+    expect(store().errorText).toContain("Set the bending moment to 0");
+    expect(store().contactReport).toBeNull();
   });
 });
 

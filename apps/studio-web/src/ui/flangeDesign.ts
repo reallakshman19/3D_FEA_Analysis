@@ -3,8 +3,11 @@ import type {
   FlangeCustomOverrides,
   FlangeGeometrySpec,
   FlangeUiActions,
+  FlangeMeshConfig,
   GasketSpec416,
+  LocalMeshRefinement,
   PipeSchedule,
+  ResolvedSectorMode,
 } from "@g3d/core-contracts";
 import type { CatalogFormState, FlangeDesign, FlangeDimensionKey } from "../state/flangeTypes";
 import { DEFAULT_GASKET_BY_CLASS, GASKET_PRESET_OPTIONS, toDensityObject } from "./flangeDefaults";
@@ -51,6 +54,7 @@ const DIMENSION_OVERRIDES: Record<FlangeDimensionKey, keyof FlangeCustomOverride
   hubSmallG0: "hubSmallG0M",
   hubLargeG1: "hubLargeG1M",
   hubLength: "hubLengthHM",
+  hubFillet: "hubFilletRadiusM",
   boltHole: "boltHoleDiaM",
 };
 
@@ -79,6 +83,31 @@ function buildGasket(entry: CatalogPresetEntry, spec: FlangeGeometrySpec, form: 
   // A changed bore or raised face can leave the standard gasket off the face; then size it to the face.
   if (idM < spec.boreDiameterBM || odM > spec.raisedFaceOdM + 1e-9) return base;
   return { ...base, gasketIdM: idM, gasketOdM: odM };
+}
+
+/**
+ * Local element sizes to start from. They follow the ring thickness; half and full flanges have many
+ * times the elements, so they start with the hub corner only.
+ */
+export function startingLocalSizes(
+  ringThicknessMm: number,
+  sector: ResolvedSectorMode = "singleBoltHalfSector",
+): Pick<CatalogFormState, "hubCornerMm" | "gasketEdgeMm" | "boltSeatMm" | "growthRatio"> {
+  if (sector !== "singleBoltHalfSector") return { hubCornerMm: 3, gasketEdgeMm: 0, boltSeatMm: 0, growthRatio: 2 };
+  const size = (share: number, min: number, max: number) =>
+    Math.min(max, Math.max(min, Math.round(2 * share * ringThicknessMm) / 2));
+  return { hubCornerMm: size(1 / 20, 0.5, 2), gasketEdgeMm: size(1 / 12, 1, 3), boltSeatMm: size(1 / 12, 1, 3), growthRatio: 1.6 };
+}
+
+function localRefinement(form: CatalogFormState): LocalMeshRefinement | null {
+  if (!form.localRefinement) return null;
+  return {
+    hubCornerM: form.hubCornerMm * 1e-3,
+    gasketEdgeM: form.gasketEdgeMm * 1e-3,
+    boltSeatM: form.boltSeatMm * 1e-3,
+    growthRatio: form.growthRatio,
+    meshHubFillet: form.meshHubFillet && form.flangeType === "weldNeck",
+  };
 }
 
 async function autoPipeWall(
@@ -215,12 +244,16 @@ export async function resolveFlangeDesign(
       density: toDensityObject(form.density),
       pipeStubLengthM: null,
       wasmMemoryBudgetBytes: null,
+      localRefinement: localRefinement(form),
     },
   };
 }
 
 /** Changes whenever the mesh would change. */
 export const meshKey = (d: FlangeDesign): string => JSON.stringify(d.meshCfg);
+
+/** The mesh configuration a `meshKey` was made from. */
+export const meshConfigOf = (key: string): FlangeMeshConfig => JSON.parse(key) as FlangeMeshConfig;
 
 /** Changes whenever the solved result would change. */
 export const solveKey = (d: FlangeDesign): string =>

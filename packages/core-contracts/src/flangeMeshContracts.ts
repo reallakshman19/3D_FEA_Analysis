@@ -42,6 +42,17 @@ export type FlangeMeshDensity =
       pipe_stub_axial_layers: number;
     };
 
+/** Element sizes where stress changes fast, on top of the overall density. A size of 0 is off. */
+export interface LocalMeshRefinement {
+  hubCornerM: number;
+  gasketEdgeM: number;
+  boltSeatM: number;
+  /** Size of each element over the one before it, going away from a refined place. */
+  growthRatio: number;
+  /** Meshes the hub fillet radius instead of a sharp corner (weld neck only). */
+  meshHubFillet: boolean;
+}
+
 export interface FlangeMeshConfig {
   geometry: FlangeGeometrySpec;
   gasket: GasketSpec416 | null;
@@ -50,6 +61,7 @@ export interface FlangeMeshConfig {
   density: FlangeMeshDensity;
   pipeStubLengthM: number | null;
   wasmMemoryBudgetBytes: number | null;
+  localRefinement?: LocalMeshRefinement | null;
 }
 
 export type SclClassification = "primaryMembraneBending" | "localNotchPeakOnly";
@@ -99,6 +111,11 @@ export interface FlangeMeshMemoryEstimate {
   estimatedPeakRamBytes: number;
   budgetBytes: number;
   fitsBrowserWasmBudget: boolean;
+  estimatedGasketNodeCount: number;
+  /** Above either size the contact solver has to iterate, which thin elements mostly defeat. */
+  directSolverMaxDofs: number;
+  directSolverMaxGasketNodes: number;
+  fitsDirectSolver: boolean;
   recommendation: MemoryBudgetRecommendation;
 }
 

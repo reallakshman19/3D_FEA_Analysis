@@ -11,7 +11,7 @@ import type {
   SpecialFlangeSpec,
 } from "@g3d/core-contracts";
 import { create } from "zustand";
-import type { CatalogFormState, FlangeDesign } from "./flangeTypes";
+import type { CatalogFormState, FlangeDesign, MeshCheckResult } from "./flangeTypes";
 
 export type FlangeSubMode = "catalog" | "special" | "lafea";
 export type SpecialKindChoice = "reverse" | "blind" | "flatFaceMmc";
@@ -55,6 +55,7 @@ export interface FlangeWorkspaceState {
   meshKey: string | null;
   solveKey: string | null;
   contactReport: FlangeContactStudyReport | null;
+  meshCheck: MeshCheckResult | null;
   specialSpecA: SpecialFlangeSpec | null;
   specialSpecB: SpecialFlangeSpec | null;
   specialMeshA: FlangeTet10Mesh | null;
@@ -98,6 +99,7 @@ export interface FlangeWorkspaceState {
     result: LafeaFlangeBenchmarkResult,
     viewport: FlangeViewportArtifacts,
   ) => void;
+  setMeshCheck: (result: MeshCheckResult) => void;
   setActiveStep: (step: 1 | 2, viewport: FlangeViewportArtifacts) => void;
   setStaReceipt: (receipt: CalculixCollapseReceipt | null) => void;
 }
@@ -122,6 +124,12 @@ const INITIAL_CATALOG_FORM: CatalogFormState = {
   boltPreloadPctSy: 50,
   sectorMode: "auto",
   density: "coarse",
+  localRefinement: false,
+  hubCornerMm: 2,
+  gasketEdgeMm: 3,
+  boltSeatMm: 3,
+  growthRatio: 1.6,
+  meshHubFillet: true,
   materialId: "sa105",
   boltMaterialId: "sa193_b7",
   attachmentWeldQualified: true,
@@ -164,6 +172,7 @@ export const useFlangeStore = create<FlangeWorkspaceState>((set) => ({
   meshKey: null,
   solveKey: null,
   contactReport: null,
+  meshCheck: null,
   specialSpecA: null,
   specialSpecB: null,
   specialMeshA: null,
@@ -228,6 +237,7 @@ export const useFlangeStore = create<FlangeWorkspaceState>((set) => ({
       busyLabel: null,
       errorText: null,
     })),
+  setMeshCheck: (meshCheck) => set({ meshCheck, busyLabel: null, errorText: null }),
   setActiveStep: (step, viewport) =>
     set((s) => ({
       activeSteps: { ...s.activeSteps, [s.subMode]: step },
