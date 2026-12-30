@@ -37,7 +37,7 @@ export function LoadCaseForm({ actions, busy }: { actions: FlangeUiActions | nul
             <NumberField label="Pressure" unit="MPa" step={0.25} value={c.pressureMpa} onChange={(pressureMpa) => change(c.id, { pressureMpa })} />
             <NumberField label="Temperature" unit="°C" step={5} value={c.temperatureC} onChange={(temperatureC) => change(c.id, { temperatureC })} />
           </div>
-          <PipingLoadFields loads={c} note={false} onChange={(patch) => change(c.id, patch)} />
+          {!s.catalogForm.matingBlind && <PipingLoadFields loads={c} note={false} onChange={(patch) => change(c.id, patch)} />}
         </div>
       ))}
       <button type="button" onClick={add} disabled={!s.design} className={`${SECONDARY} w-full`}>Add the loads above as a case</button>

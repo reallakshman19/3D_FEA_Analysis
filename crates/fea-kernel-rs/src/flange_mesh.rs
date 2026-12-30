@@ -17,8 +17,12 @@ pub const DEFAULT_WASM_MEMORY_BUDGET_BYTES: u64 = 1_288_490_189;
 /// Minimum through-thickness quadratic Tet10 layers enforced in pipe/hub wall & flange ring.
 pub const MIN_THROUGH_WALL_LAYERS: usize = 2;
 
+mod blind_cover;
 mod ring_joint;
 mod slip_on;
+pub use blind_cover::BlindCoverBody;
+use blind_cover::RingLines;
+pub(crate) use blind_cover::{COVER_BOLT_REGION, COVER_GASKET_REGION, COVER_WETTED_REGION};
 use slip_on::{build_slip_on_mesh, SlipOnMeta};
 
 /// Kuhn 6-tetrahedra decomposition of a unit hexahedron [0..8] ensuring identical face diagonals
@@ -340,6 +344,9 @@ pub struct FlangeTet10Mesh {
     pub beam_to_solid_coupling: BeamToSolidCouplingSpec,
     pub quality_audit: FlangeMeshQualityAudit,
     pub memory_estimate: FlangeMeshMemoryEstimate,
+    /// The blind cover, when the flange is bolted to one. `None`: the mating flange is the same flange.
+    #[serde(default)]
+    pub blind_cover: Option<BlindCoverBody>,
 }
 
 // ---------- Auto-Sector Selection & Decay Length ----------
@@ -466,7 +473,7 @@ fn count_mesh(config: &FlangeMeshConfig, sector: ResolvedSectorMode) -> Option<(
     let (r_in, r_out) = config.gasket.as_ref().map_or((0.0, 0.0), |g| (0.5 * g.gasket_id_m, 0.5 * g.gasket_od_m));
     let count = |steps: usize| {
         let mut b = Tet10Builder::new();
-        build_flange_body(&mut b, config, steps, angle * steps as f64 / n_theta as f64, false).ok()?;
+        build_joint_bodies(&mut b, config, steps, angle * steps as f64 / n_theta as f64, false).ok()?;
         // The gasket edges are the front mesh lines nearest to them, as in the named region.
         let front_line = |target: f64| {
             b.tets
@@ -1298,10 +1305,12 @@ struct BuiltBody {
     /// Layers through the hub wall and through the ring thickness.
     wall_layers: usize,
     ring_layers: usize,
+    lines: RingLines,
+    cover: Option<BlindCoverBody>,
 }
 
-/// Builds any flange type over `n_theta` steps of the sector.
-fn build_flange_body(
+/// Builds any flange type over `n_theta` steps of the sector, and the blind cover if there is one.
+fn build_joint_bodies(
     builder: &mut Tet10Builder,
     config: &FlangeMeshConfig,
     n_theta: usize,
@@ -1314,7 +1323,7 @@ fn build_flange_body(
     let (rw, ra, ha, _, stub_layers) = resolve_density_params(config.density);
     let req_decay = compute_pipe_decay_length_m(&config.geometry);
     let stub_len = config.pipe_stub_length_m.unwrap_or(req_decay).max(req_decay);
-    match config.geometry.flange_type {
+    let mut body = match config.geometry.flange_type {
         FlangeType::SocketWeld => build_socket_weld_mesh(
             builder, config, n_theta, sector_angle_rad, periodic, rw, ra, stub_layers, stub_len,
         ),
@@ -1322,7 +1331,13 @@ fn build_flange_body(
         _ => build_weld_neck_mesh(
             builder, config, n_theta, sector_angle_rad, periodic, rw, ra, ha, stub_layers, stub_len,
         ),
-    }
+    }?;
+    body.cover = config
+        .geometry
+        .blind_cover
+        .as_ref()
+        .map(|cover| blind_cover::emit(builder, config, cover, &body.lines, n_theta, sector_angle_rad));
+    Ok(body)
 }
 
 /// Outside radius of the meshed raised face. The rim outside the gasket carries no load, so where it
@@ -1521,7 +1536,7 @@ fn build_weld_neck_mesh(
     }
 
     let seat_r = holes.map_or(bolt_seat_radius(spec), |h| h.seat_r);
-    Ok(BuiltBody { seat_r, socket: None, slip_on: None, wall_layers: idx_hub, ring_layers: z_ring.len() - 1 })
+    Ok(BuiltBody { seat_r, socket: None, slip_on: None, wall_layers: idx_hub, ring_layers: z_ring.len() - 1, lines: RingLines { radii: r_ring, holes }, cover: None })
 }
 
 // ---------- Socket Weld (SW) Explicit Un-Fused Gap + External Fillet Collar Builder ----------
@@ -1932,7 +1947,7 @@ fn build_socket_weld_mesh(
         root_notch_nodes,
     };
     let seat_r = holes.map_or(bolt_seat_radius(spec), |h| h.seat_r);
-    Ok(BuiltBody { seat_r, socket: Some(socket), slip_on: None, wall_layers: idx_hub_od - idx_sw, ring_layers: z_ring_pts.len() - 1 })
+    Ok(BuiltBody { seat_r, socket: Some(socket), slip_on: None, wall_layers: idx_hub_od - idx_sw, ring_layers: z_ring_pts.len() - 1, lines: RingLines { radii: r_flange, holes }, cover: None })
 }
 
 // ---------- Exterior Skin, Conformance Audit & NamedRegionSet Extraction ----------
@@ -2132,6 +2147,11 @@ pub fn generate_flange_tet10_mesh(
 
     let spec = &config.geometry;
     let resolved_sector = select_flange_sector_mode(config.sector_mode, &config.load_hint);
+    if spec.blind_cover.is_some() && resolved_sector != ResolvedSectorMode::SingleBoltHalfSector {
+        return Err(FlangeMeshError::InvalidGeometry(
+            "A blind cover carries no piping loads, so every bolt pitch is alike: use the model of half a bolt pitch.".into(),
+        ));
+    }
     let ang = resolve_density_params(config.density).3;
     let (sector_angle_rad, n_theta, periodic) =
         resolve_angular_grid(spec, resolved_sector, ang, config.mesh_bolt_holes);
@@ -2140,8 +2160,8 @@ pub fn generate_flange_tet10_mesh(
     let stub_len = config.pipe_stub_length_m.unwrap_or(req_decay).max(req_decay);
 
     let mut builder = Tet10Builder::new();
-    let BuiltBody { seat_r: bolt_spot_rad, socket: sw_meta, slip_on, wall_layers, ring_layers } =
-        build_flange_body(&mut builder, config, n_theta, sector_angle_rad, periodic)?;
+    let BuiltBody { seat_r: bolt_spot_rad, socket: sw_meta, slip_on, wall_layers, ring_layers, cover, lines: _ } =
+        build_joint_bodies(&mut builder, config, n_theta, sector_angle_rad, periodic)?;
 
     let (ext_faces, non_conforming, min_sj, inverted) = extract_exterior_tri6_and_audit(&builder);
     if inverted > 0 || min_sj <= 0.0 {
@@ -2209,8 +2229,47 @@ pub fn generate_flange_tet10_mesh(
     };
     let (gasket_r_min, gasket_r_max) = (front_line(gasket_r_min), front_line(gasket_r_max));
 
+    // Whether a face on the back of the ring belongs to a nut seat.
+    let on_seat = |f: &BoundaryFaceTri6| {
+        let dr = (f.centroid_r - r_c).abs();
+        // Bolt #0 sits at theta = 0 (straddling the sector symmetry plane for SingleBoltHalfSector)
+        let nearest_k = (f.centroid_theta / bolt_pitch_rad).round();
+        let bolt_th = nearest_k * bolt_pitch_rad;
+        let arc_dist = r_c * (f.centroid_theta - bolt_th).abs();
+        if config.mesh_bolt_holes {
+            let (sin, cos) = bolt_th.sin_cos();
+            f.corner_xyz.iter().all(|p| (p[0] - r_c * cos).hypot(p[1] - r_c * sin) <= bolt_spot_rad + 1e-6)
+        } else {
+            dr.hypot(arc_dist) <= bolt_spot_rad * 1.35 || dr <= bolt_spot_rad
+        }
+    };
+
     let groove = ring_joint::groove_of(spec);
+    let mut on_cover = Vec::new();
     for f in &ext_faces {
+        // 0. Exact planar symmetry planes (non-periodic sectors)
+        if !periodic {
+            if f.corner_xyz.iter().all(|p| p[1].abs() < tol_r && p[0] >= -tol_r)
+                && f.normal[1] < -0.9
+            {
+                sym_start.push(f);
+            }
+            let dot_end = f.normal[0] * end_nx + f.normal[1] * end_ny;
+            if f.corner_xyz
+                .iter()
+                .all(|p| {
+                    // In a 180 deg model both planes are y = 0; the end plane is the side at x < 0.
+                    (p[0] * end_nx + p[1] * end_ny).abs() < tol_r && p[0] * end_ny - p[1] * end_nx >= -tol_r
+                })
+                && dot_end > 0.9
+            {
+                sym_end.push(f);
+            }
+        }
+        if cover.as_ref().is_some_and(|c| f.centroid_z < 0.5 * c.front_z_m) {
+            on_cover.push(f);
+            continue;
+        }
         if let Some(g) = groove {
             let corners = std::array::from_fn(|k| (f.corner_r[k], f.corner_xyz[k][2]));
             if ring_joint::is_contact(g, corners) {
@@ -2241,44 +2300,12 @@ pub fn generate_flange_tet10_mesh(
             wetted_face.push(f);
         }
         // 3. Bolt bearing spots: back of flange ring z == z_ring_back around each bolt center
-        if f.corner_xyz.iter().all(|p| (p[2] - z_ring_back).abs() < 1e-6) && f.normal[2] > 0.9 {
-            let dr = (f.centroid_r - r_c).abs();
-            // Bolt #0 sits at theta = 0 (straddling the sector symmetry plane for SingleBoltHalfSector)
-            let nearest_k = (f.centroid_theta / bolt_pitch_rad).round();
-            let bolt_th = nearest_k * bolt_pitch_rad;
-            let arc_dist = r_c * (f.centroid_theta - bolt_th).abs();
-            if config.mesh_bolt_holes {
-                let (sin, cos) = bolt_th.sin_cos();
-                let on_seat = |p: &[f64; 3]| (p[0] - r_c * cos).hypot(p[1] - r_c * sin) <= bolt_spot_rad + 1e-6;
-                if f.corner_xyz.iter().all(on_seat) {
-                    bolt_spots.push(f);
-                }
-            } else if dr.hypot(arc_dist) <= bolt_spot_rad * 1.35 || dr <= bolt_spot_rad {
-                bolt_spots.push(f);
-            }
+        if f.corner_xyz.iter().all(|p| (p[2] - z_ring_back).abs() < 1e-6) && f.normal[2] > 0.9 && on_seat(f) {
+            bolt_spots.push(f);
         }
         // 4. Pipe cut face: z == z_max facing +z
         if f.corner_xyz.iter().all(|p| (p[2] - z_max).abs() < tol_z) && f.normal[2] > 0.9 {
             pipe_cut.push(f);
-        }
-        // 5. Exact planar symmetry planes (non-periodic sectors)
-        if !periodic {
-            if f.corner_xyz.iter().all(|p| p[1].abs() < tol_r && p[0] >= -tol_r)
-                && f.normal[1] < -0.9
-            {
-                sym_start.push(f);
-            }
-            let dot_end = f.normal[0] * end_nx + f.normal[1] * end_ny;
-            if f.corner_xyz
-                .iter()
-                .all(|p| {
-                    // In a 180 deg model both planes are y = 0; the end plane is the side at x < 0.
-                    (p[0] * end_nx + p[1] * end_ny).abs() < tol_r && p[0] * end_ny - p[1] * end_nx >= -tol_r
-                })
-                && dot_end > 0.9
-            {
-                sym_end.push(f);
-            }
         }
         if slip_on.as_ref().is_some_and(|so| so.wets(&f.corner_xyz, f.normal)) {
             wetted_face.push(f);
@@ -2358,6 +2385,10 @@ pub fn generate_flange_tet10_mesh(
         );
     }
 
+    if let Some(c) = &cover {
+        blind_cover::tag_regions(&mut named_regions, config, c, &on_cover, (gasket_r_min, gasket_r_max), on_seat);
+    }
+
     let mut sw_gap_verified = None;
     let mut sw_gap_measured = None;
     if let Some(sw) = &sw_meta {
@@ -2395,12 +2426,10 @@ pub fn generate_flange_tet10_mesh(
     }
 
     // Verify all mandatory regions resolved non-empty
-    let required_names = [
-        "wetted_bore",
-        "gasket_contact_band",
-        "bolt_bearing_spots",
-        "pipe_cut_face",
-    ];
+    let mut required_names = vec!["wetted_bore", "gasket_contact_band", "bolt_bearing_spots", "pipe_cut_face"];
+    if cover.is_some() {
+        required_names.extend([COVER_GASKET_REGION, COVER_WETTED_REGION, COVER_BOLT_REGION]);
+    }
     let all_required_non_empty = required_names.iter().all(|req| {
         named_regions
             .iter()
@@ -2513,6 +2542,10 @@ pub fn generate_flange_tet10_mesh(
         });
     }
 
+    if let Some(c) = &cover {
+        part5_scls.extend(blind_cover::stress_lines(config, c, (gasket_r_min, gasket_r_max)));
+    }
+
     // --- Beam-to-Solid Pipe-Run Coupling Metadata (`beam_to_solid.rs`) ---
     let r_o_pipe = r_i + spec.hub_small_g0_m;
     let sector_fraction = sector_angle_rad / (2.0 * PI);
@@ -2579,6 +2612,7 @@ pub fn generate_flange_tet10_mesh(
         beam_to_solid_coupling,
         quality_audit,
         memory_estimate: mem_est,
+        blind_cover: cover,
     })
 }
 

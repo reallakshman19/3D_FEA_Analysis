@@ -14,8 +14,11 @@ use crate::flange_mesh::{
     WETTED_FACE_REGION,
 };
 
+mod blind_cover;
 mod gasket_points;
-pub(crate) use gasket_points::{gasket_points, GasketPoint};
+pub(crate) use blind_cover::check_blind_cover;
+use blind_cover::{add_cover_pressure, cover_result, highest, put_joint_in_the_middle};
+pub(crate) use gasket_points::{cover_seat_nodes, gasket_points, GasketPoint};
 
 /// 4-point Hammer Gauss quadrature on the reference tetrahedron (exact for quadratic Tet10 stiffness).
 /// Ordering:
@@ -261,6 +264,21 @@ pub struct FlangeContactStepResult {
     pub nodal_von_mises_pa_f32: Vec<f32>,
     pub nodal_zz_error_ratio_f32: Vec<f32>,
     pub part5_scl_results: Vec<Part5SclLinearizedResult>,
+    /// The blind cover, if the flange is bolted to one. `max_von_mises_pa` is then the flange alone.
+    #[serde(default)]
+    pub blind_cover: Option<BlindCoverStepResult>,
+}
+
+/// What a load step does to the blind cover.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct BlindCoverStepResult {
+    pub max_von_mises_pa: f64,
+    /// How far the middle of the front face moves away from the flange, relative to the face under the gasket (m).
+    pub center_deflection_m: f64,
+    /// Slope of the rim outside the gasket; positive where the rim bends towards the flange.
+    pub rim_rotation_deg: f64,
 }
 
 /// Complete 2-step nonlinear bolt-up + operating unilateral gasket contact report.
@@ -449,6 +467,8 @@ pub(crate) struct SymmetryFrame {
     /// Planar projector used by PCG fallback and global equilibrium residual checks.
     pub(crate) plane_normals: Vec<(usize, [f64; 2])>,
     pub(crate) xy_fixed_nodes: Vec<usize>,
+    /// Nodes held along the axis; only a model without another hold has one.
+    z_fixed_nodes: Vec<usize>,
 }
 
 impl SymmetryFrame {
@@ -523,7 +543,14 @@ impl SymmetryFrame {
             fixed_local_dof,
             plane_normals,
             xy_fixed_nodes,
+            z_fixed_nodes: Vec::new(),
         })
+    }
+
+    /// Stops a free joint from drifting along the axis. Its loads balance, so the node takes no force.
+    fn hold_along_axis(&mut self, node: usize) {
+        self.fixed_local_dof[node * 3 + 2] = true;
+        self.z_fixed_nodes.push(node);
     }
 
     fn global_to_local(&self, v_glob: &[f64]) -> Vec<f64> {
@@ -566,6 +593,9 @@ impl SymmetryFrame {
             v[i] = 0.0;
             v[i + 1] = 0.0;
         }
+        for &nid in &self.z_fixed_nodes {
+            v[nid * 3 + 2] = 0.0;
+        }
     }
 }
 
@@ -592,13 +622,13 @@ impl SchurContactWorkspace {
         fixed_extra_z: &[f64],
         points: &[GasketPoint],
         d0_ref: Vec<f64>,
+        links: &[(GasketPoint, f64)],
         rhs_glob: &[f64],
     ) -> Result<Self, String> {
         let n_dofs = k_csr_glob.n;
         let m = points.len();
-        let springs: Vec<Vec<(usize, f64)>> = points
-            .iter()
-            .map(|p| {
+        let in_own_axes = |points: &mut dyn Iterator<Item = &GasketPoint>| -> Vec<Vec<(usize, f64)>> {
+            points.map(|p| {
                 p.terms
                     .iter()
                     .flat_map(|&(n, [x, y, z])| {
@@ -608,7 +638,10 @@ impl SchurContactWorkspace {
                     .filter(|&(dof, v)| v.abs() > 1e-14 && !frame.fixed_local_dof[dof])
                     .collect()
             })
-            .collect();
+            .collect()
+        };
+        let springs = in_own_axes(&mut points.iter());
+        let bolts = in_own_axes(&mut links.iter().map(|l| &l.0));
 
         // Build rotated triplets R * K * R^T with eliminated fixed DOFs
         let mut trips: Vec<Triplet<usize, usize, f64>> = Vec::with_capacity(k_csr_glob.values.len() / 2 + 2 * n_dofs);
@@ -678,7 +711,7 @@ impl SchurContactWorkspace {
                 trips.push(Triplet::new(d, d, fixed_extra_z[d]));
             }
         }
-        for (spring, &k) in springs.iter().zip(&d0_ref) {
+        for (spring, &k) in springs.iter().zip(&d0_ref).chain(bolts.iter().zip(links.iter().map(|l| &l.1))) {
             for &(r, a) in spring {
                 for &(c, b) in spring.iter().filter(|&&(c, _)| c <= r) {
                     trips.push(Triplet::new(r, c, k * a * b));
@@ -872,6 +905,7 @@ fn compute_equilibrium_residual(
     extra_z_diag: &[f64],
     points: &[GasketPoint],
     springs: &[(f64, f64)],
+    links: &[(GasketPoint, f64)],
     rhs: &[f64],
     frame: &SymmetryFrame,
     u: &[f64],
@@ -883,6 +917,9 @@ fn compute_equilibrium_residual(
     for (p, &(k, preload)) in points.iter().zip(springs) {
         p.add_force(preload, &mut b_proj);
         p.add_force(k * p.opening(u), &mut ku);
+    }
+    for (link, k) in links {
+        link.add_force(k * link.opening(u), &mut ku);
     }
     for i in 0..k_mat.n {
         res[i] = b_proj[i] - ku[i];
@@ -1898,6 +1935,7 @@ pub fn solve_flange_2step_contact(
         ));
     }
     check_sector_carries_loads(mesh.resolved_sector, config)?;
+    check_blind_cover(mesh, config)?;
 
     let n_nodes = mesh.node_coords_f64.len() / 3;
     let n_dofs = n_nodes * 3;
@@ -1922,7 +1960,12 @@ pub fn solve_flange_2step_contact(
     }
 
     let gasket_nodes: Vec<usize> = points.iter().map(|p| p.terms[0].0).collect();
-    let frame = SymmetryFrame::build(mesh, &gasket_nodes)?;
+    let mut frame = SymmetryFrame::build(mesh, &gasket_nodes)?;
+    let cover = mesh.blind_cover.as_ref();
+    if let Some(c) = cover {
+        frame.hold_along_axis(c.center_node);
+    }
+    let cover_seats = cover_seat_nodes(mesh, &bolt_nodes)?;
     let d_mat = isotropic_d_matrix(
         config.flange_youngs_modulus_pa,
         config.flange_poissons_ratio,
@@ -1934,15 +1977,14 @@ pub fn solve_flange_2step_contact(
     )?;
 
     let sec_frac = mesh.beam_to_solid_coupling.sector_fraction;
-    // One flange against the middle of the gasket: it squeezes half the gasket thickness.
-    let gasket_depth_m = 0.5 * config.gasket_law.thickness_m;
+    let gasket_depth_m = modelled_gasket_depth_m(&config.geometry, &config.gasket_law);
     let k_load = config.gasket_law.loading_modulus_pa / gasket_depth_m;
 
-    let l_bolt_half = half_bolt_length_m(&config.geometry, &config.gasket_law);
+    let l_bolt = modelled_bolt_length_m(&config.geometry, &config.gasket_law);
     let total_bolt_root_area_full =
         (config.geometry.bolt_count as f64) * config.geometry.single_bolt_root_area_m2;
     let k_bolt_sector =
-        (config.bolt_youngs_modulus_pa * total_bolt_root_area_full * sec_frac) / l_bolt_half.max(1e-4);
+        (config.bolt_youngs_modulus_pa * total_bolt_root_area_full * sec_frac) / l_bolt.max(1e-4);
     let f_pre_sector = config.total_bolt_preload_n * sec_frac;
 
     let try_schur = points.len() <= SCHUR_MAX_GASKET_NODES && n_dofs <= SCHUR_MAX_DOFS;
@@ -1957,7 +1999,7 @@ pub fn solve_flange_2step_contact(
     };
     // The iterative solver knows only springs along the axis.
     let flat = points.iter().all(|p| p.terms.len() == 1);
-    let too_large = || FlangeContactError::ConvergenceFailure(format!("The ring joint model is too large for the direct solver.{size_hint}"));
+    let too_large = || FlangeContactError::ConvergenceFailure(format!("The model of this joint is too large for the direct solver.{size_hint}"));
     let m_g = points.len();
     let d0_gasket: Vec<f64> = points.iter().map(|p| k_load * p.area_m2).collect();
 
@@ -1971,6 +2013,9 @@ pub fn solve_flange_2step_contact(
         rhs1[nid * 3 + 2] -= f_pre_sector * frac;
         s1_stab_z[nid * 3 + 2] += 1e-8 * k_bolt_sector * frac;
     }
+    for (&(_, ai), &nid) in bolt_nodes.iter().zip(cover_seats.iter().flatten()) {
+        rhs1[nid * 3 + 2] += f_pre_sector * ai / total_bolt_area;
+    }
 
     let mut active_s1 = vec![true; m_g];
     let mut u1 = vec![0.0; n_dofs];
@@ -1979,7 +2024,7 @@ pub fn solve_flange_2step_contact(
     let mut s1_backend = ContactSolverBackend::ProjectedPcgFallback;
 
     let schur_s1 = if try_schur {
-        SchurContactWorkspace::build(&k_mat, &frame, &s1_stab_z, &points, d0_gasket.clone(), &rhs1).ok()
+        SchurContactWorkspace::build(&k_mat, &frame, &s1_stab_z, &points, d0_gasket.clone(), &[], &rhs1).ok()
     } else {
         None
     };
@@ -2044,12 +2089,16 @@ pub fn solve_flange_2step_contact(
 
     // Verify true full-3D equilibrium residual for Step 1
     let s1_springs: Vec<(f64, f64)> = (0..m_g).map(|i| (if active_s1[i] { d0_gasket[i] } else { 0.0 }, 0.0)).collect();
-    let s1_eq_res = compute_equilibrium_residual(&k_mat, &s1_stab_z, &points, &s1_springs, &rhs1, &frame, &u1);
+    let s1_eq_res = compute_equilibrium_residual(&k_mat, &s1_stab_z, &points, &s1_springs, &[], &rhs1, &frame, &u1);
     if !s1_eq_res.is_finite() || s1_eq_res > HARD_EQUILIBRIUM_RESIDUAL_LIMIT {
         return Err(FlangeContactError::ConvergenceFailure(format!(
             "Step 1 bolt-up failed hard equilibrium gate (residual = {:.3e} > {:.1e}).{size_hint}",
             s1_eq_res, HARD_EQUILIBRIUM_RESIDUAL_LIMIT
         )));
+    }
+
+    if let Some(c) = cover {
+        put_joint_in_the_middle(&points, c.first_node, &mut u1);
     }
 
     // Record Step 1 peak gasket crush closure g_max, node-specific EN 13555 k_unload_i, and g_lift_i
@@ -2087,6 +2136,7 @@ pub fn solve_flange_2step_contact(
         .map(|scl| linearize_scl_path_cylindrical(mesh, &u1, &sig1, &d_mat, scl))
         .collect::<Result<_, _>>()?;
 
+    let cover_1 = cover.map(|c| cover_result(mesh, c, &points, &config.geometry, &u1, &vm1_f32)).transpose()?;
     let step1_res = FlangeContactStepResult {
         step_name: "Step 1: Bolt-Up Seating".into(),
         solver_backend: s1_backend,
@@ -2101,12 +2151,13 @@ pub fn solve_flange_2step_contact(
         bolt_prying_ratio: 1.0,
         average_bolt_stress_pa: config.total_bolt_preload_n / total_bolt_root_area_full,
         gasket: step1_gasket,
-        max_von_mises_pa: max_vm1,
+        max_von_mises_pa: cover.map_or(max_vm1, |c| highest(&vm1_f32[..c.first_node])),
         zz_error_audit: zz1_audit,
         nodal_displacement_f32: u1.iter().map(|&v| v as f32).collect(),
         nodal_von_mises_pa_f32: vm1_f32,
         nodal_zz_error_ratio_f32: zz1_f32,
         part5_scl_results: s1_scls,
+        blind_cover: cover_1,
     };
 
     // =========================================================================
@@ -2123,12 +2174,23 @@ pub fn solve_flange_2step_contact(
     // Without the face load the hydrostatic force between bore and gasket ID would be missing.
     add_region_normal_pressure(mesh, WETTED_FACE_REGION, 0, config.internal_pressure_pa, &mut rhs2_ext);
     add_pipe_cut_face_loads(&mesh.node_coords_f64, mesh, config, &mut rhs2_ext)?;
+    if cover.is_some() {
+        add_cover_pressure(mesh, config.internal_pressure_pa, &mut rhs2_ext);
+    }
 
     let mut bolt_diag_z = vec![0.0; n_dofs];
     let mut bolt_k_nodal = Vec::with_capacity(bolt_nodes.len());
-    for &(nid, ai) in &bolt_nodes {
+    // Bolts to a cover: springs between the two nut seats.
+    let mut bolt_links = Vec::new();
+    for (i, &(nid, ai)) in bolt_nodes.iter().enumerate() {
         let frac = ai / total_bolt_area;
         let ki = k_bolt_sector * frac;
+        if let Some(seats) = &cover_seats {
+            let link = GasketPoint { area_m2: ai, terms: vec![(nid, [0.0, 0.0, 1.0]), (seats[i], [0.0, 0.0, -1.0])] };
+            link.add_force(-f_pre_sector * frac + ki * link.opening(&u1), &mut rhs2_ext);
+            bolt_links.push((link, ki));
+            continue;
+        }
         bolt_k_nodal.push((nid, ki, f_pre_sector * frac, u1[nid * 3 + 2]));
         bolt_diag_z[nid * 3 + 2] += ki;
         rhs2_ext[nid * 3 + 2] += -f_pre_sector * frac + ki * u1[nid * 3 + 2];
@@ -2159,7 +2221,7 @@ pub fn solve_flange_2step_contact(
     };
 
     let schur_s2 = if try_schur {
-        SchurContactWorkspace::build(&k_mat, &frame, &bolt_diag_z, &points, d0_s2, &rhs2_ext).ok()
+        SchurContactWorkspace::build(&k_mat, &frame, &bolt_diag_z, &points, d0_s2, &bolt_links, &rhs2_ext).ok()
     } else {
         None
     };
@@ -2241,12 +2303,16 @@ pub fn solve_flange_2step_contact(
 
     // Verify true full-3D equilibrium residual for Step 2
     let s2_springs: Vec<(f64, f64)> = (0..m_g).map(|i| spring_in(regime[i], i)).collect();
-    let s2_eq_res = compute_equilibrium_residual(&k_mat, &bolt_diag_z, &points, &s2_springs, &rhs2_ext, &frame, &u2);
+    let s2_eq_res = compute_equilibrium_residual(&k_mat, &bolt_diag_z, &points, &s2_springs, &bolt_links, &rhs2_ext, &frame, &u2);
     if !s2_eq_res.is_finite() || s2_eq_res > HARD_EQUILIBRIUM_RESIDUAL_LIMIT {
         return Err(FlangeContactError::ConvergenceFailure(format!(
             "Step 2 operating failed hard equilibrium gate (residual = {:.3e} > {:.1e}).{size_hint}",
             s2_eq_res, HARD_EQUILIBRIUM_RESIDUAL_LIMIT
         )));
+    }
+
+    if let Some(c) = cover {
+        put_joint_in_the_middle(&points, c.first_node, &mut u2);
     }
 
     // Evaluate operating gasket stress, bolt prying load, ring rotation, ZZ error & cylindrical Part 5 SCLs
@@ -2270,6 +2336,10 @@ pub fn solve_flange_2step_contact(
         let du = u2[nid * 3 + 2] - uz1;
         bolt_force_s2_sector += (f_pre_i + ki * du).max(0.0);
     }
+    for (link, ki) in &bolt_links {
+        let stretch = link.opening(&u2) - link.opening(&u1);
+        bolt_force_s2_sector += (f_pre_sector * link.area_m2 / total_bolt_area + ki * stretch).max(0.0);
+    }
     let full_bolt_s2 = bolt_force_s2_sector / sec_frac.max(1e-9);
     let prying_ratio = full_bolt_s2 / config.total_bolt_preload_n.max(1e-9);
 
@@ -2286,6 +2356,7 @@ pub fn solve_flange_2step_contact(
         .map(|scl| linearize_scl_path_cylindrical(mesh, &u2, &sig2, &d_mat, scl))
         .collect::<Result<_, _>>()?;
 
+    let cover_2 = cover.map(|c| cover_result(mesh, c, &points, &config.geometry, &u2, &vm2_f32)).transpose()?;
     let step2_res = FlangeContactStepResult {
         step_name: "Step 2: Operating (Locked Bolts + Unilateral Gasket)".into(),
         solver_backend: s2_backend,
@@ -2300,12 +2371,13 @@ pub fn solve_flange_2step_contact(
         bolt_prying_ratio: prying_ratio,
         average_bolt_stress_pa: full_bolt_s2 / total_bolt_root_area_full,
         gasket: step2_gasket,
-        max_von_mises_pa: max_vm2,
+        max_von_mises_pa: cover.map_or(max_vm2, |c| highest(&vm2_f32[..c.first_node])),
         zz_error_audit: zz2_audit.clone(),
         nodal_displacement_f32: u2.iter().map(|&v| v as f32).collect(),
         nodal_von_mises_pa_f32: vm2_f32,
         nodal_zz_error_ratio_f32: zz2_f32,
         part5_scl_results: s2_scls,
+        blind_cover: cover_2,
     };
 
     let mut advisories = Vec::new();
@@ -2345,8 +2417,23 @@ pub fn solve_flange_2step_contact(
     })
 }
 
+/// Thickness of the gasket that the model squeezes: one flange stands against the middle of the gasket, a flange
+/// and a blind cover have all of it between them.
+pub(crate) fn modelled_gasket_depth_m(geometry: &FlangeGeometrySpec, law: &GasketContactLaw) -> f64 {
+    if geometry.blind_cover.is_some() { law.thickness_m } else { 0.5 * law.thickness_m }
+}
+
+/// Length of the bolts in the model: half of it for one flange, all of it to a blind cover.
+pub(crate) fn modelled_bolt_length_m(geometry: &FlangeGeometrySpec, law: &GasketContactLaw) -> f64 {
+    let half = half_bolt_length_m(geometry, law);
+    match &geometry.blind_cover {
+        Some(c) => 2.0 * half + c.thickness_m - geometry.ring_thickness_t_m,
+        None => half,
+    }
+}
+
 /// Half the length of the bolts between the nuts, on one side of the joint.
-pub(crate) fn half_bolt_length_m(geometry: &FlangeGeometrySpec, law: &GasketContactLaw) -> f64 {
+fn half_bolt_length_m(geometry: &FlangeGeometrySpec, law: &GasketContactLaw) -> f64 {
     let gap = match (geometry.facing, &geometry.rtj_groove) {
         (FlangeFacing::RingTypeJoint, Some(g)) => g.flange_gap_m,
         _ => law.thickness_m,

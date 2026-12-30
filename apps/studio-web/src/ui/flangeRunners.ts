@@ -200,7 +200,7 @@ export async function runCatalogMeshCheck(actions: FlangeUiActions): Promise<voi
   }
 }
 
-const jobName = (d: FlangeDesign) => d.fileName;
+const jobName = (d: FlangeDesign) => `${d.fileName}${d.spec.blindCover ? "_blind_cover" : ""}`;
 
 export async function exportCatalogCcx(
   actions: FlangeUiActions,
@@ -249,7 +249,7 @@ export async function buildCatalogReport(actions: FlangeUiActions): Promise<{ fi
   const contact = s.solveKey === solveKey(design) ? s.contactReport : null;
   const { buildFlangeReportHtml } = await import("./flangeReport");
   return {
-    fileName: `${design.fileName}_report.html`,
+    fileName: `${jobName(design)}_report.html`,
     html: buildFlangeReportHtml({
       info: s.reportInfo, design, report, contact, weightKg, date: new Date(), units: s.units,
       limits: await pressureLimits(actions, design, report),
@@ -265,7 +265,7 @@ export async function exportCatalogStep(actions: FlangeUiActions): Promise<void>
   useFlangeStore.getState().setBusy("Building the solid...");
   try {
     const design = await currentDesign(actions);
-    downloadTextFile(`${jobName(design)}.step`, await actions.exportFlangeStep(design.spec), "model/step");
+    downloadTextFile(`${design.fileName}.step`, await actions.exportFlangeStep(design.spec), "model/step");
     useFlangeStore.getState().setBusy(null);
   } catch (err) {
     useFlangeStore.getState().setError(message(err));
@@ -289,7 +289,7 @@ export async function exportCatalogGmsh(actions: FlangeUiActions): Promise<void>
   try {
     const design = await currentDesign(actions);
     const script = await actions.generateGmshScript(design.meshCfg, "flange_occt.msh");
-    downloadTextFile(`${jobName(design)}_occ.py`, script);
+    downloadTextFile(`${design.fileName}_occ.py`, script);
     useFlangeStore.getState().setBusy(null);
   } catch (err) {
     useFlangeStore.getState().setError(message(err));

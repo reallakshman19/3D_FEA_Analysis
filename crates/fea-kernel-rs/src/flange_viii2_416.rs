@@ -72,6 +72,7 @@ pub enum ExternalMomentMethod {
 pub enum FlangeRuleQuantity {
     StressPa,
     AreaM2,
+    LengthM,
     Dimensionless,
 }
 
@@ -527,6 +528,13 @@ fn external_equivalent_pressure_pa(loads: &FlangeDesignLoads416, g_dia: f64) -> 
     16.0 * m / (PI * g_dia.powi(3)) + 4.0 * f / (PI * g_dia * g_dia)
 }
 
+/// Thickness of a flat cover bolted on over a gasket (Para. 4.6.2, and UG-34 of Division 1):
+/// `t = G sqrt(0.3 P / S + 1.9 W h_G / (S G^3))`, a seamless cover without a weld.
+fn flat_cover_thickness_m(g_dia: f64, pressure_pa: f64, bolt_n: f64, lever_m: f64, allowable_pa: f64) -> f64 {
+    let bending = 0.3 * pressure_pa + 1.9 * bolt_n * lever_m / g_dia.powi(3);
+    g_dia * (bending / allowable_pa).sqrt()
+}
+
 fn rect_torsion_ip(side_a: f64, side_b: f64) -> f64 {
     let (long, short) = if side_a >= side_b {
         (side_a, side_b)
@@ -932,7 +940,24 @@ pub fn evaluate_flange_viii2_part4_416(input: &FlangeViii2416Input) -> FlangeVii
         };
 
     let mut operating = eval_condition("OP", mo, mo_rigidity, s_fo, s_no, e_op);
-    let seating = eval_condition("GS", mg, mg_rigidity, s_fg, s_fg, e_gs);
+    let mut seating = eval_condition("GS", mg, mg_rigidity, s_fg, s_fg, e_gs);
+
+    if let Some(cover) = &g.blind_cover {
+        let lever = 0.5 * (c_bc - g_dia);
+        let check = |pressure_pa: f64, bolt_n: f64, allowable_pa: f64, cond: &str, when: &str| {
+            let needed = flat_cover_thickness_m(g_dia, pressure_pa, bolt_n, lever, allowable_pa);
+            FlangeRuleCheckResult {
+                rule_id: format!("VIII2_4_6_{cond}_COVER"),
+                rule_citation: format!("ASME VIII-2 Para. 4.6.2: blind cover thickness needed {when} <= actual"),
+                quantity: FlangeRuleQuantity::LengthM,
+                calculated_value: Some(needed),
+                allowable_value: Some(cover.thickness_m),
+                verdict: eval_ineq(needed, cover.thickness_m),
+            }
+        };
+        operating.rules.push(check(p_abs, wo, s_fo, "OP", "in operation"));
+        seating.rules.push(check(0.0, wgs, s_fg, "GS", "at bolt-up"));
+    }
 
     operating.rules.insert(
         0,
@@ -1614,5 +1639,27 @@ mod tests {
             other => panic!("Expected Indeterminate, got {other:?}"),
         }
         assert!(report.operating.is_none());
+    }
+
+    /// Values worked out separately from the formula, for the 12 inch Class 300 joint at 3 MPa and 138 MPa allowable stress.
+    #[test]
+    fn the_blind_cover_thickness_is_checked_in_both_conditions() {
+        let mut input = base_12in_cl300_input(3.0e6);
+        let plain = evaluate_flange_viii2_part4_416(&input);
+        let cover_rules = |r: &FlangeViii2416Report| -> Vec<FlangeRuleCheckResult> {
+            let all = [r.operating.as_ref().unwrap(), r.seating.as_ref().unwrap()];
+            all.iter().flat_map(|c| &c.rules).filter(|r| r.rule_id.ends_with("COVER")).cloned().collect()
+        };
+        assert!(cover_rules(&plain).is_empty());
+        for (thickness_m, passes) in [(0.0493, true), (0.0402, false)] {
+            input.geometry.blind_cover = Some(crate::flange_db::BlindCoverSpec { thickness_m, gap_m: 0.0045 });
+            let report = evaluate_flange_viii2_part4_416(&input);
+            let rules = cover_rules(&report);
+            let needed: Vec<f64> = rules.iter().map(|r| r.calculated_value.unwrap()).collect();
+            assert!((needed[0] - 0.040549).abs() < 2e-5 && (needed[1] - 0.040014).abs() < 2e-5, "{needed:?}");
+            assert_eq!(matches!(rules[0].verdict, FlangeRuleVerdict::Pass { .. }), passes);
+            assert_eq!(report.operating.as_ref().unwrap().hub_stress_sh_pa, plain.operating.as_ref().unwrap().hub_stress_sh_pa);
+            assert!(passes || matches!(report.overall_verdict, FlangeRuleVerdict::Fail { .. }));
+        }
     }
 }

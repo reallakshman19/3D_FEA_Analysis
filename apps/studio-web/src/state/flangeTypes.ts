@@ -106,6 +106,10 @@ export interface CatalogFormState extends PipingLoads {
   /** Bolts in the place of the standard ones; null keeps those. */
   boltCountTyped: number | null;
   boltSizeTyped: string | null;
+  /** Bolted to a solid blind cover instead of a second flange like this one. */
+  matingBlind: boolean;
+  /** Thickness of the new cover without its raised face; null takes that of the standard blind flange. */
+  coverThicknessMm: number | null;
 }
 
 export interface DesignFormState extends PipingLoads {

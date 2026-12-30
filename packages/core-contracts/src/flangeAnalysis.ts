@@ -39,7 +39,7 @@ export type ExternalMomentMethod =
   | "viii2Eq41616TorsionalReduction"
   | "conservativeFmUnity";
 
-export type FlangeRuleQuantity = "stressPa" | "areaM2" | "dimensionless";
+export type FlangeRuleQuantity = "stressPa" | "areaM2" | "lengthM" | "dimensionless";
 
 export interface CitedAllowableRecord {
   materialSpec: string | null;
@@ -98,6 +98,14 @@ export type CatalogProvenance =
       drawing_or_spec_ref: string;
     };
 
+/** A solid cover with the outside diameter, bolts and face of the flange it closes. */
+export interface BlindCoverSpec {
+  /** Without the raised face, and without the corrosion allowance. */
+  thicknessM: number;
+  /** Distance between the two faces of the tightened joint. */
+  gapM: number;
+}
+
 export interface FlangeGeometrySpec {
   flangeType: FlangeType;
   facing: FlangeFacing;
@@ -122,6 +130,8 @@ export interface FlangeGeometrySpec {
   socketDepthM: number | null;
   socketAxialGapM: number | null;
   socketFilletLegM: number | null;
+  /** The blind cover on the other side of the gasket. Without one the mating flange is the same flange. */
+  blindCover?: BlindCoverSpec | null;
 }
 
 export interface FlangeCustomOverrides {

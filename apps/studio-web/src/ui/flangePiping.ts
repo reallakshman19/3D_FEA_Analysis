@@ -15,6 +15,9 @@ export const PIPING_FIELDS: [key: keyof PipingLoads, label: string, unit: "kN" |
 export const pipingOf = (l: PipingLoads): PipingLoads =>
   Object.fromEntries(PIPING_FIELDS.map(([key]) => [key, l[key]])) as unknown as PipingLoads;
 
+export const NO_PIPING = Object.fromEntries(PIPING_FIELDS.map(([key]) => [key, 0])) as unknown as PipingLoads;
+export const hasPiping = (l: PipingLoads): boolean => PIPING_FIELDS.some(([key]) => l[key] !== 0);
+
 export const bendingKnm = (l: PipingLoads): number => Math.hypot(l.bendingMomentKnm, l.bendingMomentYKnm);
 export const shearKn = (l: PipingLoads): number => Math.hypot(l.shearXKn, l.shearYKn);
 

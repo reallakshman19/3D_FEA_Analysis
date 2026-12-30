@@ -162,6 +162,7 @@ export interface WorkedCalculation {
 /** Writes out the calculation behind `report`. Null where the report holds none, or for joints the app does not offer. */
 export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Report): WorkedCalculation | null {
   const { input416: input, spec, flangeMaterial, targetBoltStressPa } = design;
+  const cover = spec.blindCover;
   const { shapeFactors: sf, loadsAndMoments: lm, operating, seating } = report;
   if (!sf || !lm || !operating || !seating) return null;
   // A slip-on flange is loose: its own bore and hub, without the pipe in it.
@@ -205,6 +206,7 @@ export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Re
   know("Sfg", "Flange allowable stress, seating", "MPa", pa(input.flangeAllowableSeating));
   know("Eo", "Flange modulus, operating", "MPa", (input.flangeModulusOperatingPa ?? NaN) * MPA);
   know("Eg", "Flange modulus, seating", "MPa", (input.flangeModulusSeatingPa ?? NaN) * MPA);
+  if (cover) know("tc", "Thickness of the blind cover, without the raised face", "mm", cover.thicknessM * MM);
   if (loose) {
     know("Di", "Bore of the pipe", "mm", spec.boreDiameterBM * MM);
     know("tp", "Wall of the pipe", "mm", spec.hubSmallG0M * MM);
@@ -321,6 +323,21 @@ export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Re
     { title: "Stresses and rigidity, gasket seating", note: rigidityNote, steps: stresses("g", "Mg", "Wg * hG", seating) },
   );
 
+  if (cover) {
+    const needed = (rules: typeof operating.rules) => {
+      const m = rules.find((r) => r.ruleId.endsWith("_COVER"))?.calculatedValue;
+      return typeof m === "number" ? m * MM : null;
+    };
+    sections.push({
+      title: "Blind cover",
+      note: "The formula for a flat cover bolted on over a gasket, Para. 4.6.2 of Division 2 and UG-34 of Division 1.",
+      steps: [
+        step("tco", "Cover thickness needed, operating", "mm", "G * sqrt(0.3 * P / Sfo + 1.9 * Wo * hG / (Sfo * G^3))", needed(operating.rules)),
+        step("tcg", "Cover thickness needed, gasket seating", "mm", "G * sqrt(1.9 * Wg * hG / (Sfg * G^3))", needed(seating.rules)),
+      ],
+    });
+  }
+
   let tightening: WorkedCalculation["tightening"] = null;
   if (targetBoltStressPa > 0) {
     know("Sa", "Bolt stress after tightening", "MPa", targetBoltStressPa * MPA);
@@ -334,6 +351,7 @@ export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Re
         step("SRa", "Radial stress in the ring", "MPa", "ka * SRg"),
         step("STa", "Tangential stress in the ring", "MPa", "ka * STg"),
         step("Ja", "Rigidity index", "", "ka * Jg"),
+        ...(cover ? [step("SCa", "Bending stress in the blind cover", "MPa", "1.9 * Wa * hG / (G * tc^2)")] : []),
       ],
     };
     const v = (name: string) => Math.abs(values[name]);
@@ -346,6 +364,7 @@ export function workedCalculation(design: FlangeDesign, report: FlangeViii2416Re
         { label: "(SH + SR) / 2 ≤ Sy", value: Math.abs(values.SHa + values.SRa) / 2, limit: values.Sy, unit: "MPa" },
         { label: "(SH + ST) / 2 ≤ Sy", value: Math.abs(values.SHa + values.STa) / 2, limit: values.Sy, unit: "MPa" },
         { label: "Rigidity index J ≤ 1", value: v("Ja"), limit: 1, unit: "" },
+        ...(cover ? [{ label: "Blind cover ≤ Sy", value: v("SCa"), limit: values.Sy, unit: "MPa" }] : []),
       ],
     };
   }

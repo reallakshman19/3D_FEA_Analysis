@@ -1140,6 +1140,7 @@ pub fn generate_special_flange_tet10_mesh(
                 MemoryBudgetRecommendation::ExportNativeCalculix
             },
         },
+        blind_cover: None,
     })
 }
 

@@ -15,6 +15,7 @@ import type {
   ResolveCatalogFlangeRequest,
 } from "./flangeAnalysis";
 import type {
+  BlindCoverStepResult,
   FlangeLoadSymmetryHint,
   FlangeMeshConfig,
   FlangeMeshDensity,
@@ -118,6 +119,8 @@ export interface FlangeContactStepResult {
   nodalVonMisesPaF32: number[];
   nodalZzErrorRatioF32: number[];
   part5SclResults: Part5SclLinearizedResult[];
+  /** With a blind cover; `maxVonMisesPa` is then that of the flange alone. */
+  blindCover?: BlindCoverStepResult | null;
 }
 
 export interface FlangeContactStudyReport {

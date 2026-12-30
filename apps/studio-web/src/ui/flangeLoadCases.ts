@@ -5,7 +5,7 @@ import { buildCodeComparison, ruleLabel } from "./flangeCodeComparison";
 import { isChanged, meshKey, resolveFlangeDesign, solveKey } from "./flangeDesign";
 import { slipUse } from "./flangeGasketCheck";
 import { ruleUse } from "./flangeLimits";
-import { pipeWallCheck, pipingOf } from "./flangePiping";
+import { NO_PIPING, pipeWallCheck, pipingOf } from "./flangePiping";
 
 /** Loads of a case, or of the form. */
 export const loadsOf = (l: Omit<LoadCase, "id" | "name">): Omit<LoadCase, "id" | "name"> =>
@@ -48,7 +48,7 @@ async function checkCase(actions: FlangeUiActions, c: LoadCase, design: FlangeDe
   const joint: LoadCaseCheck["status"] = overRated ? "fail" : withinRating || (worst !== null && worst.use <= 1 + 1e-9) ? "pass" : worst === null ? "open" : "fail";
   const slips = slip !== null && slip > 1;
   return {
-    id: c.id, name: c.name, loads: loadsOf(c), key: solveKey(design), ratingUse, pipeUse, slipUse: slip,
+    id: c.id, name: c.name, loads: design.spec.blindCover ? { ...loadsOf(c), ...NO_PIPING } : loadsOf(c), key: solveKey(design), ratingUse, pipeUse, slipUse: slip,
     use: worst?.use ?? null,
     governing: worst ? `${ruleLabel(worst.ruleId)}, ${worst.when === "seating" ? "gasket seating" : "operating"}` : "",
     // Friction gives a verdict only once the user has confirmed its value.

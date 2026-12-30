@@ -14,7 +14,7 @@ import type {
 import type { CatalogFormState, FlangeDesign, FlangeDimensionKey, FlangeUnits } from "../state/flangeTypes";
 import { DEFAULT_GASKET_BY_CLASS, FLANGE_TYPE_LABELS, flangeName, inches, toDensityObject } from "./flangeDefaults";
 import { automaticMesh } from "./flangeAutoMesh";
-import { bendingKnm, shearKn, solverPiping } from "./flangePiping";
+import { bendingKnm, hasPiping, NO_PIPING, shearKn, solverPiping } from "./flangePiping";
 import { boltMaterialAt, flangeMaterialAt } from "./flangeMaterialDb";
 import { isApi6b, presetFor, ringGasket, usesRingJoint } from "./flangeRingJoint";
 import { showLength } from "./flangeUnits";
@@ -69,7 +69,12 @@ export const DIMENSION_OVERRIDES: Record<FlangeDimensionKey, keyof FlangeCustomO
 
 /** Dimensions or bolts were typed over those of the database or the design. A drawn flange has no others. */
 export const isChanged = (f: CatalogFormState): boolean =>
-  !f.sized?.drawn && (Object.keys(f.dimensionOverridesMm).length > 0 || f.boltCountTyped !== null || f.boltSizeTyped !== null);
+  !f.sized?.drawn && (Object.keys(f.dimensionOverridesMm).length > 0 || f.boltCountTyped !== null || f.boltSizeTyped !== null ||
+    (f.matingBlind && f.coverThicknessMm !== null));
+
+/** Thickness of the blind cover before corrosion, or null without a cover. */
+export const newCoverMm = (d: FlangeDesign): number | null =>
+  d.spec.blindCover ? Number((d.spec.blindCover.thicknessM * 1e3 + d.corrosionMm).toFixed(2)) : null;
 
 const boltTables = new WeakMap<object, Promise<BoltTableRow[]>>();
 
@@ -241,9 +246,11 @@ async function databaseFlange(
 
 export async function resolveFlangeDesign(
   actions: FlangeUiActions,
-  form: CatalogFormState,
+  typed: CatalogFormState,
   presets: CatalogPresetEntry[],
 ): Promise<FlangeDesign> {
+  // A blind cover holds no pipe, so nothing but the pressure and the bolts loads that joint.
+  const form: CatalogFormState = typed.matingBlind ? { ...typed, ...NO_PIPING, sectorMode: "singleBoltHalfSector" } : typed;
   const { sized } = form;
   const entry = sized ? null : presets.find(
     (p) =>
@@ -253,6 +260,7 @@ export async function resolveFlangeDesign(
   if (entry === undefined) throw new Error(`${flangeName(form)} is not in the flange database.`);
   if (!(form.millTolerancePct >= 0 && form.millTolerancePct <= 50)) throw new Error("Type a mill tolerance from 0 to 50 %.");
   const notes: string[] = [];
+  if (typed.matingBlind && hasPiping(typed)) notes.push("The loads from the piping are left out: a blind cover holds no pipe, so nothing passes through this joint.");
   const flangeMaterial = flangeMaterialAt(form.materialId, form.temperatureC);
   const allowable = flangeMaterial.operating.basicAllowablePa;
   if (allowable === null) {
@@ -277,10 +285,20 @@ export async function resolveFlangeDesign(
   const pipeWall = sized
     ? { label: "", spec: withTypedDimensions(sized.geometry, form.dimensionOverridesMm, bolts) }
     : await databaseFlange(actions, form, entry!, bolts, pressurePa, allowable);
-  const { spec } = pipeWall;
-  const changed = isChanged(form);
-  if (changed || sized?.drawn) notes.push(...boltRoomNotes(spec, boltSizeIn, await boltTable(actions)));
+  const { law } = presetFor(form);
   const corrosionMm = sized?.corrosionMm ?? form.corrosionMm;
+  const spec: FlangeGeometrySpec = { ...pipeWall.spec, blindCover: null };
+  const ringGroove = spec.facing === "ringTypeJoint" ? spec.rtjGroove : null;
+  if (form.matingBlind) {
+    const thicknessM = ((form.coverThicknessMm ?? entry?.blindThicknessMm ?? spec.ringThicknessTM * 1e3 + corrosionMm) - corrosionMm) * 1e-3;
+    if (!(thicknessM >= 0.003)) throw new Error("The blind cover must be at least 3 mm thick after corrosion.");
+    if (thicknessM >= spec.outsideDiameterAM) throw new Error("The blind cover must be thinner than its diameter.");
+    spec.blindCover = { thicknessM, gapM: ringGroove ? ringGroove.flangeGapM : law.thicknessM };
+    if (!entry && form.coverThicknessMm === null) notes.push("There is no standard cover for this flange, so it starts as thick as the ring. Type the thickness of yours.");
+  }
+  const changed = isChanged(form);
+  // Another cover changes nothing around the bolts.
+  if (isChanged({ ...form, coverThicknessMm: null }) || sized?.drawn) notes.push(...boltRoomNotes(spec, boltSizeIn, await boltTable(actions)));
   const neededWallM = allowable === null || pressurePa < 0 ? null
     : requiredPipeWallM(pressurePa, spec.boreDiameterBM + 2 * spec.hubSmallG0M, allowable, corrosionMm * 1e-3, form.millTolerancePct);
 
@@ -301,8 +319,7 @@ export async function resolveFlangeDesign(
   if (spec.flangeType === "slipOn" && gasket.gasketIdM < flangeBoreM(spec) + 1e-6) {
     notes.push("The standard spiral-wound gasket starts inside the bore of this slip-on flange. Only its part on the face is counted. Ask your gasket maker for one that fits.");
   }
-  const { law } = presetFor(form);
-  const gasketLaw = spec.facing === "ringTypeJoint" && spec.rtjGroove ? { ...law, thicknessM: spec.rtjGroove.ringWidthAM } : law;
+  const gasketLaw = ringGroove ? { ...law, thicknessM: ringGroove.ringWidthAM } : law;
   const targetBoltStressPa = (form.boltPreloadPctSy / 100) * (boltMaterial.yieldPa ?? 0);
   const totalBoltPreloadN = targetBoltStressPa * spec.boltCount * spec.singleBoltRootAreaM2;
   const meshCfg: FlangeMeshConfig = {

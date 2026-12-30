@@ -96,7 +96,12 @@ export function FlangeAnalysisPanel({ report, step, onChangeStep, meshCheck, sha
   const active = step === 1 ? bolt : op;
   const full = (n: number) => n / report.sectorFraction;
   const both: [string, (s: FlangeContactStepResult) => string][] = [
-    ["Highest von Mises", (s) => showStress(s.maxVonMisesPa, units)],
+    [bolt.blindCover ? "Highest von Mises, flange" : "Highest von Mises", (s) => showStress(s.maxVonMisesPa, units)],
+    ...(bolt.blindCover ? [
+      ["Highest von Mises, cover", (s) => showStress(s.blindCover?.maxVonMisesPa, units)],
+      ["Cover bends out at its middle", (s) => (s.blindCover ? showLength(s.blindCover.centerDeflectionM, units, 3) : "—")],
+      ["Cover rotation at the rim", (s) => (s.blindCover ? `${s.blindCover.rimRotationDeg.toFixed(4)}°` : "—")],
+    ] as [string, (s: FlangeContactStepResult) => string][] : []),
     ["Largest movement", (s) => showLength(s.maxDisplacementM, units, 3)],
     ["Flange rotation", (s) => `${s.flangeRotationDeg.toFixed(4)}°`],
     ["Total bolt load", (s) => kn(s.full360BoltLoadN)],

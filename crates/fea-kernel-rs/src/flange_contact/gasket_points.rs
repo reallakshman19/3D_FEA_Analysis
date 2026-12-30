@@ -1,7 +1,7 @@
 //! Where the gasket pushes on the flange: on the flat face straight along the axis, in a ring joint on both flanks of the groove at once.
 use super::{compute_tri6_nodal_areas, find_region, FlangeContactError};
 use crate::flange_db::{FlangeFacing, FlangeGeometrySpec, RING_FLANK_ANGLE_DEG};
-use crate::flange_mesh::FlangeTet10Mesh;
+use crate::flange_mesh::{FlangeTet10Mesh, COVER_BOLT_REGION, COVER_GASKET_REGION};
 
 /// One gasket spring. It closes by `-sum(dir . u)` over its nodes and pushes on them along `dir`.
 #[derive(Debug, Clone)]
@@ -35,7 +35,50 @@ impl GasketPoint {
 /// carries the same force on both flanks and has no friction, so the flank normals fix the direction of
 /// the force on each. The stiffness of the ring as a hoop is left out. Areas are those of the ring seen
 /// along the axis, so that a pressure times its area is an axial force as for a flat gasket.
+///
+/// With a blind cover each spring also stands on the cover, straight across the joint, and squeezes the whole gasket.
 pub(crate) fn gasket_points(
+    mesh: &FlangeTet10Mesh,
+    geometry: &FlangeGeometrySpec,
+) -> Result<(Vec<GasketPoint>, f64), FlangeContactError> {
+    let (mut points, area) = flange_gasket_points(mesh, geometry)?;
+    if let Some(cover) = &mesh.blind_cover {
+        let under: Vec<usize> = find_region(mesh, COVER_GASKET_REGION)?.node_indices.iter().map(|&n| n as usize).collect();
+        for p in &mut points {
+            for i in 0..p.terms.len() {
+                let (node, [x, y, z]) = p.terms[i];
+                p.terms.push((node_across(mesh, node, cover.front_z_m, &under)?, [x, y, -z]));
+            }
+        }
+    }
+    Ok((points, area))
+}
+
+/// The node of the cover, among `nodes`, that mirrors a flange node across the joint. `sum_z` is the height of both together.
+fn node_across(mesh: &FlangeTet10Mesh, node: usize, sum_z: f64, nodes: &[usize]) -> Result<usize, FlangeContactError> {
+    let at = |n: usize| -> [f64; 3] { std::array::from_fn(|k| mesh.node_coords_f64[n * 3 + k]) };
+    let [x, y, z] = at(node);
+    nodes
+        .iter()
+        .copied()
+        .find(|&n| {
+            let p = at(n);
+            (p[0] - x).hypot(p[1] - y) < 1e-6 && (p[2] - (sum_z - z)).abs() < 1e-6
+        })
+        .ok_or_else(|| FlangeContactError::InvalidInput("A node of the flange has no partner on the blind cover.".into()))
+}
+
+/// The nut seat nodes of the cover opposite those of the flange, in the same order.
+pub(crate) fn cover_seat_nodes(mesh: &FlangeTet10Mesh, seats: &[(usize, f64)]) -> Result<Option<Vec<usize>>, FlangeContactError> {
+    let Some(cover) = &mesh.blind_cover else { return Ok(None) };
+    let on_cover: Vec<usize> = find_region(mesh, COVER_BOLT_REGION)?.node_indices.iter().map(|&n| n as usize).collect();
+    // Flange and cover may have different thicknesses.
+    let Some(&(first, _)) = seats.first() else { return Ok(Some(Vec::new())) };
+    let sum_z = mesh.node_coords_f64[first * 3 + 2] + cover.back_z_m;
+    seats.iter().map(|&(n, _)| node_across(mesh, n, sum_z, &on_cover)).collect::<Result<_, _>>().map(Some)
+}
+
+fn flange_gasket_points(
     mesh: &FlangeTet10Mesh,
     geometry: &FlangeGeometrySpec,
 ) -> Result<(Vec<GasketPoint>, f64), FlangeContactError> {

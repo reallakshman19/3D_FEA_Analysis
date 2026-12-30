@@ -314,6 +314,7 @@ export function FlangeSection({ loadActions }: { loadActions: () => Promise<Flan
         Drag a blue point, or click a size and type it. Steps are {units === "us" ? "1/16 in." : "1 mm"}, a tenth of that with Shift. The code check on the right and the joint in 3D follow.
         {!drawn && " Another size takes away the rating of a standard flange."}
         {shown.corrosionMm > 0 && ` Drawn with ${showLength(shown.corrosionMm / 1e3, units)} of corrosion already taken off.`}
+        {shown.spec.blindCover && ` The blind cover on the other side of the gasket is not in this drawing; it is ${showLength(shown.spec.blindCover.thicknessM, units)} thick.`}
       </p>
     </div>
   );

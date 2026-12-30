@@ -14,6 +14,7 @@ import { gasketChange, gasketChoices, isApi6b, presetFor, standardChange } from 
 import { describeMesh, isChanged, nearestCatalogChoice, SCHEDULE_LABELS, startingLocalSizes, typedMeshSizes } from "./flangeDesign";
 import { BOLT_MATERIALS, FLANGE_MATERIALS, materialLabel } from "./flangeMaterialDb";
 import { Field, Group, INPUT, NumberField, PipingLoadFields, SECONDARY } from "./flangeFormParts";
+import { FlangeMatingFields } from "./FlangeMatingFields";
 import { LoadCaseForm } from "./FlangeLoadCases";
 import { pipeWallCheck } from "./flangePiping";
 import { show, showLength } from "./flangeUnits";
@@ -30,7 +31,7 @@ import {
 } from "./flangeRunners";
 
 /** Dimensions and bolts as the database or the design gives them. */
-const GIVEN_SIZES: Partial<CatalogFormState> = { dimensionOverridesMm: {}, boltCountTyped: null, boltSizeTyped: null };
+const GIVEN_SIZES: Partial<CatalogFormState> = { dimensionOverridesMm: {}, boltCountTyped: null, boltSizeTyped: null, coverThicknessMm: null };
 
 export interface FlangeCatalogFormProps {
   actions: FlangeUiActions | null;
@@ -153,6 +154,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
           </select>
         </Field>
         <NumberField label="Design temperature" unit="°C" value={f.temperatureC} step={5} onChange={(temperatureC) => s.patchCatalogForm({ temperatureC })} />
+        <FlangeMatingFields design={shown} />
       </div>
       <button type="button" disabled={!shown} onClick={() => s.setView("section")} className={`${SECONDARY} w-full`}>Draw the section in 2D</button>
       {!sized && <p className="text-[10px] text-slate-400">Everything below is filled in from the database. Change only what differs for your joint.</p>}
@@ -184,8 +186,10 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
           <NumberField label="Bolt preload, % of yield" min={15} max={80} step={5} value={f.boltPreloadPctSy}
             onChange={(boltPreloadPctSy) => s.patchCatalogForm({ boltPreloadPctSy })} />
         </div>
-        <PipingLoadFields loads={f} onChange={s.patchCatalogForm} />
-        {(f.shearXKn !== 0 || f.shearYKn !== 0 || f.torsionKnm !== 0) && (
+        {f.matingBlind
+          ? <p className="text-[10px] text-slate-400">A blind cover holds no pipe, so this joint has no loads from the piping.</p>
+          : <PipingLoadFields loads={f} onChange={s.patchCatalogForm} />}
+        {!f.matingBlind && (f.shearXKn !== 0 || f.shearYKn !== 0 || f.torsionKnm !== 0) && (
           <p className="text-[10px] text-amber-200">Para. 4.16 has no rule for shear and torsion. They are checked against the friction on the gasket and in the pipe wall, and are in the 3D analysis.</p>
         )}
       </Group>
@@ -293,7 +297,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
       <Group title="Mesh" open>
         <div className="grid grid-cols-2 gap-2">
           <Field label="Model">
-            <select aria-label="Symmetry sector" value={f.sectorMode} onChange={(e) => s.patchCatalogForm({ sectorMode: e.target.value as typeof f.sectorMode })} className={INPUT}>
+            <select aria-label="Symmetry sector" value={f.matingBlind ? "singleBoltHalfSector" : f.sectorMode} disabled={f.matingBlind} onChange={(e) => s.patchCatalogForm({ sectorMode: e.target.value as typeof f.sectorMode })} className={INPUT}>
               <option value="auto">Auto, from the loads</option>
               <option value="singleBoltHalfSector">Half a bolt pitch</option>
               <option value="halfModel180">Half flange</option>
@@ -380,7 +384,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
         </button>
         <div className="grid grid-cols-2 gap-1.5">
           <button type="button" disabled={disabled} onClick={() => actions && void exportCatalogStep(actions)}
-            title="One flange with its bolt holes, for CAD" className={SECONDARY}>
+            title={`One flange with its bolt holes, for CAD${f.matingBlind ? "; the cover is not in it" : ""}`} className={SECONDARY}>
             CAD solid (.step)
           </button>
           <button type="button" disabled={disabled} onClick={() => actions && void exportDataSheet(actions)}

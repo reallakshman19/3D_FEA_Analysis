@@ -1,4 +1,4 @@
-import { flangeBoltAngles, flangeProfile, ringProfile, type FlangeGeometrySpec, type GasketSpec416, type MeshBufferPayload } from "@g3d/core-contracts";
+import { flangeBoltAngles, flangeProfile, grooveProfile, ringProfile, type FlangeProfilePoint, type FlangeGeometrySpec, type GasketSpec416, type MeshBufferPayload } from "@g3d/core-contracts";
 
 export interface JointPart {
   id: string;
@@ -84,10 +84,19 @@ function drilledFace(s: Surface, r0: number, r1: number, z: number, up: 1 | -1, 
   }
 }
 
-function flangeMesh(g: FlangeGeometrySpec, mirror: number | null): MeshBufferPayload {
+/** Half section of the blind cover in the place of the flange, from the axis outwards. */
+function coverProfile(g: FlangeGeometrySpec, thickness: number): FlangeProfilePoint[] {
+  const [face, rf, ra] = [Math.max(g.raisedFaceHeightM, 0), 0.5 * g.raisedFaceOdM, 0.5 * g.outsideDiameterAM];
+  return [
+    { r: 0, z: 0 }, ...grooveProfile(g), ...(face > 0 ? [{ r: rf, z: 0 }, { r: rf, z: face }] : []),
+    { r: ra, z: face }, { r: ra, z: face + thickness }, { r: 0, z: face + thickness },
+  ];
+}
+
+/** A flange, or a cover with this section, and its bolt holes. */
+function drilledMesh(g: FlangeGeometrySpec, profile: FlangeProfilePoint[], thickness: number, mirror: number | null): MeshBufferPayload {
   const s = new Surface(mirror);
   const n = Math.min(192, Math.max(96, 4 * g.boltCount));
-  const profile = flangeProfile(g);
   const c = 0.5 * g.boltCircleCM;
   const reach = 0.5 * g.boltHoleDiaM * 1.02;
   profile.forEach((from, i) => {
@@ -108,7 +117,7 @@ function flangeMesh(g: FlangeGeometrySpec, mirror: number | null): MeshBufferPay
   });
   const face = Math.max(g.raisedFaceHeightM, 0);
   for (const angle of flangeBoltAngles(g.boltCount)) {
-    turned(s, [0.5 * g.boltHoleDiaM, face + g.ringThicknessTM], [0.5 * g.boltHoleDiaM, face], 24, c * Math.cos(angle), c * Math.sin(angle));
+    turned(s, [0.5 * g.boltHoleDiaM, face + thickness], [0.5 * g.boltHoleDiaM, face], 24, c * Math.cos(angle), c * Math.sin(angle));
   }
   return s.build();
 }
@@ -117,7 +126,8 @@ function boltsMesh(g: FlangeGeometrySpec, middle: number): MeshBufferPayload {
   const s = new Surface();
   const [d, c] = [g.boltNominalDiaM, 0.5 * g.boltCircleCM];
   const back = Math.max(g.raisedFaceHeightM, 0) + g.ringThicknessTM;
-  const [low, high] = [2 * middle - back, back];
+  const low = 2 * middle - (g.blindCover ? Math.max(g.raisedFaceHeightM, 0) + g.blindCover.thicknessM : back);
+  const high = back;
   // Heavy hex nuts, one bolt diameter high and 1.5 d + 1/8 in. across the flats.
   const corner = (1.5 * d + 0.003175) / Math.sqrt(3);
   for (const angle of flangeBoltAngles(g.boltCount)) {
@@ -164,12 +174,14 @@ function gasketMesh(g: FlangeGeometrySpec, gasket: GasketSpec416, thickness: num
   return s.build();
 }
 
-/** The whole joint for the 3D view: the flange with its face at z = 0, gasket, equal mating flange, studs and nuts. */
+/** The whole joint for the 3D view: the flange with its face at z = 0, gasket, equal mating flange or blind cover, studs and nuts. */
 export function buildJointParts(g: FlangeGeometrySpec, gasket: GasketSpec416, gasketThicknessM: number): JointPart[] {
   const middle = -0.5 * (g.facing === "ringTypeJoint" && g.rtjGroove ? g.rtjGroove.flangeGapM : gasketThicknessM);
+  const flange = flangeProfile(g);
+  const cover = g.blindCover;
   return [
-    { id: "__joint_flange", mesh: flangeMesh(g, null), colorHex: "#8fa3b8" },
-    { id: "__joint_mating", mesh: flangeMesh(g, middle), colorHex: "#6f7f92" },
+    { id: "__joint_flange", mesh: drilledMesh(g, flange, g.ringThicknessTM, null), colorHex: "#8fa3b8" },
+    { id: "__joint_mating", mesh: cover ? drilledMesh(g, coverProfile(g, cover.thicknessM), cover.thicknessM, middle) : drilledMesh(g, flange, g.ringThicknessTM, middle), colorHex: "#6f7f92" },
     { id: "__joint_gasket", mesh: gasketMesh(g, gasket, gasketThicknessM), colorHex: "#d97706" },
     { id: "__joint_bolts", mesh: boltsMesh(g, middle), colorHex: "#b8a15a" },
   ];

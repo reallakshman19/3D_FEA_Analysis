@@ -1,7 +1,7 @@
 import { flangeBoreM, hubOutsideM, type BoltTableRow, type FlangeGeometrySpec } from "@g3d/core-contracts";
 import type { CatalogFormState, FlangeDesign, FlangeDimensionKey, SizedFlange } from "../state/flangeTypes";
 import { BOLT_SIZES_IN, inches } from "./flangeDefaults";
-import { DIMENSION_OVERRIDES } from "./flangeDesign";
+import { DIMENSION_OVERRIDES, newCoverMm } from "./flangeDesign";
 import { gasketForPipe } from "./flangeSizing";
 
 /** The half section of a flange as something to draw: points that move, and what each may do. */
@@ -236,6 +236,7 @@ export function ownCopy(d: FlangeDesign): Patch {
       corrosionMm: d.corrosionMm,
     },
     ...OWN_FLANGE,
+    coverThicknessMm: newCoverMm(d),
     pressureMpa: Number((d.pressurePa / 1e6).toFixed(4)),
     customGasketIdMm: Number((d.gasket.gasketIdM * 1e3).toFixed(2)),
     customGasketOdMm: Number((d.gasket.gasketOdM * 1e3).toFixed(2)),
@@ -244,6 +245,7 @@ export function ownCopy(d: FlangeDesign): Patch {
 
 const OWN_FLANGE = {
   flangeType: "weldNeck", pressureAuto: false, corrosionMm: 0, useCustomGasket: true, dimensionOverridesMm: {}, boltCountTyped: null, boltSizeTyped: null,
+  coverThicknessMm: null,
 } satisfies Patch;
 
 export interface BlankFlange { boreMm: number; wallMm: number; pressureMpa: number }

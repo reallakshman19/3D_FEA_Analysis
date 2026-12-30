@@ -236,7 +236,7 @@ pub(super) fn build_slip_on_mesh(
         front_leg: z_pipe_end - z[i_front - weld_layers - 1],
     };
     let seat_r = holes.map_or(bolt_seat_radius(spec), |h| h.seat_r);
-    Ok(BuiltBody { seat_r, socket: None, slip_on: Some(slip_on), wall_layers: i_hub, ring_layers })
+    Ok(BuiltBody { seat_r, socket: None, slip_on: Some(slip_on), wall_layers: i_hub, ring_layers, lines: RingLines { radii, holes }, cover: None })
 }
 
 impl SlipOnMeta {

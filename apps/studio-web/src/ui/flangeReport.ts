@@ -6,7 +6,7 @@ import {
   type CheckStatus, type ComparisonGroup, type QualityRow,
 } from "./flangeCodeComparison";
 import { acceptedByRating } from "./flangeDefaults";
-import { describeMesh, meshConfigOf, meshKey } from "./flangeDesign";
+import { describeMesh, meshConfigOf, meshKey, newCoverMm } from "./flangeDesign";
 import { pipeWallCounts, pipingText } from "./flangePiping";
 import { sectionDrawing, stressPlot } from "./flangeReportDrawings";
 import { formatNumber, formulaHtml, symbolHtml, workedCalculation, type CalcSection } from "./flangeWorkedCalc";
@@ -77,7 +77,12 @@ const qualityTable = (rows: QualityRow[]) =>
 function resultsByStep({ step1BoltSeating: bolt, step2Operating: op, sectorFraction }: FlangeContactStudyReport, units: FlangeUnits): string {
   const [mpa, kn] = [(v: number) => show(v / 1e6, "MPa", units), (v: number) => show(v / 1e3, "kN", units)];
   const rows: [string, (s: FlangeContactStepResult) => string][] = [
-    ["Highest von Mises stress", (s) => mpa(s.maxVonMisesPa)],
+    [bolt.blindCover ? "Highest von Mises stress, flange" : "Highest von Mises stress", (s) => mpa(s.maxVonMisesPa)],
+    ...(bolt.blindCover ? [
+      ["Highest von Mises stress, blind cover", (s) => (s.blindCover ? mpa(s.blindCover.maxVonMisesPa) : "—")],
+      ["Blind cover bends out at its middle", (s) => (s.blindCover ? showLength(s.blindCover.centerDeflectionM, units, 3) : "—")],
+      ["Blind cover rotation at the rim", (s) => (s.blindCover ? `${fixed(s.blindCover.rimRotationDeg, 3)}°` : "—")],
+    ] as [string, (s: FlangeContactStepResult) => string][] : []),
     ["Largest movement", (s) => showLength(s.maxDisplacementM, units, 3)],
     ["Flange rotation", (s) => `${fixed(s.flangeRotationDeg, 3)}°`],
     ["Total bolt load", (s) => kn(s.full360BoltLoadN)],
@@ -130,6 +135,7 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
   const slipOn = g.flangeType === "slipOn";
   const groove = g.facing === "ringTypeJoint" ? g.rtjGroove : null;
   const { loads } = d.input416;
+  const cover = g.blindCover;
   const groups = buildCodeComparison(d, report, contact, units);
   const group = (id: ComparisonGroup["id"]) => groups.find((x) => x.id === id);
   const state = (x: ComparisonGroup | undefined) => (x ? worstOf(x.rows.map((r) => r.status)) : "open");
@@ -224,6 +230,17 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
       : d.drawn ? "Not a standard flange. It was drawn by the user; the checks are for the loads and sizes given here."
       : `Not a standard flange. It comes from the design mode of this app${d.changed ? ", with sizes or bolts changed by hand" : ""}; the checks are for the loads and sizes given here.`}${
       d.corrosionMm > 0 ? ` A corrosion allowance of ${showLength(d.corrosionMm / 1e3, units, Number.isInteger(d.corrosionMm) ? 0 : 1)} is already taken off ${slipOn ? "the pipe. The dry hub of the slip-on flange keeps its thickness" : "the bore and the hub"}.` : ""}</p>`);
+
+  if (cover) {
+    section("Blind cover", table(["Dimension", "Symbol", "Size"], [
+      ["Outside diameter, bolts and face", "", "As the flange"],
+      ["Thickness, without the raised face", "t<sub>c</sub>", mm(cover.thicknessM)],
+      ...(d.corrosionMm > 0 ? [["Thickness when new", "", mm(cover.thicknessM + d.corrosionMm / 1e3)]] : []),
+      ["Distance between the faces in the 3D model", "", mm(cover.gapM)],
+    ]) + `<p>A solid cover of the flange material closes the joint.${
+      d.entry && Math.abs(newCoverMm(d)! - d.entry.blindThicknessMm) < 0.01 ? " Its thickness is that of the standard blind flange in the flange database." : " Its thickness was typed by the user or taken from the ring; it is not that of a standard blind flange."
+    } No forces or moments of the piping pass through it.</p>`);
+  }
 
   if (group("rating")) {
     const r = group("rating")!;
@@ -325,7 +342,8 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
     ...(slipOn ? ["The sizes of the two fillet welds follow ASME B31.3 Fig. 328.5.2B, not checked against a controlled copy. The pipe and the bore of the flange do not touch in the 3D model."] : []),
     ...(groove ? ["The octagonal ring is in the 3D model as springs across the groove, without friction on its flanks and without its stiffness as a hoop. Stresses in the ring itself and the crushing of the groove are not calculated."] : []),
     ...(d.entry?.standard === "api6aType6b" ? ["API 6A dimensions, materials and ratings come from the database and general references, not from a controlled API copy. The API load charts for combined loads (TR 6AF, 6AF1, 6AF2) are not used."] : []),
-    ...(contact ? ["The 3D model is linear elastic. The mating flange is taken as identical. It often rotates more than the formulas say, partly because its gasket load sits at the middle of the gasket and not near the outer edge."] : []),
+    ...(contact ? [`The 3D model is linear elastic. ${cover ? "The blind cover is in it as a second body of the same material" : "The mating flange is taken as identical"}. The flange often rotates more than the formulas say, partly because its gasket load sits at the middle of the gasket and not near the outer edge.`] : []),
+    ...(cover ? ["The thickness formula of the blind cover has not been checked against a controlled ASME copy. Openings, welds and lifting lugs of the cover are not covered."] : []),
     ...d.notes.map(esc),
   ]));
 
@@ -334,7 +352,7 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(info.documentNo.trim() || title)}</title><style>${STYLE}</style></head>
 <body><div class="bar"><button type="button" onclick="print()">Print or save as PDF</button></div>
-<h1>${esc(title)}</h1><p>${esc(d.label)}, ${esc(fm.label)}, ${g.boltCount} × ${esc(d.boltSizeIn)} in. ${esc(bm.label)} bolts</p>
+<h1>${esc(title)}</h1><p>${esc(d.label)}, ${esc(fm.label)}, ${g.boltCount} × ${esc(d.boltSizeIn)} in. ${esc(bm.label)} bolts${cover ? `, closed by a blind cover ${mm(cover.thicknessM)} thick` : ""}</p>
 ${table([], [
   ["Project", esc(info.project) || "—", "Document", esc(info.documentNo) || "—"],
   ["Item", esc(info.item) || "—", "Revision / date", `${esc(info.revision) || "—"} / ${day}`],
