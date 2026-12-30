@@ -22,7 +22,8 @@ export function parseShoeWeldStationPlan(value:unknown):ShoeWeldStation[]{
  });
 }
 export interface ShoeStudySettings{geometryKey:string;direction:"toward"|"along"|"across";forceN:number;unitDirection:Vec3;stationPlan?:ShoeWeldStation[]}
-export interface ShoeStudyResult{movementUm:number;key:string;method:string;hotSpots?:Array<{id:string;face:string;station?:ShoeWeldStation;localHotSpotMpa?:number|null;sectionLocalMpa?:number|null;samples:Array<{distanceM:number;stressMpa:number;localStressMpa?:number;beamStressMpa?:number;pointM?:Vec3;surfaceGapM?:number}|null>;hotSpotMpa:number|null}>}
+export interface ShoeBenchmarkRow{label:string;unit:string;value:number;reference:number;differencePct:number;meshChangePct:number}
+export interface ShoeStudyResult{movementUm:number;key:string;method:string;benchmark?:{id:string;rows:ShoeBenchmarkRow[]};hotSpots?:Array<{id:string;face:string;station?:ShoeWeldStation;localHotSpotMpa?:number|null;sectionLocalMpa?:number|null;samples:Array<{distanceM:number;stressMpa:number;localStressMpa?:number;beamStressMpa?:number;pointM?:Vec3;surfaceGapM?:number}|null>;hotSpotMpa:number|null}>}
 
 /** Physical outer-pad gusset toe, W source quarter-model station. No weld bead
  * is modelled; the weld leg only offsets the extrapolation datum. */

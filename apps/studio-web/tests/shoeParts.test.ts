@@ -2,8 +2,7 @@ import {describe,it,expect,vi} from "vitest";
 import {createDefaultDocument,defaultShoe,isEvenShoe,parseShoe,shoeArrangementPlates,shoeJoints,shoePad,shoePartsError,shoePlates,shoeShellGaps,toShoeParts,type FeaStudySpec,type Generic3dDocument,type ShoeArrangement,type ShoeCarrier,type ShoeDimensions,type SolidKernelPort} from "@g3d/core-contracts";
 import {createSimulationBridge} from "../src/app/simulationBridge";
 import {shoeMeshProfile} from "../src/app/shoeMeshProfile";
-import {shoeMethodLabel,shoeStressSupported} from "../src/app/shoeRoute";
-import {unpaddedShoeStations} from "../src/app/unpaddedShoeStress";
+import {shoeMethodLabel} from "../src/app/shoeRoute";
 import {buildPvSolidNodes,makeDefaultPvSpec,readPvSpecFromNode} from "../src/ui/pvPipingBuilder";
 import {addShoePlate,chooseShoeLayout,editShoePlate,removeShoePlate,setShoeCounts,setShoePad,setShoeSize,setShoeWeld} from "../src/ui/shoePartsEdit";
 import {shoeSetup} from "../src/ui/ShoeStudyPanel";
@@ -107,19 +106,18 @@ describe("Solver routes for shoe parts",()=>{
   const d=build(shoe),study={id:"s",name:"s",analysisType:"linear_static",targetNodeIds:["shoe"],...shoeSetup(d.nodes.shoe,"toward",1000),meshSettings:{preset:"draft",elementOrder,curvatureRefinement:true,formulation}} as unknown as FeaStudySpec;
   return createSimulationBridge({exportBRep:vi.fn(async()=>{throw Error("REACHED CAD EXPORT");})} as unknown as SolidKernelPort).runStudy(d,study,()=>{});
  };
- it("accepts the parts list on shell and Tet10 without a pad, and Tet10 with one",async()=>{
-  await expect(run(twoWebs(false),"shell_5dof")).rejects.toThrow("REACHED");await expect(run(twoWebs(false),"tet10")).rejects.toThrow("REACHED");await expect(run(twoWebs(true),"tet10")).rejects.toThrow("REACHED");
+ it("accepts the parts list on shell and Tet10, with and without a pad",async()=>{
+  await expect(run(twoWebs(false),"shell_5dof")).rejects.toThrow("REACHED");await expect(run(twoWebs(false),"tet10")).rejects.toThrow("REACHED");await expect(run(twoWebs(true),"tet10")).rejects.toThrow("REACHED");await expect(run(twoWebs(true),"shell_5dof")).rejects.toThrow("REACHED");
  });
  it("refuses what it cannot model",async()=>{
-  await expect(run(twoWebs(true),"shell_5dof")).rejects.toThrow(/cannot model a pad/);await expect(run(twoWebs(true),"tet10",1)).rejects.toThrow(/requires Tet10/);
+  await expect(run(twoWebs(true),"tet10",1)).rejects.toThrow(/requires Tet10/);
   // Gusset stops at the web faces: solids touch, centrelines do not.
   const short=editShoePlate(twoWebs(false),"gusset-3",{lengthM:.11});expect(shoeShellGaps(short.plates!)).toEqual(["web-1 and gusset-3","web-2 and gusset-3"]);
   await expect(run(short,"shell_5dof")).rejects.toThrow(/centrelines to meet/);await expect(run(short,"tet10")).rejects.toThrow("REACHED");
  });
- it("labels parts results and withholds stress stations on a pad",()=>{
+ it("labels parts results by whether a reference exists",()=>{
   expect(shoeMethodLabel(twoWebs(false),"Physical Tet10")).toBe("Physical Tet10, not benchmarked");expect(shoeMethodLabel({...defaultShoe(),arrangement:"J"},"Physical Tet10")).toBe("Physical Tet10");
-  expect(shoeStressSupported(twoWebs(true))).toBe(false);expect(shoeStressSupported(twoWebs(false))).toBe(true);expect(shoeStressSupported(defaultShoe())).toBe(true);
-  expect(unpaddedShoeStations(shoeMeshProfile(build(twoWebs(true)).nodes.shoe)!,[.1],[0])).toEqual([]);
+  expect(shoeMethodLabel(twoWebs(false),"Physical Tet10",true)).toBe("Physical Tet10, compared with CalculiX");
  });
  it("meshes two webs and one gusset as one connected shell",()=>{
   const m=unpaddedShoeShellMesh(shoeMeshProfile(build(twoWebs(false)).nodes.shoe)!,{preset:"custom",elementOrder:1,curvatureRefinement:true,formulation:"shell_5dof",maxElementSizeM:.035,localJunctionElementSizeM:.01});

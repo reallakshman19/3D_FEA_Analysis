@@ -15,6 +15,8 @@ export * from "./shoeTypes";
 export * from "./shoeSpec";
 export * from "./shoeArrangement";
 export * from "./shoeParts";
+export * from "./shoeWelds";
+export * from "./shoePartsBenchmarks";
 export * from "./bearingStudy";
 export * from "./meshZones";
 export * from "./trunnionHotspot";

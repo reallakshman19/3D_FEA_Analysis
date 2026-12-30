@@ -32,6 +32,6 @@ export function ShoeFields({spec,displayUnit,onChange}:{spec:PvComponentSpec;dis
   {(stored??error)&&<p role="alert" className="text-red-300">{stored??`Not applied: ${error}`}</p>}
   <ShoePartsTable shoe={d} carrier={carrier} displayUnit={displayUnit} onChange={commit}/>
   <ShoeWeldList shoe={d} carrier={carrier} displayUnit={displayUnit} onChange={commit}/>
-  {parts?<p className="text-amber-300">Custom parts are not benchmarked. The solid joins pipe, pad and plates without weld beads.{pad?" With a pad, use 3D Solid Tet10: shell FE and weld stress stations do not support it yet.":""}</p>
+  {parts?<p className="text-amber-300">Custom parts are benchmarked only for the layouts and sizes listed under Simulate; anything else is labelled there. FE treats every part that touches as fully joined.</p>
    :<p className="text-amber-300">Shoe shell uses explicit welded plate midsurfaces; physical solid CAD joins carrier, pad and plates, without explicit weld beads. Weld toe stress qualification is separate.</p>}</section>;
 }
