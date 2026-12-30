@@ -80,6 +80,11 @@ pub struct FlangeCcxExportConfig {
     pub external_bending_my_nm: f64,
     pub external_bending_mz_nm: f64,
     pub external_torsion_tx_nm: f64,
+    /// Shear force across the pipe. All piping loads act at the middle of the gasket face.
+    #[serde(default)]
+    pub external_shear_x_n: f64,
+    #[serde(default)]
+    pub external_shear_y_n: f64,
     /// Factored collapse multiplier (defaults to 1.5 for Para. 5.2.3, 2.4 for Para. 5.2.4).
     pub collapse_load_factor: Option<f64>,
     pub gasket_law: GasketContactLaw,
@@ -215,13 +220,14 @@ pub fn export_flange_calculix_deck(
     write_mesh_c3d10(&mut out, "E_FLANGE", mesh, 0, 0);
 
     let mut springs = CcxSpringWriter::new(n_nodes, n_tets);
-    let t_g = config.gasket_law.thickness_m;
-    let k_gasket = config.gasket_law.loading_modulus_pa / t_g;
+    // One flange against the middle of the gasket: it squeezes half the gasket thickness.
+    let gasket_depth_m = 0.5 * config.gasket_law.thickness_m;
+    let k_gasket = config.gasket_law.loading_modulus_pa / gasket_depth_m;
     for &(node, area) in &gasket_nodes {
         springs.add_compression_only("E_GASKET", node, None, k_gasket * area, 0.0);
     }
     let bolt_half_length =
-        config.geometry.ring_thickness_t_m + config.geometry.raised_face_height_m.max(0.0) + 0.5 * t_g;
+        config.geometry.ring_thickness_t_m + config.geometry.raised_face_height_m.max(0.0) + gasket_depth_m;
     let bolt_root_area = config.geometry.bolt_count as f64 * config.geometry.single_bolt_root_area_m2 * sec_frac;
     let k_bolt = config.bolt_youngs_modulus_pa * bolt_root_area / bolt_half_length.max(1e-4);
     let f_pre = config.total_bolt_preload_n * sec_frac;
@@ -267,6 +273,8 @@ pub fn export_flange_calculix_deck(
         external_bending_my_nm: config.external_bending_my_nm,
         external_bending_mz_nm: config.external_bending_mz_nm,
         external_torsion_tx_nm: config.external_torsion_tx_nm,
+        external_shear_x_n: config.external_shear_x_n,
+        external_shear_y_n: config.external_shear_y_n,
         gasket_law: config.gasket_law.clone(),
         max_contact_iterations: None,
         pcg_tolerance: None,
@@ -646,6 +654,7 @@ mod tests {
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
             local_refinement: None,
+            mesh_bolt_holes: false,
         })
         .unwrap();
 
@@ -673,6 +682,8 @@ mod tests {
                 external_bending_my_nm: 0.0,
                 external_bending_mz_nm: 0.0,
                 external_torsion_tx_nm: 0.0,
+                external_shear_x_n: 0.0,
+                external_shear_y_n: 0.0,
                 collapse_load_factor: None, // defaults to 2.4 for Para. 5.2.4
                 gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
             },

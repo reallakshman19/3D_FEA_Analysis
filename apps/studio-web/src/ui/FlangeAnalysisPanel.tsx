@@ -1,7 +1,8 @@
 import type { FlangeContactStepResult, FlangeContactStudyReport } from "@g3d/core-contracts";
 import type { MeshCheckResult } from "../state/flangeTypes";
 import { MESH_ERROR_TARGET_PCT, solutionQualityRows, sclLabel } from "./flangeCodeComparison";
-import { formatMpa } from "./flangeDefaults";
+import { useFlangeStore } from "../state/useFlangeStore";
+import { showForce, showLength, showNumber, showStress, unitName } from "./flangeUnits";
 import { PanelSection, QualityTable, StepSwitch, ValueList } from "./flangePanelParts";
 
 export interface FlangeAnalysisPanelProps {
@@ -12,10 +13,9 @@ export interface FlangeAnalysisPanelProps {
   sharpHubCorner?: boolean;
 }
 
-const kn = (n: number) => `${(n / 1e3).toFixed(1)} kN`;
-
 function StressLineTable({ step }: { step: FlangeContactStepResult }) {
-  const mpa = (v: number) => (v / 1e6).toFixed(1);
+  const units = useFlangeStore((s) => s.units);
+  const mpa = (v: number) => showNumber(v / 1e6, "MPa", units);
   return (
     <table className="w-full text-left text-[11px]">
       <thead className="text-[10px] text-slate-400">
@@ -41,12 +41,13 @@ function StressLineTable({ step }: { step: FlangeContactStepResult }) {
 }
 
 function MeshCheck({ check, sharpHubCorner }: { check: MeshCheckResult; sharpHubCorner: boolean }) {
-  const mpa = (v: number) => (v / 1e6).toFixed(1);
+  const units = useFlangeStore((s) => s.units);
+  const mpa = (v: number) => showNumber(v / 1e6, "MPa", units);
   const rows = check.lines.map((l) => ({ ...l, changePct: 100 * l.change }));
   const worst = rows.reduce((m, r) => Math.max(m, Math.abs(r.changePct)), 0);
   const corner = rows.find((r) => r.sclId === "SCL_RING_AT_HUB_OD");
   return (
-    <PanelSection title="Mesh check, operating, membrane + bending">
+    <PanelSection title={`Mesh check, operating, membrane + bending, ${unitName("MPa", units)}`}>
       <table className="w-full text-left text-[11px]">
         <thead className="text-[10px] text-slate-400">
           <tr>
@@ -89,19 +90,21 @@ function MeshCheck({ check, sharpHubCorner }: { check: MeshCheckResult; sharpHub
 }
 
 export function FlangeAnalysisPanel({ report, step, onChangeStep, meshCheck, sharpHubCorner = false }: FlangeAnalysisPanelProps) {
+  const units = useFlangeStore((s) => s.units);
+  const kn = (n: number) => showForce(n, units);
   const [bolt, op] = [report.step1BoltSeating, report.step2Operating];
   const active = step === 1 ? bolt : op;
   const full = (n: number) => n / report.sectorFraction;
   const both: [string, (s: FlangeContactStepResult) => string][] = [
-    ["Highest von Mises", (s) => formatMpa(s.maxVonMisesPa, 1)],
-    ["Largest movement", (s) => `${(s.maxDisplacementM * 1e3).toFixed(3)} mm`],
+    ["Highest von Mises", (s) => showStress(s.maxVonMisesPa, units)],
+    ["Largest movement", (s) => showLength(s.maxDisplacementM, units, 3)],
     ["Flange rotation", (s) => `${s.flangeRotationDeg.toFixed(4)}°`],
     ["Total bolt load", (s) => kn(s.full360BoltLoadN)],
-    ["Average bolt stress", (s) => formatMpa(s.averageBoltStressPa, 1)],
+    ["Average bolt stress", (s) => showStress(s.averageBoltStressPa, units)],
     ["Load on the gasket", (s) => kn(full(s.gasket.totalGasketReactionN))],
-    ["Gasket pressure, lowest", (s) => formatMpa(s.gasket.minContactPressurePa, 1)],
-    ["Gasket pressure, mean", (s) => formatMpa(s.gasket.meanContactPressurePa, 1)],
-    ["Gasket pressure, highest", (s) => formatMpa(s.gasket.maxContactPressurePa, 1)],
+    ["Gasket pressure, lowest", (s) => showStress(s.gasket.minContactPressurePa, units)],
+    ["Gasket pressure, mean", (s) => showStress(s.gasket.meanContactPressurePa, units)],
+    ["Gasket pressure, highest", (s) => showStress(s.gasket.maxContactPressurePa, units)],
     ["Gasket area lifted off", (s) => `${(s.gasket.liftedAreaFraction * 100).toFixed(1)} %`],
   ];
   return (
@@ -125,7 +128,7 @@ export function FlangeAnalysisPanel({ report, step, onChangeStep, meshCheck, sha
       <PanelSection title="Load step in the 3D view and below">
         <StepSwitch step={step} onChange={onChangeStep} />
       </PanelSection>
-      <PanelSection title="Stress along the check lines, MPa">
+      <PanelSection title={`Stress along the check lines, ${unitName("MPa", units)}`}>
         <StressLineTable step={active} />
       </PanelSection>
       {meshCheck && <MeshCheck check={meshCheck} sharpHubCorner={sharpHubCorner} />}

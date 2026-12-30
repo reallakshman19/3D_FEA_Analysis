@@ -5,6 +5,7 @@ import {
   toClonedTransferableBuffer,
   type ClashPairResult,
   type EvaluateNodeResult,
+  type FlangeGeometrySpec,
   type Generic3dDocument,
   type WorkerRequest,
   type WorkerResponse,
@@ -15,6 +16,7 @@ export type OcctWorkerReq =
   | WorkerRequest<"init", null>
   | WorkerRequest<"evaluateNode", { doc: Generic3dDocument; nodeId: string; includeBRepBytes?: boolean }>
   | WorkerRequest<"exportBRep", { doc: Generic3dDocument; nodeId: string; format: "brep" | "step" }>
+  | WorkerRequest<"exportFlangeStep", { spec: FlangeGeometrySpec }>
   | WorkerRequest<"checkClashes", { doc: Generic3dDocument; nodeIds: string[] }>
   | WorkerRequest<"dispose", null>;
 
@@ -51,8 +53,10 @@ self.onmessage = async (ev: MessageEvent<OcctWorkerReq>) => {
       );
       return;
     }
-    if (req.type === "exportBRep") {
-      const bytes = await session.exportBRep(req.payload.doc, req.payload.nodeId, req.payload.format);
+    if (req.type === "exportBRep" || req.type === "exportFlangeStep") {
+      const bytes = req.type === "exportBRep"
+        ? await session.exportBRep(req.payload.doc, req.payload.nodeId, req.payload.format)
+        : await session.exportFlangeStep(req.payload.spec);
       const buf = toClonedTransferableBuffer(bytes);
       postWorkerMessage({ reqId: req.reqId, kind: "response", ok: true, result: new Uint8Array(buf) } satisfies WorkerResponse<Uint8Array>, [buf]);
       return;

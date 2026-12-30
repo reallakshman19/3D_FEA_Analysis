@@ -270,6 +270,7 @@ name = "fea-kernel-rs"
 version = "0.2.0"
 dependencies = [
  "faer",
+ "gemm",
  "js-sys",
  "rayon",
  "serde",

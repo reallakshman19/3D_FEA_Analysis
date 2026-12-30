@@ -46,7 +46,6 @@ import {
 import { StudioRibbon, type ModifierCreateKind, type PrimitiveCreateKind } from "./ui/StudioRibbon";
 import { useStudioHotkeys } from "./ui/useStudioHotkeys";
 import { resolveSlicePlaneEquation, type SlicePlaneState } from "./ui/VolumetricSlicePanel";
-import { useFlangeViewportSync } from "./ui/useFlangeViewportSync";
 import { ViewportCanvas, type ViewportCanvasHandle } from "./viewport/ViewportCanvas";
 export interface AppProps {
   kernel?: SolidKernelPort;
@@ -55,6 +54,7 @@ export interface AppProps {
 }
 const SketchEditorModal=lazy(()=>import("./ui/SketchEditorModal").then(m=>({default:m.SketchEditorModal})));
 const EquipmentBuilderModal=lazy(()=>import("./ui/EquipmentBuilderModal").then(m=>({default:m.EquipmentBuilderModal})));
+const FlangeViewport=lazy(()=>import("./ui/FlangeViewport").then(m=>({default:m.FlangeViewport})));
 const FlangeLeftPanel=lazy(()=>import("./ui/FlangeLeftPanel").then(m=>({default:m.FlangeLeftPanel})));
 const FlangeRightPanel=lazy(()=>import("./ui/FlangeRightPanel").then(m=>({default:m.FlangeRightPanel})));
 const FALLBACK_FLANGE_LOADER=()=>Promise.reject(new Error("Flange runtime loader was not provided."));
@@ -138,7 +138,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
   useEffect(() => {
     viewportRef.current?.setBoundaryConditionGlyphs(study.constraints, study.loads, workspace === "simulate");
   }, [study.constraints, study.loads, workspace]);
-  const flangeViewport = useFlangeViewportSync(workspace, viewportRef, doc, feaDisplay, study);
+  const [flangeViewport, setFlangeViewport] = useState<import("@g3d/core-contracts").FlangeViewportArtifacts | null>(null);
 
   useEffect(() => {
     if (!sliceState.enabled || !activeMesh || !activeResult || !simulationActions?.sliceVolumeMesh) {
@@ -381,6 +381,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
             }}
             onStatusMessage={setStatus}
           />
+          {workspace === "flange" && <Suspense fallback={null}><FlangeViewport viewportRef={viewportRef} doc={doc} feaDisplay={feaDisplay} study={study} onShow={setFlangeViewport} /></Suspense>}
           {(workspace === "simulate" || (workspace === "flange" && flangeViewport && !flangeViewport.meshOnly)) && (
             <FeaLegendHud
               result={workspace === "flange" ? (flangeViewport?.result ?? null) : activeResult}

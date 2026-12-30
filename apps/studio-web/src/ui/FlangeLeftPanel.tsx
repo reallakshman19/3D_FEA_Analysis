@@ -2,7 +2,9 @@ import type { FlangeUiActions } from "@g3d/core-contracts";
 import { useEffect, useState } from "react";
 import { useFlangeStore, type SpecialFormState, type SpecialKindChoice } from "../state/useFlangeStore";
 import { FlangeCatalogForm } from "./FlangeCatalogForm";
+import { NumberField } from "./flangeFormParts";
 import { FlangeSizingForm } from "./FlangeSizingForm";
+import { FlangeTemplates } from "./FlangeTemplates";
 import {
   exportSpecialArtifacts,
   fillSpecialFromDatabase,
@@ -11,15 +13,15 @@ import {
 } from "./flangeSpecialRunners";
 
 const SPECIAL_DIMENSIONS: [key: keyof SpecialFormState & string, label: string, kinds: SpecialKindChoice[]][] = [
-  ["outerRadiusMm", "Outer radius, mm", ["flatFaceMmc", "blind"]],
-  ["boreMm", "Bore, mm", ["flatFaceMmc", "reverse"]],
-  ["boltCircleMm", "Bolt circle, mm", ["flatFaceMmc", "blind", "reverse"]],
-  ["thicknessMm", "Thickness, mm", ["flatFaceMmc", "blind", "reverse"]],
-  ["gasketIdMm", "Gasket inside, mm", ["flatFaceMmc", "blind"]],
-  ["gasketOdMm", "Gasket outside, mm", ["flatFaceMmc", "blind"]],
-  ["hubSmallG0Mm", "Hub at the pipe g0, mm", ["flatFaceMmc"]],
-  ["hubLargeG1Mm", "Hub at the ring g1, mm", ["flatFaceMmc"]],
-  ["hubLengthMm", "Hub length, mm", ["flatFaceMmc"]],
+  ["outerRadiusMm", "Outer radius", ["flatFaceMmc", "blind"]],
+  ["boreMm", "Bore", ["flatFaceMmc", "reverse"]],
+  ["boltCircleMm", "Bolt circle", ["flatFaceMmc", "blind", "reverse"]],
+  ["thicknessMm", "Thickness", ["flatFaceMmc", "blind", "reverse"]],
+  ["gasketIdMm", "Gasket inside", ["flatFaceMmc", "blind"]],
+  ["gasketOdMm", "Gasket outside", ["flatFaceMmc", "blind"]],
+  ["hubSmallG0Mm", "Hub at the pipe g0", ["flatFaceMmc"]],
+  ["hubLargeG1Mm", "Hub at the ring g1", ["flatFaceMmc"]],
+  ["hubLengthMm", "Hub length", ["flatFaceMmc"]],
   ["boltCount", "Number of bolts", ["flatFaceMmc", "blind", "reverse"]],
 ];
 
@@ -99,6 +101,28 @@ export function FlangeLeftPanel({ loadFlangeActions }: FlangeLeftPanelProps) {
         </button>
       </div>
 
+      <div className="mb-2 flex items-center gap-2 text-[11px]">
+        <label className="flex flex-1 items-center gap-1.5">
+          Units
+          <select aria-label="Units of the flange screens" value={s.units} onChange={(e) => s.setUnits(e.target.value === "us" ? "us" : "metric")}
+            className="rounded border border-slate-700 bg-slate-950 px-1 py-0.5 text-[11px]">
+            <option value="metric">mm, MPa, kN</option>
+            <option value="us">in., psi, lbf</option>
+          </select>
+        </label>
+        <button type="button" title="The inputs are kept in this browser. This brings back the values the app starts with."
+          onClick={() => {
+            if (window.confirm("Clear all flange inputs, load cases and the title block? Your templates stay.")) s.resetInputs();
+          }}
+          className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] hover:bg-slate-700">
+          Clear inputs
+        </button>
+      </div>
+
+      <FlangeTemplates />
+
+      {s.units === "us" && <p className="mb-2 text-[10px] text-slate-400">The colour scale and labels in the 3D view stay in MPa and mm.</p>}
+
       {s.errorText && (
         <div className="mb-2 rounded border border-rose-700/70 bg-rose-950/60 p-2 text-[11px] text-rose-200">
           {s.errorText}
@@ -146,25 +170,14 @@ export function FlangeLeftPanel({ loadFlangeActions }: FlangeLeftPanelProps) {
             </summary>
             <div className="grid grid-cols-2 gap-2 pt-2">
               {SPECIAL_DIMENSIONS.filter(([, , kinds]) => kinds.includes(s.specialForm.kind)).map(([key, label]) => (
-                <label key={key} className="block">
-                  <span className={LABEL}>{label}</span>
-                  <input type="number" value={s.specialForm[key] as number} step={key === "boltCount" ? 4 : 1} className={INPUT}
-                    onChange={(e) => s.patchSpecialForm({ [key]: Number(e.target.value), sourceFlange: null })} />
-                </label>
+                <NumberField key={key} label={label} unit={key === "boltCount" ? undefined : "mm"} value={s.specialForm[key] as number} step={key === "boltCount" ? 4 : 1}
+                  onChange={(v) => s.patchSpecialForm({ [key]: v, sourceFlange: null })} />
               ))}
             </div>
           </details>
           <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className={LABEL}>Pressure (MPa)</label>
-              <input type="number" step="0.25" value={s.specialForm.pressureMpa}
-                onChange={(e) => s.patchSpecialForm({ pressureMpa: Number(e.target.value) })} className={INPUT} />
-            </div>
-            <div>
-              <label className={LABEL}>Preload (kN)</label>
-              <input type="number" step="25" value={s.specialForm.boltPreloadKn}
-                onChange={(e) => s.patchSpecialForm({ boltPreloadKn: Number(e.target.value) })} className={INPUT} />
-            </div>
+            <NumberField label="Pressure" unit="MPa" step={0.25} value={s.specialForm.pressureMpa} onChange={(pressureMpa) => s.patchSpecialForm({ pressureMpa })} />
+            <NumberField label="Bolt preload" unit="kN" step={25} value={s.specialForm.boltPreloadKn} onChange={(boltPreloadKn) => s.patchSpecialForm({ boltPreloadKn })} />
           </div>
           <label className="flex items-center gap-2 text-[11px]">
             <input type="checkbox" checked={s.specialForm.twoBodyMating}
@@ -178,21 +191,9 @@ export function FlangeLeftPanel({ loadFlangeActions }: FlangeLeftPanelProps) {
           </label>
           {s.specialForm.thermalEnabled && (
             <div className="grid grid-cols-3 gap-1.5">
-              <div>
-                <label className={LABEL}>T_A (C)</label>
-                <input type="number" value={s.specialForm.bodyATempC}
-                  onChange={(e) => s.patchSpecialForm({ bodyATempC: Number(e.target.value) })} className={INPUT} />
-              </div>
-              <div>
-                <label className={LABEL}>T_B (C)</label>
-                <input type="number" value={s.specialForm.bodyBTempC}
-                  onChange={(e) => s.patchSpecialForm({ bodyBTempC: Number(e.target.value) })} className={INPUT} />
-              </div>
-              <div>
-                <label className={LABEL}>T_Bolt (C)</label>
-                <input type="number" value={s.specialForm.boltTempC}
-                  onChange={(e) => s.patchSpecialForm({ boltTempC: Number(e.target.value) })} className={INPUT} />
-              </div>
+              <NumberField label="Flange" unit="°C" step={5} value={s.specialForm.bodyATempC} onChange={(bodyATempC) => s.patchSpecialForm({ bodyATempC })} />
+              <NumberField label="Mating part" unit="°C" step={5} value={s.specialForm.bodyBTempC} onChange={(bodyBTempC) => s.patchSpecialForm({ bodyBTempC })} />
+              <NumberField label="Bolts" unit="°C" step={5} value={s.specialForm.boltTempC} onChange={(boltTempC) => s.patchSpecialForm({ boltTempC })} />
             </div>
           )}
           <button type="button" disabled={busy} onClick={() => actions && void runSpecialAssemblySolve(actions)}
@@ -219,9 +220,8 @@ export function FlangeLeftPanel({ loadFlangeActions }: FlangeLeftPanelProps) {
           <div className="rounded border border-amber-800/60 bg-amber-950/30 p-2 text-[11px] text-amber-100">
             <div className="font-semibold">LAFEA-Empirical-WRC Reference</div>
             <p className="mt-1 text-slate-300">
-              Benchmarks Rust/WASM 3D Tet10 Schur contact &amp; VIII-2 4.16 against
-              reallakshman19/LAFEA-Empirical-WRC (WN-RF-NPS18-CL300 Sch STD, P=1 MPa,
-              W=436.4 kN, E=200 GPa).
+              Solves the 18 in. Class 300 flange of reallakshman19/LAFEA-Empirical-WRC with its hub fillet and
+              bolt holes (P = 1 MPa, W = 436.4 kN, E = 200 GPa) and compares it with the published results.
             </p>
           </div>
           <div>
@@ -229,8 +229,8 @@ export function FlangeLeftPanel({ loadFlangeActions }: FlangeLeftPanelProps) {
             <select aria-label="LAFEA benchmark density" value={s.lafeaDensity}
               onChange={(e) => s.setLafeaDensity(e.target.value as "coarse" | "standard")}
               className={INPUT}>
-              <option value="coarse">Coarse (~1,500 DOFs, &lt;0.3s)</option>
-              <option value="standard">Standard (~4,000 DOFs, higher fidelity)</option>
+              <option value="coarse">Normal</option>
+              <option value="standard">Fine, to see how the results change</option>
             </select>
           </div>
           <button type="button" disabled={busy} onClick={() => actions && void runLafeaBenchmarkSuite(actions)}

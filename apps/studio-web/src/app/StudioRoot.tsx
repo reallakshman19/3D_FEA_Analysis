@@ -9,6 +9,8 @@ export function StudioRoot() {
   const kernel = useMemo(() => new OcctKernelClient(), []);
   const simulationActions = useMemo(() => createSimulationBridge(kernel), [kernel]);
 
+  const loadFlangeActions = useMemo(() => () => getFlangeUiActions(kernel), [kernel]);
+
   useEffect(() => {
     registerOfflineServiceWorker();
     return () => { void kernel.dispose(); };
@@ -18,7 +20,7 @@ export function StudioRoot() {
     <App
       kernel={kernel}
       simulationActions={simulationActions}
-      loadFlangeActions={getFlangeUiActions}
+      loadFlangeActions={loadFlangeActions}
     />
   );
 }

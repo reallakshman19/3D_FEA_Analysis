@@ -12,6 +12,8 @@ import type {
   PipeSchedule,
 } from "@g3d/core-contracts";
 
+export type FlangeUnits = "metric" | "us";
+
 export type FlangeDimensionKey =
   | "outsideDiameter"
   | "bore"
@@ -25,6 +27,18 @@ export type FlangeDimensionKey =
   | "hubFillet"
   | "boltHole";
 
+/** Loads the piping puts on the joint, at the middle of the gasket face. */
+export interface PipingLoads {
+  /** Pull positive. */
+  axialForceKn: number;
+  shearXKn: number;
+  shearYKn: number;
+  /** About X. The only moment of inputs saved by earlier versions. */
+  bendingMomentKnm: number;
+  bendingMomentYKnm: number;
+  torsionKnm: number;
+}
+
 /** A flange from the design mode, in the place of a database flange. */
 export interface SizedFlange {
   label: string;
@@ -33,9 +47,10 @@ export interface SizedFlange {
   boltSizeIn: string;
   /** Already without the corrosion allowance. */
   geometry: FlangeGeometrySpec;
+  corrosionMm: number;
 }
 
-export interface CatalogFormState {
+export interface CatalogFormState extends PipingLoads {
   sized: SizedFlange | null;
   standard: FlangeStandard;
   flangeType: FlangeType;
@@ -48,16 +63,29 @@ export interface CatalogFormState {
   pressureAuto: boolean;
   pressureMpa: number;
   temperatureC: number;
-  axialForceKn: number;
-  bendingMomentKnm: number;
   corrosionMm: number;
+  /** Wall the pipe may lack from the mill, %. */
+  millTolerancePct: number;
   gasketPresetId: string;
   useCustomGasket: boolean;
   customGasketIdMm: number;
   customGasketOdMm: number;
   boltPreloadPctSy: number;
+  /** Gasket stress limits for tightness and crushing; a maximum of 0 is not checked. */
+  gasketSeatingMinMpa: number;
+  gasketServiceMinMpa: number;
+  gasketMaxMpa: number;
+  /** Friction coefficient that holds shear and torsion. */
+  gasketFriction: number;
+  /** Bolt load lost after tightening, %. */
+  relaxationPct: number;
+  /** False while the gasket limits are only the examples the app starts with. */
+  gasketLimitsConfirmed: boolean;
   sectorMode: "auto" | "singleBoltHalfSector" | "halfModel180" | "fullModel360";
+  /** Element sizes chosen for a mesh error of about 5 %, as far as the solver can take them. */
+  meshAuto: boolean;
   density: "coarse" | "standard" | "fine";
+  meshBoltHoles: boolean;
   localRefinement: boolean;
   /** First element size at each place; 0 leaves it at the overall density. */
   hubCornerMm: number;
@@ -70,9 +98,12 @@ export interface CatalogFormState {
   attachmentWeldQualified: boolean;
   /** Dimensions typed over the database values. */
   dimensionOverridesMm: Partial<Record<FlangeDimensionKey, number>>;
+  /** Bolts in the place of the standard ones; null keeps those. */
+  boltCountTyped: number | null;
+  boltSizeTyped: string | null;
 }
 
-export interface DesignFormState {
+export interface DesignFormState extends PipingLoads {
   /** Pipe the flange is welded to; null when the bore is typed. */
   npsInch: string | null;
   boreMm: number;
@@ -81,9 +112,8 @@ export interface DesignFormState {
   wallMm: number;
   pressureMpa: number;
   temperatureC: number;
-  bendingMomentKnm: number;
-  axialForceKn: number;
   corrosionMm: number;
+  millTolerancePct: number;
   materialId: string;
   boltMaterialId: string;
   gasketPresetId: string;
@@ -96,6 +126,64 @@ export interface DesignFormState {
   /** 0: no limit. */
   maxOutsideMm: number;
   maxUsePct: number;
+}
+
+/** Loads of one operating condition; the joint and its bolt tightening are the same for all. */
+export interface LoadCase extends PipingLoads {
+  id: number;
+  name: string;
+  pressureMpa: number;
+  temperatureC: number;
+}
+
+export interface LoadCaseCheck {
+  id: number;
+  name: string;
+  /** Loads as checked. */
+  loads: Omit<LoadCase, "id" | "name">;
+  status: "pass" | "fail" | "open";
+  /** Highest use of a Para. 4.16 limit, and which one. */
+  use: number | null;
+  governing: string;
+  /** Highest use of the pipe wall at the weld; null where it is not checked. */
+  pipeUse: number | null;
+  /** Shear and torsion over the friction that holds them; null without either. */
+  slipUse: number | null;
+  /** Pressure over the rating, with the piping loads; null without a rating. */
+  ratingUse: number | null;
+  /** `solveKey` of the design with these loads. */
+  key: string;
+}
+
+export interface LoadCase3d {
+  status: "pass" | "fail" | "open";
+  /** Highest use of a Part 5 stress limit or of the gasket load. */
+  use: number | null;
+  governing: string;
+  rotationDeg: number;
+  boltLoadN: number;
+  gasketMeanPa: number;
+  meshErrorPct: number;
+}
+
+/** Highest pressures the joint can take with its other loads; null where there is none or no such limit. */
+export interface PressureLimits {
+  /** Below this every Para. 4.16 check passes. */
+  rulePa: number | null;
+  /** Rating less the piping loads taken as pressure. */
+  ratingPa: number | null;
+  pipeWallPa: number | null;
+}
+
+/** Title block of the calculation report. */
+export interface FlangeReportInfo {
+  /** Empty: named after the flange. */
+  title: string;
+  project: string;
+  item: string;
+  documentNo: string;
+  revision: string;
+  preparedBy: string;
 }
 
 /** Lowest class of the same pipe that carries the loads. */
@@ -113,6 +201,8 @@ export interface SizingOutcome {
   fileName: string;
   form: DesignFormState;
   pipeOdM: number;
+  /** Highest stress in the pipe at the weld over the allowable one. */
+  pipeWallUse: number;
   /** Wall as ordered, with the corrosion allowance. */
   pipeWallM: number;
   gasketIdMm: number;
@@ -192,17 +282,63 @@ export interface FlangeDesign {
   label: string;
   fileName: string;
   boltSizeIn: string;
+  /** Dimensions or bolts were typed over the given ones. */
+  changed: boolean;
+  /** Taken off the bore and hub in `spec`. */
+  corrosionMm: number;
+  millTolerancePct: number;
   spec: FlangeGeometrySpec;
   pipeWallLabel: string;
+  /** Pipe wall to order for the pressure, with corrosion and mill tolerance; null without an allowable stress. */
+  neededWallM: number | null;
+  /** Loads that Para. 4.16 has no rule for. */
+  piping: { shearN: number; torsionNm: number };
   flangeMaterial: ResolvedFlangeMaterial;
   boltMaterial: ResolvedBoltMaterial;
   ratedPressurePa: number | null;
   pressurePa: number;
   gasket: GasketSpec416;
   gasketLaw: GasketContactLaw;
+  gasketLimits: { seatingMinPa: number; serviceMinPa: number; maxPa: number; relaxationPct: number; friction: number; confirmed: boolean };
   targetBoltStressPa: number;
   totalBoltPreloadN: number;
   input416: FlangeViii2416Input;
   meshCfg: FlangeMeshConfig;
   notes: string[];
+}
+
+export type SpecialKindChoice = "reverse" | "blind" | "flatFaceMmc";
+
+export interface SpecialFormState {
+  kind: SpecialKindChoice;
+  twoBodyMating: boolean;
+  thermalEnabled: boolean;
+  pressureMpa: number;
+  boltPreloadKn: number;
+  bodyATempC: number;
+  bodyBTempC: number;
+  boltTempC: number;
+  outerRadiusMm: number;
+  boreMm: number;
+  boltCircleMm: number;
+  thicknessMm: number;
+  boltCount: number;
+  boltSizeIn: string;
+  gasketIdMm: number;
+  gasketOdMm: number;
+  hubSmallG0Mm: number;
+  hubLargeG1Mm: number;
+  hubLengthMm: number;
+  /** Database flange the dimensions were taken from; null once they are typed. */
+  sourceFlange: string | null;
+}
+
+/** The inputs of one flange screen under a name. */
+export interface FlangeTemplate {
+  id: string;
+  name: string;
+  mode: "catalog" | "design" | "special";
+  form: CatalogFormState | DesignFormState | SpecialFormState;
+  /** Only with a flange of the catalog screen. */
+  loadCases: LoadCase[];
 }

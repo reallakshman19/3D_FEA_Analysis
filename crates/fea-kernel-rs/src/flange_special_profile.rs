@@ -1076,7 +1076,7 @@ pub fn generate_special_flange_tet10_mesh(
 
     let gasket_nodes = gasket_band
         .iter()
-        .flat_map(|f| f.corners.iter().chain(f.mids.iter()))
+        .flat_map(|f| f.mids.iter())
         .collect::<BTreeSet<_>>()
         .len();
     Ok(FlangeTet10Mesh {

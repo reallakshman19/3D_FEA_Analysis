@@ -4,6 +4,7 @@ import {
   signalCancelToken,
   type ClashPairResult,
   type EvaluateNodeResult,
+  type FlangeGeometrySpec,
   type Generic3dDocument,
   type SolidKernelCapabilities,
   type SolidKernelPort,
@@ -86,6 +87,10 @@ export class OcctKernelClient implements SolidKernelPort {
   }
   exportBRep(doc: Generic3dDocument, nodeId: string, format: "brep" | "step", signal?: AbortSignal): Promise<Uint8Array> {
     return this.call<Uint8Array>("exportBRep", { doc, nodeId, format }, signal);
+  }
+  /** A flange with its bolt holes as a STEP file. */
+  exportFlangeStep(spec: FlangeGeometrySpec): Promise<Uint8Array> {
+    return this.call<Uint8Array>("exportFlangeStep", { spec });
   }
   checkClashes(doc: Generic3dDocument, nodeIds: string[], signal?: AbortSignal): Promise<ClashPairResult[]> {
     return this.call<ClashPairResult[]>("checkClashes", { doc, nodeIds }, signal);

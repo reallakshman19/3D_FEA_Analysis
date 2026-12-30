@@ -1,35 +1,39 @@
-import type { FlangeContactStudyReport, FlangeViii2416Report } from "@g3d/core-contracts";
+import type { FlangeContactStudyReport, FlangeUiActions, FlangeViii2416Report } from "@g3d/core-contracts";
 import { useMemo, useState } from "react";
 import {
   buildCodeComparison,
   buildRuleVersusFea,
   comparisonToCsv,
+  percent,
   MESH_ERROR_TARGET_PCT,
   type CheckStatus,
   type ComparisonGroup,
   type ComparisonRow,
 } from "./flangeCodeComparison";
 import { downloadTextFile } from "./flangeDefaults";
-import type { FlangeDesign } from "../state/flangeTypes";
+import { FlangeReportCard } from "./FlangeReportCard";
+import type { FlangeDesign, FlangeUnits } from "../state/flangeTypes";
+import { useFlangeStore } from "../state/useFlangeStore";
+import { LoadCaseTable, PressureLimitsCard } from "./FlangeLoadCases";
+import { showNumber, unitName } from "./flangeUnits";
 import { EmptyNotice, PanelSection, StaleNotice, StatusBadge } from "./flangePanelParts";
 
 export interface FlangeCodePanelProps {
+  actions: FlangeUiActions | null;
   design: FlangeDesign;
   report: FlangeViii2416Report;
   contact: FlangeContactStudyReport | null;
   contactStale: boolean;
 }
 
-function number(value: number | null, unit: ComparisonRow["unit"]): string {
-  if (value === null || !Number.isFinite(value)) return "—";
-  const digits = unit === "mm²" || unit === "kN" ? 0 : unit === "deg" ? 3 : unit === "MPa" ? 1 : 2;
-  return value.toFixed(digits);
-}
+const number = (value: number | null, unit: ComparisonRow["unit"], units: FlangeUnits): string =>
+  showNumber(value, unit, units, unit === "mm²" || unit === "kN" ? 0 : unit === "deg" ? 3 : unit === "MPa" ? 1 : 2);
 
 const worst = (group: ComparisonGroup): CheckStatus =>
   group.rows.some((r) => r.status === "fail") ? "fail" : group.rows.some((r) => r.status === "open") ? "open" : "pass";
 
 function GroupTable({ group }: { group: ComparisonGroup }) {
+  const units = useFlangeStore((s) => s.units);
   return (
     <PanelSection title={group.title} aside={<StatusBadge status={worst(group)} />}>
       {group.note && <p className="text-[10px] text-amber-200">{group.note}</p>}
@@ -50,11 +54,11 @@ function GroupTable({ group }: { group: ComparisonGroup }) {
                 {r.label}
                 <span className="block text-[10px] text-slate-500">{r.basis}</span>
               </td>
-              <td className="whitespace-nowrap py-1 text-right font-mono">{number(r.calculated, r.unit)} {r.unit}</td>
+              <td className="whitespace-nowrap py-1 text-right font-mono">{number(r.calculated, r.unit, units)} {unitName(r.unit, units)}</td>
               <td className="whitespace-nowrap py-1 pl-1 text-right font-mono text-slate-300">
-                {r.limitKind === "min" ? "≥ " : ""}{number(r.limit, r.unit)}
+                {r.limitKind === "min" ? "≥ " : ""}{number(r.limit, r.unit, units)}
               </td>
-              <td className="py-1 pl-1 text-right font-mono">{r.utilization === null ? "—" : `${(r.utilization * 100).toFixed(0)}%`}</td>
+              <td className="py-1 pl-1 text-right font-mono">{percent(r.utilization)}</td>
               <td className="py-1 pl-1 text-right"><StatusBadge status={r.status} /></td>
             </tr>
           ))}
@@ -64,13 +68,16 @@ function GroupTable({ group }: { group: ComparisonGroup }) {
   );
 }
 
-export function FlangeCodePanel({ design, report, contact, contactStale }: FlangeCodePanelProps) {
+export function FlangeCodePanel({ actions, design, report, contact, contactStale }: FlangeCodePanelProps) {
+  const units = useFlangeStore((s) => s.units);
   const [condition, setCondition] = useState<"operating" | "seating">("operating");
   // Results of other inputs are not compared with the limits of these.
   const fea = contactStale ? null : contact;
-  const groups = useMemo(() => buildCodeComparison(design, report, fea), [design, report, fea]);
+  const groups = useMemo(() => buildCodeComparison(design, report, fea, units), [design, report, fea, units]);
   const versus = fea ? buildRuleVersusFea(report, fea, condition) : [];
   const ratingGroup = groups.find((g) => g.id === "rating");
+  const gasketGroup = groups.find((g) => g.id === "gasket");
+  const wallGroup = groups.find((g) => g.id === "pipeWall");
   const rating = ratingGroup ? worst(ratingGroup) : null;
   const meshErrorPct = fea
     ? Math.max(fea.step1BoltSeating.zzErrorAudit.globalEnergyErrorPercent, fea.step2Operating.zzErrorAudit.globalEnergyErrorPercent)
@@ -93,12 +100,13 @@ export function FlangeCodePanel({ design, report, contact, contactStale }: Flang
                 VIII-2 Para. 4.16
                 {governing && governing.utilization !== null && (
                   <span className="block text-[10px] text-slate-400">
-                    Governed by {governing.label}, {governing.group === "seating" ? "gasket seating" : "operating"}: {(governing.utilization * 100).toFixed(0)}%
+                    Governed by {governing.label}, {governing.group === "seating" ? "gasket seating" : "operating"}: {percent(governing.utilization)}
                   </span>
                 )}
               </td>
               <td className="text-right align-top"><StatusBadge status={ruleVerdict} /></td>
             </tr>
+            {wallGroup && <tr><td className="py-0.5">Pipe wall at the weld</td><td className="text-right"><StatusBadge status={worst(wallGroup)} /></td></tr>}
             <tr>
               <td className="py-0.5">
                 3D FEA against Part 5 limits
@@ -114,6 +122,12 @@ export function FlangeCodePanel({ design, report, contact, contactStale }: Flang
                   : <span className="text-[10px] text-slate-400">not run</span>}
               </td>
             </tr>
+            {gasketGroup && (
+              <tr>
+                <td className="py-0.5">Gasket tightness and crushing (not a code rule)</td>
+                <td className="text-right"><StatusBadge status={worst(gasketGroup)} /></td>
+              </tr>
+            )}
           </tbody>
         </table>
         {ruleVerdict === "fail" && rating === "pass" && (
@@ -121,11 +135,16 @@ export function FlangeCodePanel({ design, report, contact, contactStale }: Flang
             ASME VIII accepts a standard flange used within its rating without this calculation. External loads and changed dimensions still need it.
           </p>
         )}
-        <button type="button" onClick={() => downloadTextFile(`${design.fileName}_code_check.csv`, comparisonToCsv(groups))}
+        <button type="button" onClick={() => downloadTextFile(`${design.fileName}_code_check.csv`, comparisonToCsv(groups, units))}
           className="w-full rounded border border-slate-700 bg-slate-800 py-1 text-[11px] hover:bg-slate-700">
           Save comparison as CSV
         </button>
       </PanelSection>
+
+      <PressureLimitsCard />
+      <LoadCaseTable />
+
+      <FlangeReportCard actions={actions} has3dResults={fea !== null} />
 
       {report.overallVerdict.status === "indeterminate" && (
         <PanelSection title="Missing for the 4.16 check">
@@ -158,11 +177,11 @@ export function FlangeCodePanel({ design, report, contact, contactStale }: Flang
             <tbody>
               {versus.map((r) => (
                 <tr key={r.label} className="border-t border-slate-900">
-                  <td className="py-0.5">{r.label}, {r.unit}</td>
-                  <td className="py-0.5 text-right font-mono">{number(r.rule, r.unit)}</td>
-                  <td className="py-0.5 text-right font-mono">{number(r.fea, r.unit)}</td>
+                  <td className="py-0.5">{r.label}, {unitName(r.unit, units)}</td>
+                  <td className="py-0.5 text-right font-mono">{number(r.rule, r.unit, units)}</td>
+                  <td className="py-0.5 text-right font-mono">{number(r.fea, r.unit, units)}</td>
                   <td className="py-0.5 text-right font-mono">{r.rule > 0 ? (r.fea / r.rule).toFixed(2) : "—"}</td>
-                  <td className="py-0.5 text-right font-mono text-slate-300">{number(r.limit, r.unit)}</td>
+                  <td className="py-0.5 text-right font-mono text-slate-300">{number(r.limit, r.unit, units)}</td>
                 </tr>
               ))}
             </tbody>

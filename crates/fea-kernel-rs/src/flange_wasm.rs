@@ -11,7 +11,7 @@ use crate::flange_ccx_export::{
 };
 use crate::flange_contact::{solve_flange_2step_contact, FlangeContactStudyConfig};
 use crate::flange_db::{
-    list_catalog_presets, lookup_asme_bolt_spec_si, lookup_pipe_wall_m, rated_working_pressure_pa, resolve_catalog_flange_for_wall, FlangeCustomOverrides,
+    list_catalog_presets, list_pt_ratings, lookup_asme_bolt_spec_si, lookup_pipe_wall_m, rated_working_pressure_pa, resolve_catalog_flange_for_wall, FlangeCustomOverrides,
     FlangeStandard, FlangeType, PipeSchedule,
 };
 use crate::flange_mesh::{
@@ -19,7 +19,7 @@ use crate::flange_mesh::{
     FlangeMeshConfig, FlangeMeshDensity, FlangeSectorMode, FlangeTet10Mesh,
 };
 use crate::flange_occt_spec::{build_flange_occt_recipe, generate_gmsh_occ_script};
-use crate::flange_sizing::{size_weld_neck_flange, FlangeSizingRequest};
+use crate::flange_sizing::{list_bolt_table, size_weld_neck_flange, FlangeSizingRequest};
 use crate::flange_special_assembly::{
     export_special_assembly_calculix_deck, solve_special_flange_assembly,
     SpecialFlangeAssemblyConfig,
@@ -138,6 +138,17 @@ enum SpecialPresetRequest {
 #[wasm_bindgen]
 pub fn list_catalog_flanges_wasm() -> Result<JsValue, JsValue> {
     to_js(&list_catalog_presets())
+}
+
+/// The bolt and rating tables in use, for comparison with the standards.
+#[wasm_bindgen]
+pub fn list_reference_tables_wasm() -> Result<JsValue, JsValue> {
+    #[derive(Serialize)]
+    struct Tables {
+        bolts: Vec<crate::flange_sizing::BoltTableRow>,
+        ratings: Vec<crate::flange_db::PtRatingRow>,
+    }
+    to_js(&Tables { bolts: list_bolt_table(), ratings: list_pt_ratings() })
 }
 
 /// ASME B16.5 working pressure in Pa.

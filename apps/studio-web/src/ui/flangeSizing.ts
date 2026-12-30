@@ -1,19 +1,10 @@
 import type { CatalogPresetEntry, FlangeSizingCandidate, FlangeSizingRequest, FlangeUiActions } from "@g3d/core-contracts";
 import type { CatalogFormState, DesignFormState, SizingOutcome, StandardFlangeMatch } from "../state/flangeTypes";
 import { INITIAL_CATALOG_FORM, useFlangeStore } from "../state/useFlangeStore";
+import { inches, BOLT_SIZES_IN } from "./flangeDefaults";
 import { requiredPipeWallM, resolveFlangeDesign } from "./flangeDesign";
 import { boltMaterialAt, flangeMaterialAt } from "./flangeMaterialDb";
-
-export const BOLT_SIZES_IN = [
-  "1/2", "5/8", "3/4", "7/8", "1", "1-1/8", "1-1/4", "1-3/8", "1-1/2", "1-5/8", "1-3/4", "1-7/8", "2",
-  "2-1/4", "2-1/2", "2-3/4", "3", "3-1/4", "3-1/2", "3-3/4", "4",
-];
-
-const inches = (size: string) =>
-  size.split("-").reduce((sum, part) => {
-    const [a, b = "1"] = part.split("/");
-    return sum + Number(a) / Number(b);
-  }, 0);
+import { bendingKnm, pipeWallStresses, pipingOf, shearKn } from "./flangePiping";
 
 const MM = 1e-3;
 
@@ -25,10 +16,10 @@ export function gasketForPipe(pipeOdMm: number): { idMm: number; odMm: number } 
 }
 
 /** Wall in whole millimetres for a pipe given by its bore. */
-function wallForBoreMm(boreMm: number, pressurePa: number, allowablePa: number, corrosionMm: number): number {
+function wallForBoreMm(boreMm: number, pressurePa: number, allowablePa: number, corrosionMm: number, millTolerancePct: number): number {
   let wall = 3;
   for (let i = 0; i < 20; i++) {
-    wall = Math.max(3, Math.ceil(1e3 * requiredPipeWallM(pressurePa, (boreMm + 2 * wall) * MM, allowablePa, corrosionMm * MM) - 1e-6));
+    wall = Math.max(3, Math.ceil(1e3 * requiredPipeWallM(pressurePa, (boreMm + 2 * wall) * MM, allowablePa, corrosionMm * MM, millTolerancePct) - 1e-6));
   }
   return wall;
 }
@@ -43,9 +34,9 @@ const catalogForm = (f: DesignFormState, entry: CatalogPresetEntry): CatalogForm
   pressureAuto: false,
   pressureMpa: f.pressureMpa,
   temperatureC: f.temperatureC,
-  axialForceKn: f.axialForceKn,
-  bendingMomentKnm: f.bendingMomentKnm,
+  ...pipingOf(f),
   corrosionMm: f.corrosionMm,
+  millTolerancePct: f.millTolerancePct,
   gasketPresetId: f.gasketPresetId,
   materialId: f.materialId,
   boltMaterialId: f.boltMaterialId,
@@ -107,7 +98,7 @@ export async function sizeFlange(
 
   // The nearest pipe in the database gives the raised face height and, for a listed pipe, the gasket.
   const weldNecks = presets.filter((p) => p.flangeType === "weldNeck");
-  const typedOdMm = f.boreMm + 2 * wallForBoreMm(f.boreMm, pressurePa, allowable, f.corrosionMm);
+  const typedOdMm = f.boreMm + 2 * wallForBoreMm(f.boreMm, pressurePa, allowable, f.corrosionMm, f.millTolerancePct);
   const nps = f.npsInch ??
     weldNecks.reduce((a, b) => (Math.abs(b.pipeOdMm - typedOdMm) < Math.abs(a.pipeOdMm - typedOdMm) ? b : a)).npsInch;
   const { all, rated } = await classesFor(actions, f, presets, nps);
@@ -118,7 +109,7 @@ export async function sizeFlange(
   const corrosion = f.corrosionMm;
   const wallMm = !f.wallAuto
     ? f.wallMm
-    : f.npsInch === null ? wallForBoreMm(f.boreMm, pressurePa, allowable, corrosion) : base.spec.hubSmallG0M / MM + corrosion;
+    : f.npsInch === null ? wallForBoreMm(f.boreMm, pressurePa, allowable, corrosion, f.millTolerancePct) : base.spec.hubSmallG0M / MM + corrosion;
   const pipeOdMm = f.npsInch === null ? f.boreMm + 2 * wallMm : entry.pipeOdMm;
   const boreMm = pipeOdMm - 2 * wallMm;
   const g0Mm = wallMm - corrosion;
@@ -166,6 +157,9 @@ export async function sizeFlange(
     form: f,
     pipeOdM: pipeOdMm * MM,
     pipeWallM: wallMm * MM,
+    pipeWallUse: pipeWallStresses((boreMm + 2 * corrosion) * MM, g0Mm * MM, {
+      pressurePa, axialN: f.axialForceKn * 1e3, bendingNm: bendingKnm(f) * 1e3, shearN: shearKn(f) * 1e3, torsionNm: f.torsionKnm * 1e3,
+    }).highest / allowable,
     gasketIdMm: idMm,
     gasketOdMm: odMm,
     result,
@@ -192,14 +186,14 @@ export function openSizedFlange(outcome: SizingOutcome, candidate: FlangeSizingC
   const { form } = outcome;
   const { patchCatalogForm, setSubMode, catalogForm: current } = useFlangeStore.getState();
   patchCatalogForm({
-    sized: { label: outcome.label, fileName: outcome.fileName, boltSizeIn: candidate.boltSizeIn, geometry: candidate.geometry },
+    sized: { label: outcome.label, fileName: outcome.fileName, boltSizeIn: candidate.boltSizeIn, geometry: candidate.geometry, corrosionMm: form.corrosionMm },
     flangeType: "weldNeck",
     pressureAuto: false,
     pressureMpa: form.pressureMpa,
     temperatureC: form.temperatureC,
-    axialForceKn: form.axialForceKn,
-    bendingMomentKnm: form.bendingMomentKnm,
+    ...pipingOf(form),
     corrosionMm: 0,
+    millTolerancePct: form.millTolerancePct,
     materialId: form.materialId,
     boltMaterialId: form.boltMaterialId,
     gasketPresetId: form.gasketPresetId,
@@ -208,7 +202,9 @@ export function openSizedFlange(outcome: SizingOutcome, candidate: FlangeSizingC
     customGasketOdMm: outcome.gasketOdMm,
     boltPreloadPctSy: form.tighteningPctSy || current.boltPreloadPctSy,
     dimensionOverridesMm: {},
-    localRefinement: false,
+    boltCountTyped: null,
+    boltSizeTyped: null,
+    meshAuto: true,
   });
   setSubMode("catalog");
 }
@@ -222,7 +218,7 @@ export function openStandardFlange(outcome: SizingOutcome, match: StandardFlange
     pipeWallMm: Number((outcome.pipeWallM / MM).toFixed(2)),
     boltPreloadPctSy: outcome.form.tighteningPctSy || current.boltPreloadPctSy,
     sectorMode: current.sectorMode,
-    density: current.density,
+    meshAuto: true,
   });
   setSubMode("catalog");
 }

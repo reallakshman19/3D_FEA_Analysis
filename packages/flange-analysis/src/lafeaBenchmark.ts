@@ -16,9 +16,7 @@ import type {
 /**
  * Exact pinned benchmark values from `reallakshman19/LAFEA-Empirical-WRC`
  * (`public/calculix/results.json`, benchmark id `"flange"`, `WN-RF-NPS18-CL300` Sch STD).
- * `matched` is the same axisymmetric model without the hub fillet and the bolt-hole modulus
- * reduction, i.e. the geometry the 3D kernel meshes. Reproduce it with
- * `node scripts/flange_lafea_reference.mjs <Advanced_Analysis checkout>`.
+ * Reproduce them with `node scripts/flange_lafea_reference.mjs <Advanced_Analysis checkout>`.
  */
 export const LAFEA_FLANGE_REFERENCE = {
   repoUrl: "https://github.com/reallakshman19/LAFEA-Empirical-WRC",
@@ -32,16 +30,16 @@ export const LAFEA_FLANGE_REFERENCE = {
   gasketIdM: 0.4747,
   gasketOdM: 0.5271,
   boltUp: {
-    shLargeEndOuterMpa: { app: 23.081, calculix: 23.077, matched: 22.755 },
-    srHubOdFaceMpa: { app: -14.056, calculix: -14.059, matched: -16.91 },
-    stBoreFaceMpa: { app: -21.196, calculix: -21.191, matched: -20.191 },
-    ringRotationDeg: { app: 0.036067, calculix: 0.036067, matched: 0.035235 },
+    shLargeEndOuterMpa: { app: 23.081, calculix: 23.077 },
+    srHubOdFaceMpa: { app: -14.056, calculix: -14.059 },
+    stBoreFaceMpa: { app: -21.196, calculix: -21.191 },
+    ringRotationDeg: { app: 0.036067, calculix: 0.036067 },
   },
   operating: {
-    shLargeEndOuterMpa: { app: 24.132, calculix: 24.128, matched: 23.734 },
-    srHubOdFaceMpa: { app: -13.656, calculix: -13.659, matched: -16.488 },
-    stBoreFaceMpa: { app: -24.365, calculix: -24.361, matched: -23.392 },
-    ringRotationDeg: { app: 0.042466, calculix: 0.042466, matched: 0.04158 },
+    shLargeEndOuterMpa: { app: 24.132, calculix: 24.128 },
+    srHubOdFaceMpa: { app: -13.656, calculix: -13.659 },
+    stBoreFaceMpa: { app: -24.365, calculix: -24.361 },
+    ringRotationDeg: { app: 0.042466, calculix: 0.042466 },
   },
 } as const;
 
@@ -82,7 +80,6 @@ export const LAFEA_BENCHMARK_GASKET_LAW: GasketContactLaw = {
 interface LafeaReferenceValue {
   app: number;
   calculix: number;
-  matched: number;
 }
 
 interface LafeaReferenceStep {
@@ -111,7 +108,7 @@ function relPctDiff(actual: number, ref: number): number {
  */
 export async function executeLafeaBenchmark(
   port: FlangeAnalysisPort,
-  density: FlangeMeshDensity = { preset: "standard" },
+  density: FlangeMeshDensity = { preset: "coarse" },
 ): Promise<LafeaFlangeBenchmarkResult> {
   const spec = await port.resolveCatalogFlange({
     standard: "asmeB165Ed2020",
@@ -172,6 +169,8 @@ export async function executeLafeaBenchmark(
     density,
     pipeStubLengthM: null,
     wasmMemoryBudgetBytes: null,
+    localRefinement: { hubCornerM: 0.0068, gasketEdgeM: 0.0057, boltSeatM: 0.0068, growthRatio: 2, meshHubFillet: true },
+    meshBoltHoles: true,
   };
 
   const mesh = await port.generateTet10Mesh(meshCfg);
@@ -228,10 +227,8 @@ export async function executeLafeaBenchmark(
       lafeaAppValue: pinned.app,
       lafeaCalculixValue: pinned.calculix,
       rustWasm3dValue: value,
-      matchedReferenceValue: pinned.matched,
       asmeViii2416Value: rulePa === undefined ? null : rulePa / 1e6,
       pctDiffVsCalculix: relPctDiff(value, pinned.calculix),
-      pctDiffVsMatched: relPctDiff(value, pinned.matched),
     });
     return [
       row("SH hub large end (sigma_z, outer side)", "MPa",
@@ -267,7 +264,7 @@ export async function executeLafeaBenchmark(
     modelingNotes: [
       "The reference is an axisymmetric Q8 model with uniform gasket pressure and constant bolt load W = 436.4 kN at P = 1.0 MPa. The table uses a 3D solve with the same loading; the viewport shows the physical spiral-wound gasket (E = 450 MPa) and elastic bolts.",
       "The reference counts the 2 mm raised face inside the B16.5 thickness, so its ring (56.8 mm) is 2 mm thinner than the catalog flange (58.9 mm). The benchmark keeps the reference's geometry.",
-      "The 3D mesh has no hub fillet and no bolt holes. 'Matched' is the reference model with both removed, so it isolates solver differences; the difference to the published values also contains those two geometry simplifications.",
+      "The 3D mesh has the hub fillet and the bolt holes. The axisymmetric reference cannot have holes and makes the ring softer at the bolts instead, which is part of the difference.",
       "SH is linearized at the top of the hub fillet, SR on the ring at the hub outside radius and ST at the bore. Rotation is the chord of the ring back face from hub to flange OD.",
     ],
   };

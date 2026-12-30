@@ -316,7 +316,7 @@ describe("@g3d/flange-analysis Rust/WASM Integration & LAFEA Benchmark", () => {
 
   it("Benchmarks live Rust/WASM WN-RF-NPS18-CL300 against reallakshman19/LAFEA-Empirical-WRC", async () => {
     const client = makeClient();
-    const bench = await client.runLafeaBenchmark({ preset: "standard" });
+    const bench = await client.runLafeaBenchmark();
     expect(bench.caseId).toBe("flange");
     expect(bench.viii2Report.overallVerdict.status).toBe("pass");
     expect(bench.contactReport.step1BoltSeating.equilibriumResidual).toBeLessThan(1e-9);
@@ -330,17 +330,14 @@ describe("@g3d/flange-analysis Rust/WASM Integration & LAFEA Benchmark", () => {
     expect(bench.rows).toHaveLength(8);
     for (const row of bench.rows) {
       const label = `${row.loadStep} ${row.metricLabel}`;
-      // Same geometry idealisation as the 3D mesh: solver agreement.
-      expect(Math.abs(row.pctDiffVsMatched), `${label} vs matched`).toBeLessThan(5);
-      // Published case, which also has the hub fillet and bolt holes the 3D mesh omits.
-      const publishedLimit = row.metricLabel.startsWith("SR ") ? 20 : 8;
-      expect(Math.abs(row.pctDiffVsCalculix), `${label} vs published`).toBeLessThan(publishedLimit);
+      // The ring at the hub is where the holes, which the axisymmetric reference only smears, matter most.
+      expect(Math.abs(row.pctDiffVsCalculix), label).toBeLessThan(row.metricLabel.startsWith("SR ") ? 12 : 5);
     }
 
     console.info("[LAFEA-Empirical-WRC vs Rust/WASM Flange Benchmark]");
     for (const row of bench.rows) {
       console.info(
-        `  ${row.loadStep} | ${row.metricLabel}: LAFEA App=${row.lafeaAppValue.toFixed(4)}, CCX=${row.lafeaCalculixValue.toFixed(4)}, matched=${row.matchedReferenceValue.toFixed(4)}, Rust/WASM 3D=${row.rustWasm3dValue.toFixed(4)} ${row.unit} (4.16=${row.asmeViii2416Value?.toFixed(2) ?? "N/A"})`,
+        `  ${row.loadStep} | ${row.metricLabel}: LAFEA App=${row.lafeaAppValue.toFixed(4)}, CCX=${row.lafeaCalculixValue.toFixed(4)}, Rust/WASM 3D=${row.rustWasm3dValue.toFixed(4)} ${row.unit} (4.16=${row.asmeViii2416Value?.toFixed(2) ?? "N/A"})`,
       );
     }
   });

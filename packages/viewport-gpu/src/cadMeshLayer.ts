@@ -83,6 +83,9 @@ export class CadMeshLayer {
   readonly root = new THREE.Group();
   private readonly bodies = new Map<string, CadBodyRecord>();
   private readonly clipPlanes: THREE.Plane[] = [];
+  /** Bodies shown in the place of the model, and which model bodies are visible without them. */
+  private guests: Set<string> | null = null;
+  private readonly wanted = new Map<string, boolean>();
 
   private readonly hoverFaceMat: THREE.MeshBasicMaterial;
   private readonly selectFaceMat: THREE.MeshBasicMaterial;
@@ -140,7 +143,8 @@ export class CadMeshLayer {
     const group = new THREE.Group();
     group.name = `body_${nodeId}`;
     group.userData.nodeId = nodeId;
-    group.visible = options.visible ?? true;
+    this.wanted.set(nodeId, options.visible ?? true);
+    group.visible = this.shows(nodeId);
     applyTransformToObject(group, options.transform);
 
     const geo = new THREE.BufferGeometry();
@@ -202,6 +206,18 @@ export class CadMeshLayer {
     });
   }
 
+  private shows(nodeId: string): boolean {
+    return this.guests ? this.guests.has(nodeId) : this.wanted.get(nodeId) ?? true;
+  }
+
+  /** Shows these bodies alone, or the model again with null. */
+  setGuests(parts: readonly { id: string; mesh: MeshBufferPayload; options: ViewportMeshOptions }[] | null): void {
+    for (const id of this.guests ?? []) this.removeMesh(id);
+    this.guests = parts ? new Set(parts.map((p) => p.id)) : null;
+    for (const p of parts ?? []) this.upsertMesh(p.id, p.mesh, p.options);
+    for (const [id, rec] of this.bodies) rec.group.visible = this.shows(id);
+  }
+
   getBodyGroup(nodeId: string): THREE.Group | null {
     return this.bodies.get(nodeId)?.group ?? null;
   }
@@ -212,8 +228,9 @@ export class CadMeshLayer {
   }
 
   setMeshVisibility(nodeId: string, visible: boolean): void {
+    this.wanted.set(nodeId, visible);
     const rec = this.bodies.get(nodeId);
-    if (rec) rec.group.visible = visible;
+    if (rec) rec.group.visible = this.shows(nodeId);
   }
 
   removeMesh(nodeId: string): void {
@@ -226,6 +243,7 @@ export class CadMeshLayer {
     rec.edgeMat?.dispose();
     this.root.remove(rec.group);
     this.bodies.delete(nodeId);
+    this.wanted.delete(nodeId);
   }
 
   private clearOverlaysForRecord(rec: CadBodyRecord): void {

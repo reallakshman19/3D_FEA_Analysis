@@ -28,6 +28,8 @@ const store = useFlangeStore.getState;
 let actions: FlangeUiActions;
 let presets: CatalogPresetEntry[];
 
+/** The even mesh, which solves fastest. */
+const PLAIN_MESH = { meshAuto: false, localRefinement: false, meshBoltHoles: false } as const;
 const design = (patch: Partial<CatalogFormState> = {}) =>
   resolveFlangeDesign(actions, { ...initial.catalogForm, ...patch }, presets);
 
@@ -37,6 +39,7 @@ beforeAll(async () => {
   });
   const client = new FlangeAnalysisClient(new FlangeKernelDirectApi("test"));
   actions = Object.assign(client, {
+    exportFlangeStep: async () => new Uint8Array(),
     buildMeshOnlyArtifacts: flangeMeshOnlyArtifacts,
     buildViewportArtifacts: flangeMeshToViewportArtifacts,
     buildSpecialViewportArtifacts: specialAssemblyToViewportArtifacts,
@@ -90,7 +93,7 @@ describe("filling in a flange", () => {
   it("bores a large flange to the wall its pressure needs and still treats it as standard", async () => {
     const d = await design({ standard: "asmeB1647SeriesAEd2020", npsInch: "36", pressureClass: 300 });
     const wall = d.spec.hubSmallG0M;
-    const need = requiredPipeWallM(d.pressurePa, d.spec.pipeOdM, d.flangeMaterial.operating.basicAllowablePa!, 0);
+    const need = requiredPipeWallM(d.pressurePa, d.spec.pipeOdM, d.flangeMaterial.operating.basicAllowablePa!, 0, 12.5);
     expect(wall).toBeGreaterThanOrEqual(need);
     expect(wall - need).toBeLessThan(0.0011);
     const report = await actions.evaluateViii2416(d.input416);
@@ -142,13 +145,14 @@ describe("mesh, analysis and code comparison", () => {
   });
 
   it("meshes, solves and compares with the code limits, and notices changed inputs", async () => {
+    store().patchCatalogForm({ gasketLimitsConfirmed: true });
     await refreshFlangeDesign(actions);
     await runCatalogMesh(actions);
     expect(store().errorText).toBeNull();
     expect(store().viewports.catalog?.meshOnly).toBe(true);
     const quality = store().viewports.catalog!.mesh.elementQuality;
     expect(Math.min(...quality)).toBeCloseTo(store().mesh!.qualityAudit.minScaledJacobian, 5);
-    expect(meshQualityRows(store().mesh!).every((r) => r.ok)).toBe(true);
+    expect(meshQualityRows(store().mesh!, true).every((r) => r.ok !== false)).toBe(true);
 
     const mesh = store().mesh;
     await runCatalogContactSolve(actions);
@@ -159,7 +163,7 @@ describe("mesh, analysis and code comparison", () => {
     const { design: d, viii2Report: report, contactReport: contact } = store();
     expect(store().solveKey).toBe(solveKey(d!));
     const groups = buildCodeComparison(d!, report!, contact);
-    expect(groups.map((g) => g.id)).toEqual(["rating", "operating", "seating", "feaOperating", "feaSeating"]);
+    expect(groups.map((g) => g.id)).toEqual(["rating", "operating", "seating", "pipeWall", "gasket", "feaOperating", "feaSeating"]);
     const ruleRows = groups.filter((g) => g.id === "operating" || g.id === "seating").flatMap((g) => g.rows);
     expect(ruleRows).toHaveLength(13);
     expect(ruleRows.every((r) => r.status === "pass")).toBe(report!.overallVerdict.status === "pass");
@@ -179,7 +183,7 @@ describe("mesh, analysis and code comparison", () => {
 
   it("counts a bending moment in the rating and in the 3D model", async () => {
     const run = async (patch: Partial<CatalogFormState>) => {
-      store().patchCatalogForm({ npsInch: "4", ...patch });
+      store().patchCatalogForm({ ...PLAIN_MESH, npsInch: "4", ...patch });
       await refreshFlangeDesign(actions);
       await runCatalogContactSolve(actions);
       return store();
@@ -210,6 +214,7 @@ describe("mesh, analysis and code comparison", () => {
     const yieldPa = store().design!.boltMaterial.yieldPa!;
     store().patchCatalogForm({
       boltPreloadPctSy: (100 * seatingN) / (spec.boltCount * spec.singleBoltRootAreaM2 * yieldPa),
+      ...PLAIN_MESH,
       density: "standard",
     });
     await refreshFlangeDesign(actions);
@@ -226,9 +231,9 @@ describe("mesh, analysis and code comparison", () => {
 });
 
 describe("local mesh refinement", () => {
-  it("is off by default and passes the typed sizes to the mesh when on", async () => {
-    expect((await design()).meshCfg.localRefinement).toBeNull();
-    const typed = { localRefinement: true, hubCornerMm: 1.5, gasketEdgeMm: 0, boltSeatMm: 4, growthRatio: 2 };
+  it("passes the typed sizes to the mesh", async () => {
+    expect((await design(PLAIN_MESH)).meshCfg.localRefinement).toBeNull();
+    const typed = { meshAuto: false, meshBoltHoles: false, localRefinement: true, hubCornerMm: 1.5, gasketEdgeMm: 0, boltSeatMm: 4, growthRatio: 2 };
     const wn = await design({ ...typed, dimensionOverridesMm: { hubFillet: 8 } });
     expect(wn.meshCfg.localRefinement).toEqual({
       hubCornerM: 0.0015, gasketEdgeM: 0, boltSeatM: 0.004, growthRatio: 2, meshHubFillet: true,
@@ -242,7 +247,7 @@ describe("local mesh refinement", () => {
     const mesh = await actions.generateTet10Mesh(wn.meshCfg);
     expect(estimate.estimatedDofCount).toBe(mesh.qualityAudit.dofCount);
     expect(estimate.fitsDirectSolver).toBe(true);
-    const even = await actions.generateTet10Mesh((await design()).meshCfg);
+    const even = await actions.generateTet10Mesh((await design(PLAIN_MESH)).meshCfg);
     expect(mesh.qualityAudit.tet10Count).toBeGreaterThan(3 * even.qualityAudit.tet10Count);
   });
 
@@ -250,23 +255,23 @@ describe("local mesh refinement", () => {
     expect(startingLocalSizes(50.8)).toEqual({ hubCornerMm: 2, gasketEdgeMm: 3, boltSeatMm: 3, growthRatio: 1.6 });
     for (const p of presets) {
       const { standard, flangeType, npsInch, pressureClass } = p;
-      const d = await design({ standard, flangeType, npsInch, pressureClass, localRefinement: true, ...startingLocalSizes(p.flangeThicknessMm) });
+      const d = await design({ standard, flangeType, npsInch, pressureClass, meshAuto: false, meshBoltHoles: false, localRefinement: true, ...startingLocalSizes(p.flangeThicknessMm) });
       const est = await actions.estimateMeshMemory(d.meshCfg);
       expect(est.fitsDirectSolver, `${flangeType} NPS ${npsInch} Class ${pressureClass}: ${est.estimatedDofCount}`).toBe(true);
     }
   }, 60_000);
 
   it("says before the run that a mesh is too large for the solver", async () => {
-    const sizes = { localRefinement: true, bendingMomentKnm: 100 };
+    const sizes = { meshAuto: false, meshBoltHoles: false, localRefinement: true, bendingMomentKnm: 100 };
     const fits = async (patch: Partial<CatalogFormState>) =>
       (await actions.estimateMeshMemory((await design({ ...sizes, ...patch })).meshCfg)).fitsDirectSolver;
     expect(await fits({ hubCornerMm: 1, gasketEdgeMm: 1, boltSeatMm: 1 })).toBe(false);
     expect(await fits({ hubCornerMm: 3, gasketEdgeMm: 0, boltSeatMm: 0, growthRatio: 2 })).toBe(true);
   });
 
-  it("shows that the default mesh misses the hub corner and that a refined fillet settles", async () => {
+  it("shows that an even mesh misses the hub corner and that a refined fillet settles", async () => {
     const check = async (patch: Partial<CatalogFormState>) => {
-      store().patchCatalogForm({ npsInch: "4", ...patch });
+      store().patchCatalogForm({ ...PLAIN_MESH, npsInch: "4", ...patch });
       await runCatalogMeshCheck(actions);
       expect(store().errorText).toBeNull();
       const { meshCheck, solveKey: key } = store();
@@ -283,7 +288,7 @@ describe("local mesh refinement", () => {
   }, 60_000);
 
   it("says before solving that a large model has no second mesh to compare with", async () => {
-    store().patchCatalogForm({ npsInch: "4", localRefinement: true, bendingMomentKnm: 5, ...startingLocalSizes(30, "halfModel180") });
+    store().patchCatalogForm({ ...PLAIN_MESH, npsInch: "8", localRefinement: true, bendingMomentKnm: 5, ...startingLocalSizes(30, "halfModel180") });
     await runCatalogMeshCheck(actions);
     expect(store().errorText).toContain("Set the bending moment to 0");
     expect(store().contactReport).toBeNull();

@@ -16,6 +16,9 @@ export interface FlangeLoadSymmetryHint {
   inPlaneBendingMyNm: number;
   outOfPlaneBendingMzNm: number;
   torsionTxNm: number;
+  /** Shear force across the pipe, along the plane of symmetry of half a flange and across it. */
+  shearXN?: number;
+  shearYN?: number;
 }
 
 export type FlangeSectorMode =
@@ -62,6 +65,8 @@ export interface FlangeMeshConfig {
   pipeStubLengthM: number | null;
   wasmMemoryBudgetBytes: number | null;
   localRefinement?: LocalMeshRefinement | null;
+  /** Cuts the bolt holes out of the ring and loads it at the nut seats. */
+  meshBoltHoles?: boolean;
 }
 
 export type SclClassification = "primaryMembraneBending" | "localNotchPeakOnly";

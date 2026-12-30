@@ -51,6 +51,8 @@ export interface ViewportCanvasHandle {
   setGizmoMode: (mode: GizmoMode) => void;
   setPickFilter: (mode: PickFilterMode) => void;
   upsertImportedMesh: (nodeId: string, mesh: MeshBufferPayload) => void;
+  /** Shows these parts in the place of the model, or the model again with null. */
+  showParts: (parts: readonly { id: string; mesh: MeshBufferPayload; colorHex: string }[] | null) => void;
   setCamera: (camera: CameraState) => void;
   resetCamera: () => void;
 }
@@ -348,6 +350,11 @@ export const ViewportCanvas = forwardRef<ViewportCanvasHandle, ViewportCanvasPro
         setGizmoMode(mode) { setGizmoModeState(mode); engineRef.current?.setGizmoMode(mode); },
         setPickFilter(mode) { setPickFilterState(mode); engineRef.current?.setPickFilter(mode); },
         upsertImportedMesh(nodeId, mesh) { engineRef.current?.upsertMesh(nodeId, mesh, { transform: IDENTITY_TRANSFORM, visible: true }); },
+        showParts(parts) {
+          engineRef.current?.setGuestMeshes(parts?.map(({ id, mesh, colorHex }) => ({
+            id, mesh, options: { transform: IDENTITY_TRANSFORM, visible: true, material: { baseColorHex: colorHex, opacity: 1 } },
+          })) ?? null);
+        },
         setCamera(camera) { engineRef.current?.setCamera(camera); },
         resetCamera() { engineRef.current?.snapToView("iso"); },
       }),
