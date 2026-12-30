@@ -95,8 +95,6 @@ def app_solve(p, form, loads, path, sizes):
         for label, v in zip(("Min size (mm)", "Max size (mm)", "Junction size (mm)"), sizes): p.get_by_label(label, exact=True).fill(str(v))
     for k, label in LOAD_LABELS.items(): p.get_by_label(label, exact=True).fill(f"{loads[k]:g}")
     p.get_by_role("button", name="Apply shoe load and rigid base").click()
-    expect(p.get_by_label("Shoe mesh check")).to_be_visible(); pick = p.get_by_role("button", name="Use stress mesh")   # loads a moment after the panel
-    if not sizes and pick.count(): pick.click()
     b = p.get_by_role("button", name="Solve Shell FE" if form == "shell_5dof" else "Mesh & Solve", exact=True); b.click(); expect(b).to_be_enabled(timeout=300000)
     s = p.get_by_text("Signed stress stations"); expect(s).to_be_visible(timeout=10000); s.click()
     r = get_receipt(p, "Export signed station receipt (.JSON)", path); s.click(); return r
@@ -133,7 +131,7 @@ def compare(name, form, case, r, c, thrust, failures):
 
 def main():
     a = argparse.ArgumentParser(); a.add_argument("--dist", type=pathlib.Path, required=True); a.add_argument("--out", type=pathlib.Path, required=True); a.add_argument("--ccx", default="ccx")
-    a.add_argument("--layouts", default="2W1G,2W1G-pad"); a.add_argument("--forms", default="shell_5dof,tet10"); a.add_argument("--sizes", default="", help="min,max,junction in mm; empty presses the app's own Use stress mesh button"); a.add_argument("--chromium-path"); args = a.parse_args()
+    a.add_argument("--layouts", default="2W1G,2W1G-pad"); a.add_argument("--forms", default="shell_5dof,tet10"); a.add_argument("--sizes", default="", help="min,max,junction in mm; empty keeps the mesh the app sets for the shoe"); a.add_argument("--chromium-path"); args = a.parse_args()
     ref.T = ref.T * (1 - MILL / 100) - CORROSION; ref.RI = ref.RO - ref.T; thrust = PRESSURE * math.pi * ref.RI ** 2
     out = args.out.resolve(); out.mkdir(parents=True, exist_ok=True); failures, forms, names = [], args.forms.split(","), args.layouts.split(",")
     runs = {n: [f for f in forms if f == "tet10" or not LAYOUTS[n][1]] for n in names}

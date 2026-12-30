@@ -80,7 +80,7 @@ export function auditNamedRegions(doc:Generic3dDocument,study:FeaStudySpec,mesh:
  * physical mesh representation. Comparisons remain diagnostics, not mesh-independence proof. */
 export function convergenceStudySha(doc:Generic3dDocument,study:FeaStudySpec){
  const s=normalizeAnalysisStudy(doc,study);
- const {preset:_preset,maxElementSizeM:_max,minElementSizeM:_min,localJunctionElementSizeM:_local,
+ const {preset:_preset,maxElementSizeM:_max,minElementSizeM:_min,localJunctionElementSizeM:_local,autoMesh:_auto,
    refinementZones:_zones,bearingSolidRadialLayers:_layers,...physical}=s.meshSettings;
  return analysisInputSha(doc,{...s,meshSettings:{...physical,preset:"custom"}});
 }
