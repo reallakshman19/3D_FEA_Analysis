@@ -1,9 +1,9 @@
 import {useState,lazy,Suspense} from "react";
-const ShoeEmpiricalPanel=lazy(()=>import("./ShoeEmpiricalPanel"));
+const ShoeEmpiricalPanel=lazy(()=>import("./ShoeEmpiricalPanel")),ShoeMeshCheck=lazy(()=>import("./ShoeMeshCheck"));
 import {ShoeMismatchNotice} from "./ShoeMismatchNotice";
 import {ShoeBenchmarkTable} from "./ShoeBenchmarkTable";
 import {ShoeBaseMotionTable,ShoeLoadFields,completeShoeLoads,shoeLoadForm} from "./ShoeLoadFields";
-import {SHOE_FORCE_ID,SHOE_MOMENT_ID,attachmentGeometryKey,composeTransformMat4,parseShoeLoads,shoeBaseLoads,shoeLoadVectors,shoeResultKey,shoeSingleCase,transformPointMat4,normalizeVec3,subVec3,parseShoe,shoePad,shoePlates,parseShoeWeldStationPlan,type ShoeWeldStation,type SolidNode,type FeaStudySpec,type Generic3dDocument,type FeaResultPayload,type ShoeLoads,type Vec3} from "@g3d/core-contracts";
+import {SHOE_FORCE_ID,SHOE_MOMENT_ID,attachmentGeometryKey,composeTransformMat4,parseShoeLoads,shoeBaseLoads,shoeLoadVectors,shoeResultKey,shoeSingleCase,transformPointMat4,normalizeVec3,subVec3,parseShoe,shoePad,shoePlates,parseShoeWeldStationPlan,type ShoeWeldStation,type SolidNode,type FeaStudySpec,type Generic3dDocument,type FeaResultPayload,type VolumeMeshPayload,type ShoeLoads,type Vec3} from "@g3d/core-contracts";
 /** Both pipe ends fixed, the shoe base rigid, and the given forces and moments on it. */
 export function shoeSetup(node:SolidNode,given:Partial<ShoeLoads>,stationPlan?:ShoeWeldStation[]):Pick<FeaStudySpec,"shoeStudy"|"loads"|"constraints">{
  const m=node.metadata;if(m?.pvKind!=="pipe_shoe")throw Error("Select a physical pipe shoe.");
@@ -21,7 +21,7 @@ export function shoeSetup(node:SolidNode,given:Partial<ShoeLoads>,stationPlan?:S
 export function shoeStressMesh(node:SolidNode):Pick<FeaStudySpec["meshSettings"],"preset"|"minElementSizeM"|"maxElementSizeM"|"localJunctionElementSizeM">{
  const t=Number(node.metadata?.pvWtM),mm=(v:number)=>Math.round(v*2000)/2000;return {preset:"custom",minElementSizeM:mm(.65*t),maxElementSizeM:mm(4.3*t),localJunctionElementSizeM:mm(1.3*t)};
 }
-export function ShoeStudyPanel({doc,node,study,result,onChange}:{doc:Generic3dDocument;node:SolidNode;study:FeaStudySpec;result:FeaResultPayload|null;onChange:(s:FeaStudySpec)=>void}){
+export function ShoeStudyPanel({doc,node,study,result,mesh,errorText,onChange}:{doc:Generic3dDocument;node:SolidNode;study:FeaStudySpec;result:FeaResultPayload|null;mesh?:VolumeMeshPayload|null;errorText?:string|null;onChange:(s:FeaStudySpec)=>void}){
  const shoe=(()=>{try{return parseShoe(node.metadata?.pvShoe)}catch{return null}})(),isUnpadded=Boolean(shoe&&!shoePad(shoe)),custom=shoe?.arrangement==="PARTS";
  const [handOpen,H]=useState(false);
  const [stationPlan,setStationPlan]=useState<ShoeWeldStation[]>(study.shoeStudy?.stationPlan??[]);
@@ -31,8 +31,8 @@ export function ShoeStudyPanel({doc,node,study,result,onChange}:{doc:Generic3dDo
  <p>The FE model uses the full pipe wall and no pressure. Design pressure, corrosion allowance and mill tolerance go into the hand check only.</p>
  <ShoeLoadFields form={form} shoeHeightM={height} onChange={setForm}/>
  {isUnpadded&&<div className="space-y-1 rounded border border-slate-700 p-1"><label>Load source stress station coordinates (.JSON)<input type="file" aria-label="Load source stress station coordinates" accept=".json" className="block w-full" onChange={async e=>{const f=e.target.files?.[0];if(!f)return;try{setStationPlan(parseShoeWeldStationPlan(JSON.parse(await f.text())));E("");}catch(err){E(String(err));}finally{e.target.value="";}}}/></label><div>{stationPlan.length?stationPlan.length+" explicit source toe locations":"Automatic physical toe stations"}</div>{stationPlan.length>0&&<button type="button" onClick={()=>setStationPlan([])}>Clear source station plan</button>}</div>}
- {custom&&study.meshSettings.formulation==="tet10"&&<div className="space-y-1 rounded border border-slate-700 p-1"><p>Tet10 weld stresses need a fine mesh at the welds. In the benchmark layouts the larger stresses were up to 39% away from CalculiX on the draft mesh, and within 18% on this mesh.</p><button type="button" className="w-full rounded bg-slate-800 p-1" onClick={()=>onChange({...study,meshSettings:{...study.meshSettings,...shoeStressMesh(node)}})}>Use stress mesh ({(1000*shoeStressMesh(node).localJunctionElementSizeM!).toFixed(1)} mm at welds)</button></div>}
  <button className="w-full rounded bg-sky-800 p-1" type="button" onClick={()=>{try{const loads=completeShoeLoads(form,height);if(!loads)throw Error("Enter a number for every shoe load, and a force height above the pipe.");onChange({...study,...shoeSetup(node,loads,isUnpadded?stationPlan:undefined),analysisType:"linear_static",branchFlex:undefined,harmonicCylinder:undefined,radialThermal:undefined,meshSettings:{...study.meshSettings,useWrcPolarBenchmark:false}});E("");}catch(e){E(String(e))}}}>Apply shoe load and rigid base</button>
+ <Suspense fallback={null}><ShoeMeshCheck study={study} wallM={Number(node.metadata?.pvWtM)} stress={shoeStressMesh(node)} solved={solved} mesh={mesh} errorText={errorText} onChange={onChange}/></Suspense>
  {solved&&<p>{direction==="ML"||direction==="MC"||direction==="MT"?"Moment only":`${direction==="combined"?"Movement along the resultant force":"Directional movement"}: ${solved.movementUm.toFixed(6)} µm`} ({solved.method}).</p>}
  {solved?.setupChanged&&<p role="note" className="text-amber-300">Other loads or supports were added or removed, so this result is not compared with CalculiX.</p>}
  {solved&&custom&&!solved.benchmark&&!solved.setupChanged&&direction==="combined"&&<p>The CalculiX reference holds one force or one moment at a time. To compare, solve each load by itself.</p>}

@@ -24,6 +24,7 @@ import { matchBoundaryFaceByGeometry, parseFaceHint } from "./faceGeoMatch";
 import { descendantBoundaryTags, nativeFaceHistory, type DimTag } from "./fragmentFaceHistory";
 import { buildGeneralShellFromGmsh2D } from "./shellSkinExtractor";
 import { disposeGmshWasm, loadGmshWasm, type GmshApi } from "./gmshRuntime";
+import { IncompleteSolidMesh, fillSolid, isWasmFault } from "./solidMesh";
 import { auditTetrahedralQuality, canonicalTriKey, extractBoundarySkin, healCurvedTet10Elements } from "./meshQuality";
 
 const GMSH_TRI3 = 2;
@@ -112,6 +113,25 @@ export class GmshMesherSession {
     faceTagMap: Record<number, string>,
     emitProgress?: (ev: WorkerProgress) => void,
     cancelBuffer?: SharedArrayBuffer
+  ): Promise<VolumeMeshPayload> {
+    const run = (backup: boolean) => this.meshOnce(reqId, brepBytes, settings, faceTagMap, emitProgress, cancelBuffer, backup);
+    try { return await run(false); } catch (err) {
+      if (!(err instanceof IncompleteSolidMesh)) throw err;
+      emitProgress?.({ reqId, kind: "progress", progress: 5, stage: "mesh", detail: "The first solid mesh method stopped early. Trying the second one at the same sizes" });
+    }
+    const mesh = await run(true);
+    mesh.qualityStats.backupSolidMesh = true;
+    return mesh;
+  }
+
+  private async meshOnce(
+    reqId: string,
+    brepBytes: Uint8Array,
+    settings: FeaMeshSettings,
+    faceTagMap: Record<number, string>,
+    emitProgress: ((ev: WorkerProgress) => void) | undefined,
+    cancelBuffer: SharedArrayBuffer | undefined,
+    backup: boolean
   ): Promise<VolumeMeshPayload> {
     if (!brepBytes || brepBytes.byteLength === 0) throw new Error("Empty CAD payload passed to mesher.");
     const report = (progress: number, stage: string, detail?: string) =>
@@ -218,7 +238,7 @@ export class GmshMesherSession {
       }
       if(settings.curvedAttachmentProfile&&(settings.preset!=="custom"||settings.localJunctionElementSizeM!==undefined)){const local=configureCurvedJunction(gmsh,settings.curvedAttachmentProfile,isGeneralShell,settings.preset,maxSize,settings.preset==="custom"?settings.localJunctionElementSizeM:undefined,meshFields);minSize=Math.min(minSize,local);}
       if(settings.bearingProfile&&!isGeneralShell)minSize=Math.min(minSize,configureBearingField(gmsh,settings.bearingProfile,maxSize,settings.preset==="custom"?settings.localJunctionElementSizeM:undefined,meshFields));
-      if(settings.shoeProfile?.dimensions.arrangement==="PARTS"&&!isGeneralShell&&settings.preset==="custom"&&settings.localJunctionElementSizeM!==undefined)minSize=Math.min(minSize,configureShoeField(gmsh,settings.shoeProfile,maxSize,settings.localJunctionElementSizeM,meshFields));
+      if(settings.shoeProfile&&!isGeneralShell&&settings.preset==="custom"&&settings.localJunctionElementSizeM!==undefined)minSize=Math.min(minSize,configureShoeField(gmsh,settings.shoeProfile,maxSize,settings.localJunctionElementSizeM,meshFields));
       minSize=Math.min(minSize,addZoneFields(gmsh,zones,maxSize,meshFields));activateMeshFields(gmsh,meshFields);
       gmsh.option.setNumber("Mesh.ElementOrder", isGeneralShell ? 1 : settings.elementOrder);
       gmsh.option.setNumber("Mesh.CharacteristicLengthMin", minSize);
@@ -268,11 +288,10 @@ export class GmshMesherSession {
       }
 
       assertNotCancelled(cancelBuffer);
-      gmsh.model.mesh.generate(3);
+      const { nodeTags: rawNodeTags, coord: rawNodeCoords } = fillSolid(gmsh, backup);
 
       assertNotCancelled(cancelBuffer);
       report(75, "extract", "Extracting flat f64 coordinates & connectivity");
-      const { nodeTags: rawNodeTags, coord: rawNodeCoords } = gmsh.model.mesh.getNodes();
       const nodeCount = rawNodeTags.length;
       const nodeCoordsF64 = new Float64Array(nodeCount * 3);
       const tagToIndex = new Map<number, number>();
@@ -358,10 +377,7 @@ export class GmshMesherSession {
       report(100, "done", `${qualityStats.elementCount.toLocaleString()} ${elementType.toUpperCase()} elements`);
       return withZoneAudit({nodeCoordsF64,elementConn,elementType,boundaryTriIndices,boundaryTriToElement,elementQuality,physicalGroups,qualityStats},zones);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/memory access out of bounds|RuntimeError|unreachable/i.test(msg)) {
-        disposeGmshWasm();
-      }
+      if (err instanceof IncompleteSolidMesh || isWasmFault(err)) disposeGmshWasm();
       throw err;
     } finally {
       try { gmsh.FS.unlink(virtualPath); } catch { /* ignore */ }

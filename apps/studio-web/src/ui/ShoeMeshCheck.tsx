@@ -1,0 +1,33 @@
+import type {FeaMeshSettings,FeaStudySpec,ShoeStudyResult,VolumeMeshPayload} from "@g3d/core-contracts";
+type StressMesh=Pick<FeaMeshSettings,"preset"|"minElementSizeM"|"maxElementSizeM"|"localJunctionElementSizeM">;
+const NAMES:Record<string,string>={"shoe movement":"movement","shoe rotation":"rotation"};
+/** Element size at the welds, in pipe walls, that the stress mesh reaches with some room. */
+export const FINE_ENOUGH_WALLS=1.5;
+/** Shoes of about 35,000 Tet10 elements ran out of browser memory, so stay below that. */
+const MOST_ELEMENTS=30_000;
+/** Next size as a share of this one: a 20% step, or less when that would pass the limit.
+ * Undefined when there is no room for a useful step. */
+export function finerStep(elements:number):number|undefined{
+ const step=Math.max(.8,(elements/MOST_ELEMENTS)**(1/2.2));return step<=.93?step:undefined;
+}
+/** Tells the user if the solved mesh is fine enough at the shoe welds and what to press next. */
+export function ShoeMeshCheck({study,wallM,stress,solved,mesh,errorText,onChange}:{study:FeaStudySpec;wallM:number;stress:StressMesh;solved?:ShoeStudyResult;mesh?:VolumeMeshPayload|null;errorText?:string|null;onChange:(s:FeaStudySpec)=>void}){
+ const s=study.meshSettings,solid=s.formulation==="tet10",mm=(v:number)=>(1000*v).toFixed(1),size=solved?.weldElementM,walls=size?size/wallM:undefined,coarse=walls!==undefined&&walls>FINE_ENOUGH_WALLS;
+ const same=(Object.keys(stress) as (keyof StressMesh)[]).every(k=>s[k]===stress[k]),fineSet=s.preset==="custom"&&s.localJunctionElementSizeM!==undefined&&s.localJunctionElementSizeM<=stress.localJunctionElementSizeM!;
+ const change=solved?mesh?.meshQualification?.convergence?.latest:undefined,weldPct=change?.weldStressPct,rows:[string,number|null][]=[...(change?.rows??[]).flatMap((r):[string,number|null][]=>NAMES[r.id]?[[NAMES[r.id],r.changePct]]:[]),...(weldPct===undefined?[]:[["largest weld stress",weldPct] as [string,number]])],moving=rows.some(([,v])=>v===null||Math.abs(v)>3);
+ const step=finerStep(mesh?.qualityStats.elementCount??0),memory=Boolean(errorText&&/MEMORY|OutOfMemory/i.test(errorText));
+ const finer=()=>{const cut=(v?:number)=>v===undefined?undefined:Number((v*step!).toFixed(5));onChange({...study,meshSettings:{...s,minElementSizeM:cut(s.minElementSizeM),maxElementSizeM:cut(s.maxElementSizeM),localJunctionElementSizeM:cut(s.localJunctionElementSizeM)}});};
+ if(!solid&&!rows.length&&!errorText)return null;
+ return <div role="note" aria-label="Shoe mesh check" className="space-y-1 rounded border border-slate-700 p-1"><b>Mesh check</b>
+  {errorText&&<p className="text-rose-300">The last solve stopped. {memory?"This mesh needs more memory than the browser allows. Use larger sizes, for example the stress mesh.":errorText}</p>}
+  {solid&&(walls===undefined?<p>Draft, Standard and Fine give almost the same elements at the shoe welds. Only the junction size makes them finer there, and the stress mesh sets it for you.</p>
+   :coarse?<p className="text-amber-300">Too coarse at the welds. Elements there are about {mm(size!)} mm, {walls.toFixed(1)} times the {mm(wallM)} mm pipe wall. In the checked layouts, meshes like this were up to 39% away from CalculiX on the larger weld stresses. Use the stress mesh and solve again.</p>
+   :<p className="text-emerald-300">Fine enough at the welds for a first answer. Elements there are about {mm(size!)} mm, {walls.toFixed(1)} times the {mm(wallM)} mm pipe wall.{!rows.length&&" To confirm it, make the mesh finer, solve again and compare."}</p>)}
+  {rows.length>0&&<p className={moving||weldPct===undefined?"text-amber-300":"text-emerald-300"}>Your two finest meshes, {change!.fromElements.toLocaleString()} and {change!.toElements.toLocaleString()} elements: {rows.map(([n,v])=>`${n} ${v===null?"cannot be compared":`${v>=0?"+":""}${v.toFixed(1)}%`}`).join(", ")}. {moving?`The result still changes by more than 3%.${step?" Make the mesh finer and solve again.":""}`:weldPct===undefined?"These change by 3% or less. No weld stress could be compared.":"The result changes by 3% or less, which is a good sign but not a proof."}</p>}
+  {solid&&(!fineSet||memory&&!same)&&<button type="button" className="w-full rounded bg-slate-800 p-1" onClick={()=>onChange({...study,meshSettings:{...s,...stress}})}>Use stress mesh ({mm(stress.localJunctionElementSizeM!)} mm at welds)</button>}
+  {solid&&fineSet&&(same&&!solved||coarse)&&<p>Stress mesh is set. Press Mesh &amp; Solve to use it.</p>}
+  {solid&&fineSet&&solved&&!coarse&&!step&&<p>This mesh is near the largest one the browser can solve. To go further, refine one weld with Mesh Zones or compare with the Shell model.</p>}
+  {solid&&fineSet&&solved&&!coarse&&step&&<button type="button" className="w-full rounded bg-slate-800 p-1" onClick={finer}>Make mesh finer ({mm(s.localJunctionElementSizeM!*step)} mm at welds)</button>}
+ </div>;
+}
+export default ShoeMeshCheck;

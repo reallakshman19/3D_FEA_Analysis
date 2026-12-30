@@ -18,5 +18,6 @@ export async function shoeStudyResult(p:ShoeMeshProfile|undefined,study:Pick<Fea
  const rotationUrad=turns.length&&turns.every(([,r])=>r!==null)?turns.reduce((sum,[m,r])=>sum+m*r!,0)/M:undefined;
  const intact=!p||shoeSetupIntact(study,p.dimensions.heightM);
  const benchmark=p&&intact?shoeBenchmarkRows(p,s,shell?"shell":"solid",{movementUm,hotSpots,base},material)??undefined:undefined;
- return {movementUm,...(rotationUrad===undefined?{}:{rotationUrad}),...(base?{base}:{}),...(intact?{}:{setupChanged:true}),key:shoeResultKey(study),method:shoeMethodLabel(p?.dimensions,shell?"Parametric shell":"Physical Tet10",Boolean(benchmark)),hotSpots,...(benchmark?{benchmark}:{})};
+ const weldElementM=p&&!shell?(await import("./shoeMeshCheck")).weldElementSizeM(p,mesh):undefined;
+ return {movementUm,...(weldElementM===undefined?{}:{weldElementM}),...(rotationUrad===undefined?{}:{rotationUrad}),...(base?{base}:{}),...(intact?{}:{setupChanged:true}),key:shoeResultKey(study),method:shoeMethodLabel(p?.dimensions,shell?"Parametric shell":"Physical Tet10",Boolean(benchmark)),hotSpots,...(benchmark?{benchmark}:{})};
 }
