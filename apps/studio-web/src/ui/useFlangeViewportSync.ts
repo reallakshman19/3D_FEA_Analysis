@@ -5,9 +5,10 @@ import type {
   Generic3dDocument,
   VolumeMeshPayload,
 } from "@g3d/core-contracts";
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { useFlangeStore } from "../state/useFlangeStore";
 import type { FeaDisplayControls } from "./FeaLegendHud";
+import { buildJointParts } from "./flangeJointView";
 import { buildStaticViewportStyle } from "./studioHelpers";
 import type { ViewportCanvasHandle } from "../viewport/ViewportCanvas";
 
@@ -18,12 +19,32 @@ export function useFlangeViewportSync(
   feaDisplay: FeaDisplayControls,
   study: FeaStudySpec,
 ): FlangeViewportArtifacts | null {
+  const { subMode, design, view } = useFlangeStore();
   const flangeViewport = useFlangeStore((s) => s.viewports[s.subMode]);
+  // The database flange is shown as a whole joint until there is a mesh, and afterwards on request.
+  const joint = workspace === "flange" && subMode === "catalog" && design && (!flangeViewport || view === "joint") ? design : null;
+
+  const shape = joint && JSON.stringify([joint.spec, joint.gasket, joint.gasketLaw.thicknessM]);
+  // Only a change of the dimensions draws the joint again.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const parts = useMemo(() => joint && buildJointParts(joint.spec, joint.gasket, joint.gasketLaw.thicknessM), [shape]);
 
   const framedRef = useRef("");
 
   useEffect(() => {
-    if (workspace !== "flange") return;
+    const handle = viewportRef.current;
+    if (!handle || !parts || !shape) return;
+    handle.clearFeaResult();
+    handle.showParts(parts);
+    if (framedRef.current !== shape) {
+      framedRef.current = shape;
+      handle.fitToScene();
+    }
+    return () => handle.showParts(null);
+  }, [parts, shape, viewportRef]);
+
+  useEffect(() => {
+    if (workspace !== "flange" || parts) return;
     const handle = viewportRef.current;
     if (!handle) return;
     if (!flangeViewport) {
@@ -46,7 +67,7 @@ export function useFlangeViewportSync(
       framedRef.current = framed;
       handle.fitToScene();
     }
-  }, [workspace, flangeViewport, doc, feaDisplay, study, viewportRef]);
+  }, [workspace, parts, flangeViewport, doc, feaDisplay, study, viewportRef]);
 
-  return flangeViewport;
+  return parts ? null : flangeViewport;
 }

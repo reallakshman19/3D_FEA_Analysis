@@ -45,6 +45,7 @@ import {
 import { StudioRibbon, type ModifierCreateKind, type PrimitiveCreateKind } from "./ui/StudioRibbon";
 import { useStudioHotkeys } from "./ui/useStudioHotkeys";
 import { resolveSlicePlaneEquation, type SlicePlaneState } from "./ui/VolumetricSlicePanel";
+import { FlangeViewSwitch } from "./ui/FlangeViewSwitch";
 import { useFlangeViewportSync } from "./ui/useFlangeViewportSync";
 import { ViewportCanvas, type ViewportCanvasHandle } from "./viewport/ViewportCanvas";
 export interface AppProps {
@@ -380,6 +381,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
             }}
             onStatusMessage={setStatus}
           />
+          {workspace === "flange" && <FlangeViewSwitch />}
           {(workspace === "simulate" || (workspace === "flange" && flangeViewport && !flangeViewport.meshOnly)) && (
             <FeaLegendHud
               result={workspace === "flange" ? (flangeViewport?.result ?? null) : activeResult}

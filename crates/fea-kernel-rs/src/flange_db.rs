@@ -787,6 +787,31 @@ pub fn list_catalog_presets() -> Vec<CatalogPresetEntry> {
         .collect()
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PtRatingRow {
+    pub material_group: String,
+    pub pressure_class: u16,
+    pub temperature_c: f64,
+    pub pressure_bar: f64,
+}
+
+/// Every pressure-temperature rating in use. Classes without a rating at a temperature are left out.
+pub fn list_pt_ratings() -> Vec<PtRatingRow> {
+    PT_RATINGS_BAR
+        .iter()
+        .flat_map(|(group, rows)| rows.iter().map(move |row| (group, row)))
+        .flat_map(|(group, (temperature_c, bar))| {
+            RATING_CLASSES.iter().zip(bar).filter(|(_, p)| **p > 0.0).map(move |(class, p)| PtRatingRow {
+                material_group: group.to_string(),
+                pressure_class: *class,
+                temperature_c: *temperature_c,
+                pressure_bar: *p,
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

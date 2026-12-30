@@ -1,12 +1,13 @@
 import type { FlangeContactStepResult, FlangeContactStudyReport, FlangeTet10Mesh, FlangeViii2416Report } from "@g3d/core-contracts";
-import type { FlangeDesign, FlangeReportInfo, MeshCheckResult } from "../state/flangeTypes";
+import type { FlangeDesign, FlangeReportInfo, FlangeUnits, LoadCase3d, LoadCaseCheck, MeshCheckResult, PressureLimits } from "../state/flangeTypes";
 import {
   buildCodeComparison, MESH_ERROR_TARGET_PCT, meshQualityRows, sclLabel, solutionQualityRows,
   type CheckStatus, type ComparisonGroup, type QualityRow,
 } from "./flangeCodeComparison";
-import { meshConfigOf, meshKey } from "./flangeDesign";
+import { describeMesh, meshConfigOf, meshKey } from "./flangeDesign";
 import { sectionDrawing, stressPlot } from "./flangeReportDrawings";
 import { formatNumber, formulaHtml, symbolHtml, workedCalculation, type CalcSection } from "./flangeWorkedCalc";
+import { show, showLength, unitName } from "./flangeUnits";
 
 export interface FlangeReportInput {
   info: FlangeReportInfo;
@@ -17,6 +18,10 @@ export interface FlangeReportInput {
   mesh: FlangeTet10Mesh | null;
   meshCheck: MeshCheckResult | null;
   weightKg: number | null;
+  units: FlangeUnits;
+  limits: PressureLimits | null;
+  loadCases: LoadCaseCheck[];
+  loadCase3d: Record<string, LoadCase3d>;
   date: Date;
 }
 
@@ -39,11 +44,15 @@ const worstOf = (states: CheckStatus[]): CheckStatus =>
 const statusOf = (value: number, limit: number): CheckStatus =>
   !Number.isFinite(value) || !Number.isFinite(limit) ? "open" : value <= limit * (1 + 1e-9) ? "pass" : "fail";
 
-const checkTable = (g: ComparisonGroup) =>
+/** The value in its metric unit, or converted. */
+const quantity = (v: number, unit: string, units: FlangeUnits) =>
+  units === "us" && unitName(unit, units) !== unit ? show(v, unit, units) : `${formatNumber(v)} ${unit}`;
+
+const checkTable = (g: ComparisonGroup, units: FlangeUnits) =>
   table(["Check", "Basis", "Calculated", "Limit", "Used", "Result"], g.rows.map((r) => [
     esc(r.label), esc(r.basis),
-    r.calculated === null ? "—" : `${formatNumber(r.calculated)} ${r.unit}`,
-    r.limit === null ? "—" : `${r.limitKind === "min" ? "≥ " : ""}${formatNumber(r.limit)} ${r.unit}`,
+    r.calculated === null ? "—" : quantity(r.calculated, r.unit, units),
+    r.limit === null ? "—" : `${r.limitKind === "min" ? "≥ " : ""}${quantity(r.limit, r.unit, units)}`,
     percent(r.utilization), badge(r.status),
   ]), "checks");
 
@@ -60,28 +69,29 @@ const calcTable = (s: CalcSection) =>
   }), "calc");
 
 const qualityTable = (rows: QualityRow[]) =>
-  table(["Check", "Value", "Target", ""], rows.map((r) => [esc(r.label), esc(r.value), esc(r.target), r.ok ? "OK" : `<strong class="open">Check</strong>`]));
+  table(["Check", "Value", "Target", ""], rows.map((r) => [esc(r.label), esc(r.value), esc(r.target), r.ok === null ? "Information" : r.ok ? "OK" : `<strong class="open">Check</strong>`]));
 
-function resultsByStep({ step1BoltSeating: bolt, step2Operating: op, sectorFraction }: FlangeContactStudyReport): string {
+function resultsByStep({ step1BoltSeating: bolt, step2Operating: op, sectorFraction }: FlangeContactStudyReport, units: FlangeUnits): string {
+  const [mpa, kn] = [(v: number) => show(v / 1e6, "MPa", units), (v: number) => show(v / 1e3, "kN", units)];
   const rows: [string, (s: FlangeContactStepResult) => string][] = [
-    ["Highest von Mises stress", (s) => `${fixed(s.maxVonMisesPa / 1e6)} MPa`],
-    ["Largest movement", (s) => `${fixed(s.maxDisplacementM * 1e3, 3)} mm`],
+    ["Highest von Mises stress", (s) => mpa(s.maxVonMisesPa)],
+    ["Largest movement", (s) => showLength(s.maxDisplacementM, units, 3)],
     ["Flange rotation", (s) => `${fixed(s.flangeRotationDeg, 3)}°`],
-    ["Total bolt load", (s) => `${fixed(s.full360BoltLoadN / 1e3)} kN`],
-    ["Average bolt stress", (s) => `${fixed(s.averageBoltStressPa / 1e6)} MPa`],
-    ["Load on the gasket", (s) => `${fixed(s.gasket.totalGasketReactionN / sectorFraction / 1e3)} kN`],
+    ["Total bolt load", (s) => kn(s.full360BoltLoadN)],
+    ["Average bolt stress", (s) => mpa(s.averageBoltStressPa)],
+    ["Load on the gasket", (s) => kn(s.gasket.totalGasketReactionN / sectorFraction)],
     ["Gasket pressure, lowest / mean / highest", (s) =>
-      `${[s.gasket.minContactPressurePa, s.gasket.meanContactPressurePa, s.gasket.maxContactPressurePa].map((v) => fixed(v / 1e6)).join(" / ")} MPa`],
+      [s.gasket.minContactPressurePa, s.gasket.meanContactPressurePa, s.gasket.maxContactPressurePa].map(mpa).join(" / ")],
     ["Gasket area lifted off", (s) => `${fixed(s.gasket.liftedAreaFraction * 100)} %`],
   ];
   return table(["", "Bolt-up", "Operating"], rows.map(([label, value]) => [label, value(bolt), value(op)]));
 }
 
-function meshCheckHtml(check: MeshCheckResult): string {
+function meshCheckHtml(check: MeshCheckResult, units: FlangeUnits): string {
   const worst = check.lines.reduce((m, l) => Math.max(m, Math.abs(l.change)), 0) * 100;
   return `<h3>Mesh check, operating, membrane + bending</h3>` +
-    table(["Location", "This mesh, MPa", `${check.second === "finer" ? "Finer" : "Coarser"} mesh, MPa`, "Change"], check.lines.map((l) => [
-      esc(sclLabel(l.sclId)), fixed(l.runPa / 1e6), fixed(l.secondPa / 1e6), `${l.change >= 0 ? "+" : "−"}${fixed(Math.abs(l.change) * 100)} %`,
+    table(["Location", "This mesh", `${check.second === "finer" ? "Finer" : "Coarser"} mesh`, "Change"], check.lines.map((l) => [
+      esc(sclLabel(l.sclId)), show(l.runPa / 1e6, "MPa", units), show(l.secondPa / 1e6, "MPa", units), `${l.change >= 0 ? "+" : "−"}${fixed(Math.abs(l.change) * 100)} %`,
     ])) +
     `<p>Second mesh: ${check.second} ${esc(check.where)}, ${check.equations.map((v) => v.toLocaleString("en")).join(" against ")} equations. The largest change is ${fixed(worst)} %${
       worst <= MESH_ERROR_TARGET_PCT ? ", so this mesh is fine enough for these lines." : ". Use smaller elements before relying on these stresses."}</p>`;
@@ -112,10 +122,10 @@ svg text{font:11px system-ui,Arial,sans-serif;fill:#0f172a}.thin{stroke:#64748b;
 @media print{body{margin:0;padding:0;max-width:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}.bar{display:none}}`;
 
 export function buildFlangeReportHtml(input: FlangeReportInput): string {
-  const { info, design: d, report, contact, mesh, meshCheck } = input;
+  const { info, design: d, report, contact, mesh, meshCheck, units, limits } = input;
   const { spec: g, gasket, flangeMaterial: fm, boltMaterial: bm } = d;
   const { loads } = d.input416;
-  const groups = buildCodeComparison(d, report, contact);
+  const groups = buildCodeComparison(d, report, contact, units);
   const group = (id: ComparisonGroup["id"]) => groups.find((x) => x.id === id);
   const state = (x: ComparisonGroup | undefined) => (x ? worstOf(x.rows.map((r) => r.status)) : "open");
   const calc = workedCalculation(d, report);
@@ -132,8 +142,13 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
   const rotationDeg = contact ? Math.max(contact.step1BoltSeating.flangeRotationDeg, contact.step2Operating.flangeRotationDeg) : 0;
   const pcc1 = report.pcc1AssemblyPreload;
   const lm = report.loadsAndMoments;
-  const mm = (v: number, digits = 1) => `${fixed(v * 1e3, digits)} mm`;
-  const mpa = (v: number | null) => (v === null ? "—" : `${fixed(v / 1e6)} MPa`);
+  const mm = (v: number, digits = 1) => showLength(v, units, digits);
+  const mpa = (v: number | null) => show(v === null ? null : v / 1e6, "MPa", units);
+  const q = (v: number, unit: string) => quantity(v, unit, units);
+  const celsius = (v: number) => show(v, "°C", units, Number.isInteger(v) ? 0 : 1);
+
+  const gasketRows = group("gasket");
+  const caseStatus = (c: LoadCaseCheck) => worstOf([c.status, ...(input.loadCase3d[c.key] ? [input.loadCase3d[c.key].status] : [])]);
 
   const summary: string[][] = [
     ...(group("rating") ? [[esc(group("rating")!.title), "", badge(state(group("rating")))]] : []),
@@ -141,6 +156,8 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
     ...(calc?.pipeWall ? [["Pipe wall at the weld (not part of 4.16)", percent(calc.pipeWall.stressMpa / calc.pipeWall.limitMpa) + " of the allowable stress",
       badge(statusOf(calc.pipeWall.stressMpa, calc.pipeWall.limitMpa))]] : []),
     ...(tight ? [["Bolt tightening (not a code rule)", `${percent(Math.max(...tightUse))} of the limit used here`, badge(worstOf(tight.checks.map((c) => statusOf(c.value, c.limit))))]] : []),
+    ...(gasketRows ? [["Gasket tightness and crushing (not a code rule)", "", badge(state(gasketRows))]] : []),
+    ...(input.loadCases.length > 0 ? [["Other load cases", input.loadCases.map((c) => esc(c.name)).join(", "), badge(worstOf(input.loadCases.map(caseStatus)))]] : []),
     ["3D analysis against Part 5 limits", !contact ? "Not run for these inputs" : [
       meshErrorPct > MESH_ERROR_TARGET_PCT
         ? `Mesh error ${fixed(meshErrorPct)} %, above the ${MESH_ERROR_TARGET_PCT} % target: a first estimate only.` : `Mesh error ${fixed(meshErrorPct)} %.`,
@@ -158,21 +175,21 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
 
   section("Design basis",
     `<h3>Loads</h3>` + table([], [
-      ["Design pressure", `${formatNumber(d.pressurePa / 1e6)} MPa`], ["Design temperature", `${loads.designTemperatureC} °C`],
-      ["Axial force from the piping, pull positive", `${formatNumber(loads.externalAxialForceN / 1e3)} kN`],
-      ["Bending moment from the piping", `${formatNumber(Math.abs(loads.externalBendingMomentNm) / 1e3)} kN·m`],
+      ["Design pressure", q(d.pressurePa / 1e6, "MPa")], ["Design temperature", celsius(loads.designTemperatureC)],
+      ["Axial force from the piping, pull positive", q(loads.externalAxialForceN / 1e3, "kN")],
+      ["Bending moment from the piping", q(Math.abs(loads.externalBendingMomentNm) / 1e3, "kN·m")],
     ]) +
     `<h3>Materials</h3>` + table(["", esc(fm.label), esc(bm.label)], [
       ["Used for", "Flange", "Bolts"],
-      [`Allowable stress at ${loads.designTemperatureC} °C`, mpa(fm.operating.basicAllowablePa), mpa(bm.operating.basicAllowablePa)],
+      [`Allowable stress at ${celsius(loads.designTemperatureC)}`, mpa(fm.operating.basicAllowablePa), mpa(bm.operating.basicAllowablePa)],
       ["Allowable stress at room temperature", mpa(fm.ambient.basicAllowablePa), mpa(bm.ambient.basicAllowablePa)],
       ["Yield strength at room temperature", mpa(fm.yieldAmbientPa), mpa(bm.yieldPa)],
-      [`Modulus at ${loads.designTemperatureC} °C / room temperature`, `${fm.modulusOperatingPa === null ? "—" : formatNumber(fm.modulusOperatingPa / 1e9)} / ${formatNumber(fm.modulusAmbientPa / 1e9)} GPa`, "200 GPa in the 3D model"],
+      [`Modulus at ${celsius(loads.designTemperatureC)} / room temperature`, `${fm.modulusOperatingPa === null ? "—" : formatNumber(fm.modulusOperatingPa / 1e9)} / ${formatNumber(fm.modulusAmbientPa / 1e9)} GPa`, "200 GPa in the 3D model"],
       ["Source", esc(fm.operating.sourceCitation ?? "—"), esc(bm.operating.sourceCitation ?? "—")],
     ]) +
     `<h3>Gasket</h3>` + table([], [
       ["Type", esc(gasket.description)], ["Inside / outside diameter", `${mm(gasket.gasketIdM)} / ${mm(gasket.gasketOdM)}`],
-      ["Factor m, seating stress y", `${gasket.gasketFactorM}, ${formatNumber(gasket.seatingStressYPa / 1e6)} MPa`],
+      ["Factor m, seating stress y", `${gasket.gasketFactorM}, ${q(gasket.seatingStressYPa / 1e6, "MPa")}`],
     ]));
 
   section("Flange",
@@ -182,26 +199,26 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
       ["Ring thickness, without the raised face", "t", mm(g.ringThicknessTM)], ["Hub at the pipe", "g<sub>0</sub>", mm(g.hubSmallG0M, 2)],
       ["Hub at the ring", "g<sub>1</sub>", mm(g.hubLargeG1M, 2)], ["Hub length", "h", mm(g.hubLengthHM)],
       ["Hub fillet radius", "", mm(g.hubFilletRadiusM)], ["Raised face, diameter × height", "", `${mm(g.raisedFaceOdM)} × ${mm(g.raisedFaceHeightM)}`],
-      ["Bolts", "", `${g.boltCount} × ${esc(d.boltSizeIn)} in., holes ${mm(g.boltHoleDiaM)}, root area ${formatNumber(g.singleBoltRootAreaM2 * 1e6)} mm² each`],
+      ["Bolts", "", `${g.boltCount} × ${esc(d.boltSizeIn)} in., holes ${mm(g.boltHoleDiaM)}, root area ${q(g.singleBoltRootAreaM2 * 1e6, "mm²")} each`],
       ...(d.corrosionMm > 0
         ? [["When new: bore / hub at the pipe / hub at the ring", "", [g.boreDiameterBM - 2e-3 * d.corrosionMm, g.hubSmallG0M + 1e-3 * d.corrosionMm, g.hubLargeG1M + 1e-3 * d.corrosionMm].map((v) => mm(v, 2)).join(" / ")]]
         : []),
-      ...(input.weightKg === null ? [] : [["Weight of one flange, without bolts", "", `${fixed(input.weightKg)} kg`]]),
+      ...(input.weightKg === null ? [] : [["Weight of one flange, without bolts", "", show(input.weightKg, "kg", units)]]),
     ]) +
     `<p>${d.entry
       ? g.provenance.kind === "customModified"
         ? `From the flange database (${esc(d.entry.source)}) with these values changed: ${esc(g.provenance.modified_fields.join(", "))}.`
         : `From the flange database (${esc(d.entry.source)}).`
       : "Not a standard flange. It comes from the design mode of this app; the checks are for the loads and sizes given here."}${
-      d.corrosionMm > 0 ? ` A corrosion allowance of ${d.corrosionMm} mm is already taken off the bore and the hub.` : ""}</p>`);
+      d.corrosionMm > 0 ? ` A corrosion allowance of ${showLength(d.corrosionMm / 1e3, units, Number.isInteger(d.corrosionMm) ? 0 : 1)} is already taken off the bore and the hub.` : ""}</p>`);
 
   if (group("rating")) {
     const r = group("rating")!;
-    section(esc(r.title), checkTable(r) + (r.note ? `<p>${esc(r.note)}</p>` : ""));
+    section(esc(r.title), checkTable(r, units) + (r.note ? `<p>${esc(r.note)}</p>` : ""));
   }
 
   section("Calculation to ASME VIII-2 Para. 4.16", calc
-    ? `<p>Units are N, mm and MPa. ${g.flangeType === "socketWeld" ? "The socket weld flange is calculated as an integral flange." : "The flange is calculated as an integral flange."}</p>` +
+    ? `<p>Units are N, mm and MPa${units === "us" ? " in this section, whatever the units of the other sections" : ""}. ${g.flangeType === "socketWeld" ? "The socket weld flange is calculated as an integral flange." : "The flange is calculated as an integral flange."}</p>` +
       `<h3>Given values</h3>${table(["", "", "", "", "", ""], pairs(calc.given.filter((v) => v.symbol !== "Sa" && v.symbol !== "Sy")
         .map((v) => [symbolHtml(v.symbol), esc(v.meaning), `${formatNumber(v.value)} ${v.unit}`])), "given")}` +
       calc.sections.map(calcTable).join("") +
@@ -215,14 +232,14 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
   if (ruleRows.length > 0) {
     section("Checks to Para. 4.16", (["operating", "seating"] as const).map((id) => {
       const x = group(id);
-      return x ? `<h3>${id === "operating" ? "Operating" : "Gasket seating"}</h3>${checkTable(x)}${x.note ? `<p>${esc(x.note)}</p>` : ""}` : "";
+      return x ? `<h3>${id === "operating" ? "Operating" : "Gasket seating"}</h3>${checkTable(x, units)}${x.note ? `<p>${esc(x.note)}</p>` : ""}` : "";
     }).join("") + (lm && lm.boltSpacingBsM > lm.boltSpacingMaxM ? `<p class="open"><strong>The bolts are further apart than the largest spacing. Para. 4.16 asks for more bolts or a thicker ring.</strong></p>` : ""));
   }
 
   if (calc?.pipeWall) {
     section("Pipe wall at the weld", `<p>Para. 4.16 does not check the pipe. This compares its stress with the allowable stress of the flange material.</p>` +
       calcTable(calc.pipeWall.section).replace(/^<h3>.*?<\/h3>/, "") +
-      table(["Check", "Calculated", "Limit", "Used", "Result"], [["Higher of the two stresses", `${formatNumber(calc.pipeWall.stressMpa)} MPa`, `${formatNumber(calc.pipeWall.limitMpa)} MPa`,
+      table(["Check", "Calculated", "Limit", "Used", "Result"], [["Higher of the two stresses", q(calc.pipeWall.stressMpa, "MPa"), q(calc.pipeWall.limitMpa, "MPa"),
         percent(calc.pipeWall.stressMpa / calc.pipeWall.limitMpa), badge(statusOf(calc.pipeWall.stressMpa, calc.pipeWall.limitMpa))]]));
   }
 
@@ -230,44 +247,66 @@ export function buildFlangeReportHtml(input: FlangeReportInput): string {
     section("Bolt tightening",
       (pcc1 ? table([], [
         ["Bolt stress", `${mpa(d.targetBoltStressPa)}${bm.yieldPa ? `, ${percent(d.targetBoltStressPa / bm.yieldPa)} of yield` : ""}`],
-        ["Load per bolt", `${fixed(pcc1.perBoltPreloadN / 1e3)} kN`],
-        [`Torque at nut factor ${pcc1.nutFactorK}`, `${pcc1.targetTorqueNm.toFixed(0)} N·m`],
+        ["Load per bolt", show(pcc1.perBoltPreloadN / 1e3, "kN", units)],
+        [`Torque at nut factor ${pcc1.nutFactorK}`, show(pcc1.targetTorqueNm, "N·m", units, 0)],
       ]) : "") +
       "<p>Bolts are tightened above the design load of Para. 4.16. The seating stresses and the rotation grow with the bolt load. They are compared here with the yield strength and a rigidity index of 1. This is not a code rule.</p>" +
       calcTable(tight.section).replace(/^<h3>.*?<\/h3>/, "") +
       table(["Check", "Calculated", "Limit", "Used", "Result"], tight.checks.map((c) => [
-        c.label, `${formatNumber(c.value)} ${c.unit}`, `${formatNumber(c.limit)} ${c.unit}`, percent(c.value / c.limit), badge(statusOf(c.value, c.limit)),
+        c.label, q(c.value, c.unit), q(c.limit, c.unit), percent(c.value / c.limit), badge(statusOf(c.value, c.limit)),
       ])) +
       (d.entry ? "<p>Many standard flanges go beyond this limit at usual bolt stresses. Follow ASME PCC-1 for the bolt stress of a standard flange.</p>" : ""));
   }
 
+  if (gasketRows) section("Gasket", checkTable(gasketRows, units) + `<p>${esc(gasketRows.note!)}</p>`);
+
+  if (limits) {
+    const pressure = (pa: number | null) => (pa === null ? "None: the joint does not pass even without pressure, or a value is missing" : q(pa / 1e6, "MPa"));
+    section("Largest allowable pressure", table(["Limited by", `At ${celsius(loads.designTemperatureC)}, with the piping loads above`], [
+      ...(d.entry ? [["Pressure-temperature rating, less the piping loads", pressure(limits.ratingPa)]] : []),
+      ["ASME VIII-2 Para. 4.16", pressure(limits.rulePa)],
+      ...(g.flangeType === "weldNeck" ? [["Pipe wall at the weld", pressure(limits.pipeWallPa)]] : []),
+    ]) + `<p>${d.entry ? "ASME VIII accepts a standard flange up to its rating, even where 4.16 gives less. " : ""}The gasket limits and the rest of the vessel or piping are not in these pressures.</p>`);
+  }
+
+  if (input.loadCases.length > 0) {
+    section("Load cases", "<p>Every case has the joint, the bolt preload and the pipe wall of this report, or the thickest wall that a case needs. The numbers are shares of each limit.</p>" +
+      table(["Case", "Loads", "Rating", "4.16", "3D", "Result"], input.loadCases.map((c) => {
+        const run = input.loadCase3d[c.key];
+        const l = c.loads;
+        return [
+          esc(c.name),
+          [q(l.pressureMpa, "MPa"), celsius(l.temperatureC), ...(l.axialForceKn ? [q(l.axialForceKn, "kN")] : []), ...(l.bendingMomentKnm ? [q(l.bendingMomentKnm, "kN·m")] : [])].join(", "),
+          percent(c.ratingUse), `${percent(c.use)}<small>${esc(c.governing)}</small>`,
+          run ? `${percent(run.use)}<small>${esc(run.governing)}</small>` : "Not run", badge(caseStatus(c)),
+        ];
+      })));
+  }
+
   if (contact) {
     const cfg = meshConfigOf(meshKey(d));
-    const local = cfg.localRefinement;
-    const sizes = local ? ([["hub corner", local.hubCornerM], ["gasket edges", local.gasketEdgeM], ["bolt seats", local.boltSeatM]] as const).filter(([, v]) => v > 0) : [];
     const plots = mesh ? ([["Bolt-up", contact.step1BoltSeating], ["Operating", contact.step2Operating]] as const).map(([name, s]) => [name, stressPlot(mesh, s)] as const) : [];
     section("3D analysis",
       table([], [
         ["Model", `${SECTOR[contact.resolvedSector]}, ten-node tetrahedra, linear elastic, gasket in contact`],
         ["Size", `${mesh ? `${mesh.qualityAudit.tet10Count.toLocaleString("en")} elements, ` : ""}${contact.dofCount.toLocaleString("en")} equations`],
-        ["Local element sizes", sizes.length ? sizes.map(([name, v]) => `${mm(v)} at the ${name}`).join(", ") : "None"],
-        ["Hub corner", local?.meshHubFillet ? `Fillet of ${mm(g.hubFilletRadiusM)}` : "Sharp, without the fillet"],
-        ["Bolt load applied", `${fixed(d.totalBoltPreloadN / 1e3)} kN in all bolts`],
+        ["Details", esc(describeMesh(cfg, units))],
+        ["Bolt load applied", `${show(d.totalBoltPreloadN / 1e3, "kN", units)} in all bolts`],
       ]) +
-      resultsByStep(contact) +
+      resultsByStep(contact, units) +
       (plots.length > 0 && plots.every(([, svg]) => svg)
         ? `<h3>Von Mises stress on the symmetry plane</h3><div class="pair">${plots.map(([name, svg]) => `<div class="figure">${svg}<p>${name}</p></div>`).join("")}</div>` : "") +
-      fea.map((x) => `<h3>${esc(x.title)}, against Part 5 limits</h3>${checkTable(x)}`).join("") +
+      fea.map((x) => `<h3>${esc(x.title)}, against Part 5 limits</h3>${checkTable(x, units)}`).join("") +
       "<p>These are linearized von Mises stresses. Every line crosses a change of shape, so bending is judged with the secondary stresses.</p>" +
-      `<h3>Quality of the solution</h3>${qualityTable([...(mesh ? meshQualityRows(mesh) : []), ...solutionQualityRows(contact.step2Operating)])}` +
-      (meshCheck ? meshCheckHtml(meshCheck) : "<p>The stresses have not been compared with those of a second mesh.</p>") +
+      `<h3>Quality of the solution</h3>${qualityTable([...(mesh ? meshQualityRows(mesh, !!cfg.localRefinement) : []), ...solutionQualityRows(contact.step2Operating)])}` +
+      (meshCheck ? meshCheckHtml(meshCheck, units) : "<p>The stresses have not been compared with those of a second mesh.</p>") +
       (contact.advisories.length ? `<h3>Notes from the solver</h3>${list(contact.advisories.map(esc))}` : ""));
   }
 
   section("Assumptions and limits", list([
     `Material values, flange dimensions and code rules have not been checked against controlled ASME copies. The code edition set is ${esc(report.codeEdition ?? "not given")}; the material tables are of 2013.`,
     "Not covered: pressure test, fatigue, creep, thermal gradients, wind and earthquake, and leak rate.",
-    "Neither the formulas of Para. 4.16 nor the 3D model include the bolt holes, which make a real ring softer.",
+    `The formulas of Para. 4.16 ${contact && !meshConfigOf(meshKey(d)).meshBoltHoles ? "and this 3D model" : ""} leave out the bolt holes, which make a real ring softer.`.replace("  ", " "),
     ...(d.entry ? [] : ["The room for the wrench follows TEMA Table D-5, not checked against a controlled copy."]),
     ...(d.entry && g.flangeType === "weldNeck" ? ["The hub fillet radius is an assumption unless it was typed from a drawing."] : []),
     ...(contact ? ["The 3D model is linear elastic. The mating flange is taken as identical. It often rotates more than the formulas say, partly because its gasket load sits at the middle of the gasket and not near the outer edge."] : []),

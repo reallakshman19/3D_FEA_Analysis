@@ -12,6 +12,8 @@ import type {
   PipeSchedule,
 } from "@g3d/core-contracts";
 
+export type FlangeUnits = "metric" | "us";
+
 export type FlangeDimensionKey =
   | "outsideDiameter"
   | "bore"
@@ -57,8 +59,19 @@ export interface CatalogFormState {
   customGasketIdMm: number;
   customGasketOdMm: number;
   boltPreloadPctSy: number;
+  /** Gasket stress limits for tightness and crushing; a maximum of 0 is not checked. */
+  gasketSeatingMinMpa: number;
+  gasketServiceMinMpa: number;
+  gasketMaxMpa: number;
+  /** Bolt load lost after tightening, %. */
+  relaxationPct: number;
+  /** False while the gasket limits are only the examples the app starts with. */
+  gasketLimitsConfirmed: boolean;
   sectorMode: "auto" | "singleBoltHalfSector" | "halfModel180" | "fullModel360";
+  /** Element sizes chosen for a mesh error of about 5 %, as far as the solver can take them. */
+  meshAuto: boolean;
   density: "coarse" | "standard" | "fine";
+  meshBoltHoles: boolean;
   localRefinement: boolean;
   /** First element size at each place; 0 leaves it at the overall density. */
   hubCornerMm: number;
@@ -97,6 +110,51 @@ export interface DesignFormState {
   /** 0: no limit. */
   maxOutsideMm: number;
   maxUsePct: number;
+}
+
+/** Loads of one operating condition; the joint and its bolt tightening are the same for all. */
+export interface LoadCase {
+  id: number;
+  name: string;
+  pressureMpa: number;
+  temperatureC: number;
+  axialForceKn: number;
+  bendingMomentKnm: number;
+}
+
+export interface LoadCaseCheck {
+  id: number;
+  name: string;
+  /** Loads as checked. */
+  loads: Omit<LoadCase, "id" | "name">;
+  status: "pass" | "fail" | "open";
+  /** Highest use of a Para. 4.16 limit, and which one. */
+  use: number | null;
+  governing: string;
+  /** Pressure over the rating, with the piping loads; null without a rating. */
+  ratingUse: number | null;
+  /** `solveKey` of the design with these loads. */
+  key: string;
+}
+
+export interface LoadCase3d {
+  status: "pass" | "fail" | "open";
+  /** Highest use of a Part 5 stress limit or of the gasket load. */
+  use: number | null;
+  governing: string;
+  rotationDeg: number;
+  boltLoadN: number;
+  gasketMeanPa: number;
+  meshErrorPct: number;
+}
+
+/** Highest pressures the joint can take with its other loads; null where there is none or no such limit. */
+export interface PressureLimits {
+  /** Below this every Para. 4.16 check passes. */
+  rulePa: number | null;
+  /** Rating less the piping loads taken as pressure. */
+  ratingPa: number | null;
+  pipeWallPa: number | null;
 }
 
 /** Title block of the calculation report. */
@@ -214,6 +272,7 @@ export interface FlangeDesign {
   pressurePa: number;
   gasket: GasketSpec416;
   gasketLaw: GasketContactLaw;
+  gasketLimits: { seatingMinPa: number; serviceMinPa: number; maxPa: number; relaxationPct: number; confirmed: boolean };
   targetBoltStressPa: number;
   totalBoltPreloadN: number;
   input416: FlangeViii2416Input;

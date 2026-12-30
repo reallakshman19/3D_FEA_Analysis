@@ -21,6 +21,7 @@ export const generate_special_flange_mesh_wasm: (a: any) => [number, number, num
 export const generate_special_flange_occ_script_wasm: (a: any, b: any, c: any, d: any, e: number, f: number) => [number, number, number, number];
 export const linearize_stress_wasm: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number) => [number, number, number];
 export const list_catalog_flanges_wasm: () => [number, number, number];
+export const list_reference_tables_wasm: () => [number, number, number];
 export const parse_calculix_flange_sta_wasm: (a: number, b: number, c: number) => [number, number, number];
 export const quadraticcadhandle_summary: (a: number) => [number, number, number];
 export const quadraticcadhandle_take_applied_forces: (a: number) => any;

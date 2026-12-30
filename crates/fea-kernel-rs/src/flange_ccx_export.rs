@@ -215,13 +215,14 @@ pub fn export_flange_calculix_deck(
     write_mesh_c3d10(&mut out, "E_FLANGE", mesh, 0, 0);
 
     let mut springs = CcxSpringWriter::new(n_nodes, n_tets);
-    let t_g = config.gasket_law.thickness_m;
-    let k_gasket = config.gasket_law.loading_modulus_pa / t_g;
+    // One flange against the middle of the gasket: it squeezes half the gasket thickness.
+    let gasket_depth_m = 0.5 * config.gasket_law.thickness_m;
+    let k_gasket = config.gasket_law.loading_modulus_pa / gasket_depth_m;
     for &(node, area) in &gasket_nodes {
         springs.add_compression_only("E_GASKET", node, None, k_gasket * area, 0.0);
     }
     let bolt_half_length =
-        config.geometry.ring_thickness_t_m + config.geometry.raised_face_height_m.max(0.0) + 0.5 * t_g;
+        config.geometry.ring_thickness_t_m + config.geometry.raised_face_height_m.max(0.0) + gasket_depth_m;
     let bolt_root_area = config.geometry.bolt_count as f64 * config.geometry.single_bolt_root_area_m2 * sec_frac;
     let k_bolt = config.bolt_youngs_modulus_pa * bolt_root_area / bolt_half_length.max(1e-4);
     let f_pre = config.total_bolt_preload_n * sec_frac;
@@ -646,6 +647,7 @@ mod tests {
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
             local_refinement: None,
+            mesh_bolt_holes: false,
         })
         .unwrap();
 

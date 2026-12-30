@@ -1,8 +1,8 @@
-// Reproduces the flange benchmark references in packages/flange-analysis/src/lafeaBenchmark.ts.
+// Reproduces the flange benchmark references ("published") in packages/flange-analysis/src/lafeaBenchmark.ts.
 //   node scripts/flange_lafea_reference.mjs <path to an Advanced_Analysis checkout>
 // "published": the case behind LAFEA-Empirical-WRC public/calculix/results.json#flange.
 // "matched":   the same axisymmetric model without hub fillet and without the bolt-hole modulus
-//              reduction, i.e. the geometry the 3D kernel meshes. The hub section stays at the level
+//              reduction, as the 3D kernel meshes it with both switched off. The hub section stays at the level
 //              of the fillet top, so both references and the kernel report the same section.
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";

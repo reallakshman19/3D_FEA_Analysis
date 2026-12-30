@@ -3,6 +3,8 @@ import { useFlangeStore } from "../state/useFlangeStore";
 import { downloadTextFile } from "./flangeDefaults";
 import type { FlangeDesign, MeshCheckResult } from "../state/flangeTypes";
 import { meshKey, resolveFlangeDesign, solveKey } from "./flangeDesign";
+import { pressureLimits } from "./flangeLimits";
+import { checkLoadCases, refreshLoadCases, runLoadCases3d } from "./flangeLoadCases";
 import { plasticitySpec } from "./flangeMaterialDb";
 
 const BOLT_MODULUS_PA = 200.0e9;
@@ -24,7 +26,10 @@ export async function refreshFlangeDesign(actions: FlangeUiActions): Promise<voi
       actions.evaluateViii2416(design.input416),
       actions.estimateMeshMemory(design.meshCfg),
     ]);
-    if (id === refreshId) useFlangeStore.getState().setDesign(design, report, estimate);
+    const limits = await pressureLimits(actions, design, report);
+    if (id !== refreshId) return;
+    useFlangeStore.getState().setDesign(design, report, estimate, limits);
+    await refreshLoadCases(actions);
   } catch (err) {
     if (id === refreshId) useFlangeStore.getState().setDesignError(message(err));
   }
@@ -97,6 +102,16 @@ export async function runCatalogContactSolve(actions: FlangeUiActions): Promise<
   useFlangeStore.getState().setBusy("Meshing and solving bolt-up and operating steps...");
   try {
     await resultsFor(actions, await currentDesign(actions), false);
+  } catch (err) {
+    useFlangeStore.getState().setError(message(err));
+  }
+}
+
+/** Runs the 3D analysis for all load cases, one after the other. */
+export async function runAllLoadCases(actions: FlangeUiActions): Promise<void> {
+  try {
+    await runLoadCases3d(actions, (design, mesh) => solveOn(actions, design, mesh));
+    useFlangeStore.getState().setBusy(null);
   } catch (err) {
     useFlangeStore.getState().setError(message(err));
   }
@@ -232,11 +247,37 @@ export async function buildCatalogReport(actions: FlangeUiActions): Promise<{ fi
   return {
     fileName: `${design.fileName}_report.html`,
     html: buildFlangeReportHtml({
-      info: s.reportInfo, design, report, contact, weightKg, date: new Date(),
+      info: s.reportInfo, design, report, contact, weightKg, date: new Date(), units: s.units,
+      limits: await pressureLimits(actions, design, report),
+      loadCases: await checkLoadCases(actions, s.loadCases), loadCase3d: s.loadCase3d,
       mesh: contact && s.meshKey === meshKey(design) ? s.mesh : null,
       meshCheck: contact && s.meshCheck?.key === s.solveKey ? s.meshCheck : null,
     }),
   };
+}
+
+/** The selected flange with its bolt holes as a STEP file for CAD. */
+export async function exportCatalogStep(actions: FlangeUiActions): Promise<void> {
+  useFlangeStore.getState().setBusy("Building the solid...");
+  try {
+    const design = await currentDesign(actions);
+    downloadTextFile(`${jobName(design)}.step`, await actions.exportFlangeStep(design.spec), "model/step");
+    useFlangeStore.getState().setBusy(null);
+  } catch (err) {
+    useFlangeStore.getState().setError(message(err));
+  }
+}
+
+/** Every value the app took from a standard, to be compared with the user's own copies. */
+export async function exportDataSheet(actions: FlangeUiActions): Promise<void> {
+  useFlangeStore.getState().setBusy("Collecting the values...");
+  try {
+    const { flangeDataSheet } = await import("./flangeDataSheet");
+    downloadTextFile("flange_values_to_check.csv", flangeDataSheet(await actions.listCatalogFlanges(), await actions.listReferenceTables()), "text/csv");
+    useFlangeStore.getState().setBusy(null);
+  } catch (err) {
+    useFlangeStore.getState().setError(message(err));
+  }
 }
 
 export async function exportCatalogGmsh(actions: FlangeUiActions): Promise<void> {

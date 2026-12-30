@@ -9,9 +9,11 @@ import type {
   PipeSchedule,
   ResolvedSectorMode,
 } from "@g3d/core-contracts";
-import type { CatalogFormState, FlangeDesign, FlangeDimensionKey } from "../state/flangeTypes";
+import type { CatalogFormState, FlangeDesign, FlangeDimensionKey, FlangeUnits } from "../state/flangeTypes";
 import { DEFAULT_GASKET_BY_CLASS, GASKET_PRESET_OPTIONS, toDensityObject } from "./flangeDefaults";
+import { automaticMesh } from "./flangeAutoMesh";
 import { boltMaterialAt, flangeMaterialAt } from "./flangeMaterialDb";
+import { showLength } from "./flangeUnits";
 
 export const SCHEDULE_LABELS: Record<PipeSchedule, string> = {
   sch40Std: "STD",
@@ -211,6 +213,26 @@ export async function resolveFlangeDesign(
   const gasketLaw = (GASKET_PRESET_OPTIONS.find((g) => g.id === form.gasketPresetId) ?? GASKET_PRESET_OPTIONS[0]).law;
   const targetBoltStressPa = (form.boltPreloadPctSy / 100) * (boltMaterial.yieldPa ?? 0);
   const totalBoltPreloadN = targetBoltStressPa * spec.boltCount * spec.singleBoltRootAreaM2;
+  const meshCfg: FlangeMeshConfig = {
+    geometry: spec,
+    gasket,
+    sectorMode: form.sectorMode,
+    loadHint: {
+      internalPressurePa: pressurePa,
+      boltPreloadN: totalBoltPreloadN,
+      axialForceN: form.axialForceKn * 1e3,
+      // The joint is the same all round, so only the size counts. A positive moment pulls on the
+      // side where the stress lines are.
+      inPlaneBendingMyNm: Math.abs(form.bendingMomentKnm) * 1e3,
+      outOfPlaneBendingMzNm: 0,
+      torsionTxNm: 0,
+    },
+    density: toDensityObject(form.density),
+    pipeStubLengthM: null,
+    wasmMemoryBudgetBytes: null,
+    localRefinement: localRefinement(form),
+    meshBoltHoles: form.meshBoltHoles,
+  };
 
   return {
     entry,
@@ -226,6 +248,10 @@ export async function resolveFlangeDesign(
     pressurePa,
     gasket,
     gasketLaw,
+    gasketLimits: {
+      seatingMinPa: form.gasketSeatingMinMpa * 1e6, serviceMinPa: form.gasketServiceMinMpa * 1e6,
+      maxPa: form.gasketMaxMpa * 1e6, relaxationPct: form.relaxationPct, confirmed: form.gasketLimitsConfirmed,
+    },
     targetBoltStressPa,
     totalBoltPreloadN,
     notes,
@@ -253,25 +279,7 @@ export async function resolveFlangeDesign(
       pcc1NutFactorK: 0.17,
       ptMaterialGroup: flangeMaterial.entry.ptGroup,
     },
-    meshCfg: {
-      geometry: spec,
-      gasket,
-      sectorMode: form.sectorMode,
-      loadHint: {
-        internalPressurePa: pressurePa,
-        boltPreloadN: totalBoltPreloadN,
-        axialForceN: form.axialForceKn * 1e3,
-        // The joint is the same all round, so only the size counts. A positive moment pulls on the
-        // side where the stress lines are.
-        inPlaneBendingMyNm: Math.abs(form.bendingMomentKnm) * 1e3,
-        outOfPlaneBendingMzNm: 0,
-        torsionTxNm: 0,
-      },
-      density: toDensityObject(form.density),
-      pipeStubLengthM: null,
-      wasmMemoryBudgetBytes: null,
-      localRefinement: localRefinement(form),
-    },
+    meshCfg: form.meshAuto ? await automaticMesh(actions, meshCfg) : meshCfg,
   };
 }
 
@@ -284,3 +292,33 @@ export const meshConfigOf = (key: string): FlangeMeshConfig => JSON.parse(key) a
 /** Changes whenever the solved result would change. */
 export const solveKey = (d: FlangeDesign): string =>
   JSON.stringify([d.meshCfg, d.gasketLaw, d.flangeMaterial.modulusOperatingPa, d.flangeMaterial.poissonsRatio]);
+
+/** Form values that give the same mesh, to start changing it by hand. */
+export function typedMeshSizes(cfg: FlangeMeshConfig): Partial<CatalogFormState> {
+  const mm = (m: number) => Number((m * 1e3).toFixed(2));
+  const { localRefinement: local, density } = cfg;
+  return {
+    density: density.preset === "custom" ? "standard" : density.preset,
+    meshBoltHoles: !!cfg.meshBoltHoles,
+    localRefinement: !!local,
+    ...(local ? {
+      hubCornerMm: mm(local.hubCornerM), gasketEdgeMm: mm(local.gasketEdgeM), boltSeatMm: mm(local.boltSeatM),
+      growthRatio: local.growthRatio, meshHubFillet: local.meshHubFillet,
+    } : {}),
+  };
+}
+
+/** What a mesh has in it, in one or two sentences. */
+export function describeMesh(cfg: FlangeMeshConfig, units: FlangeUnits): string {
+  const local = cfg.localRefinement;
+  const places = local
+    ? ([["hub corner", local.hubCornerM], ["gasket edges", local.gasketEdgeM], ["bolt seats", local.boltSeatM]] as const)
+      .filter(([, m]) => m > 0).map(([place, m]) => `${showLength(m, units)} at the ${place}`)
+    : [];
+  const fillet = cfg.geometry.flangeType !== "weldNeck" ? "" : local?.meshHubFillet ? "The hub fillet is modelled." : "The hub corner is sharp.";
+  return [
+    places.length > 0 ? `First elements of ${places.join(", ")}.` : "The same element size everywhere.",
+    cfg.meshBoltHoles ? "The bolt holes are modelled." : "The bolt holes are left out, which makes the ring a little too stiff.",
+    fillet,
+  ].filter(Boolean).join(" ");
+}

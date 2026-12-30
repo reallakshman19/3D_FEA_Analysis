@@ -5,7 +5,7 @@ import { FlangeAnalysisPanel } from "./FlangeAnalysisPanel";
 import { FlangeCodePanel } from "./FlangeCodePanel";
 import { FlangeMeshPanel } from "./FlangeMeshPanel";
 import { FlangeSizingPanel } from "./FlangeSizingPanel";
-import { formatMpa } from "./flangeDefaults";
+import { showForce, showStress } from "./flangeUnits";
 import { meshConfigOf, solveKey } from "./flangeDesign";
 import { EmptyNotice, PanelSection, StaleNotice, StepSwitch, ValueList } from "./flangePanelParts";
 
@@ -92,19 +92,51 @@ function SpecialResults({ switchStep }: { switchStep: (step: 1 | 2) => void }) {
       <StepSwitch step={s.activeSteps.special} onChange={switchStep} />
       <PanelSection title="Special assembly">
         <ValueList rows={[
-          ["Body A von Mises", formatMpa(active.bodyAMaxVonMisesPa)],
-          ["Body B von Mises", formatMpa(active.bodyBMaxVonMisesPa)],
+          ["Body A von Mises", showStress(active.bodyAMaxVonMisesPa, s.units, 2)],
+          ["Body B von Mises", showStress(active.bodyBMaxVonMisesPa, s.units, 2)],
           ["Body A rotation", `${active.bodyARotationDeg.toFixed(4)}°`],
-          ["Total bolt load", `${(active.full360BoltLoadN / 1e3).toFixed(1)} kN`],
-          ["Bolt load change in service", `${(s.specialReport.boltLoadDeltaN / 1e3).toFixed(1)} kN`],
-          ["Gasket pressure, mean", formatMpa(active.gasket.meanContactPressurePa)],
+          ["Total bolt load", showForce(active.full360BoltLoadN, s.units)],
+          ["Bolt load change in service", showForce(s.specialReport.boltLoadDeltaN, s.units)],
+          ["Gasket pressure, mean", showStress(active.gasket.meanContactPressurePa, s.units, 2)],
           ["Outer contact area closed", `${(active.outerMmc.contactAreaFraction * 100).toFixed(1)} %`],
-          ["Outer contact load", `${(active.outerMmc.totalMmcReactionN / sector / 1e3).toFixed(1)} kN`],
+          ["Outer contact load", showForce(active.outerMmc.totalMmcReactionN / sector, s.units)],
           ["Contact converged", active.converged ? "yes" : "no"],
         ]} />
       </PanelSection>
       <EmptyNotice>Para. 4.16 does not cover these flanges. Judge them with the exported CalculiX Part 5 deck.</EmptyNotice>
     </>
+  );
+}
+
+/** Results of the kernel tests in `flange_benchmarks.rs`, which take too long to run here. */
+const OTHER_BENCHMARKS: [flange: string, quantity: string, difference: string][] = [
+  ["ORNL C-1, measured", "Rotation from the bolts", "+10%"],
+  ["ORNL C-1, measured", "Rotation from pressure", "+48%"],
+  ["ORNL C-2, measured", "Rotation from the bolts", "−7%"],
+  ["ORNL C-2, measured", "Rotation from pressure", "+27%"],
+  ["60 in. Class 300, separate CalculiX model", "Bolt load under pressure", "+0.2%"],
+  ["60 in. Class 300, separate CalculiX model", "Rotation", "within 8%"],
+];
+
+function OtherBenchmarks() {
+  return (
+    <PanelSection title="Other flanges the 3D model was compared with">
+      <table className="w-full text-[11px]">
+        <tbody>
+          {OTHER_BENCHMARKS.map(([flange, quantity, difference]) => (
+            <tr key={flange + quantity} className="border-t border-slate-900">
+              <td className="py-0.5 pr-1">{flange}</td>
+              <td className="py-0.5 pr-1 text-slate-400">{quantity}</td>
+              <td className="py-0.5 text-right font-mono">{difference}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-[10px] text-slate-400">
+        Measurements from ORNL/Sub-2913-3, read off its figures. Its soft iron gasket yielded in the test, which the model does not show; that may explain part of the
+        difference under pressure. The 60 in. flange is from ORNL-5035.
+      </p>
+    </PanelSection>
   );
 }
 
@@ -120,9 +152,8 @@ function LafeaResults({ switchStep }: { switchStep: (step: 1 | 2) => void }) {
             <tr>
               <th className="py-1 pr-1">Metric</th>
               <th className="py-1 pr-1">3D</th>
-              <th className="py-1 pr-1" title="Reference without hub fillet and bolt holes, like the 3D mesh">Matched</th>
-              <th className="py-1 pr-1" title="3D against Matched">Diff</th>
-              <th className="py-1 pr-1" title="Published CalculiX value">CCX</th>
+              <th className="py-1 pr-1" title="Published CalculiX value">CalculiX</th>
+              <th className="py-1 pr-1" title="3D against the published CalculiX value">Diff</th>
               <th className="py-1 pr-1" title="Published LAFEA value">App</th>
               <th className="py-1">4.16</th>
             </tr>
@@ -135,9 +166,8 @@ function LafeaResults({ switchStep }: { switchStep: (step: 1 | 2) => void }) {
                   {row.metricLabel.split(" (")[0]}
                 </td>
                 <td className="py-0.5 pr-1 text-emerald-300">{row.rustWasm3dValue.toFixed(3)}</td>
-                <td className="py-0.5 pr-1">{row.matchedReferenceValue.toFixed(3)}</td>
-                <td className="py-0.5 pr-1">{row.pctDiffVsMatched.toFixed(1)}%</td>
                 <td className="py-0.5 pr-1">{row.lafeaCalculixValue.toFixed(3)}</td>
+                <td className="py-0.5 pr-1">{row.pctDiffVsCalculix.toFixed(1)}%</td>
                 <td className="py-0.5 pr-1">{row.lafeaAppValue.toFixed(3)}</td>
                 <td className="py-0.5 text-sky-300">{row.asmeViii2416Value !== null ? row.asmeViii2416Value.toFixed(2) : "—"}</td>
               </tr>
@@ -146,6 +176,7 @@ function LafeaResults({ switchStep }: { switchStep: (step: 1 | 2) => void }) {
         </table>
         {bench.modelingNotes.map((note) => <p key={note} className="text-[10px] text-slate-400">{note}</p>)}
       </PanelSection>
+      <OtherBenchmarks />
       <FlangeAnalysisPanel report={bench.contactReport} step={s.activeSteps.lafea} onChangeStep={switchStep} />
     </>
   );

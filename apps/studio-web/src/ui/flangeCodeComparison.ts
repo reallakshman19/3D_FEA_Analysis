@@ -8,7 +8,9 @@ import type {
   FlangeViii2416Report,
   Part5SclLinearizedResult,
 } from "@g3d/core-contracts";
-import type { FlangeDesign } from "../state/flangeTypes";
+import type { FlangeDesign, FlangeUnits } from "../state/flangeTypes";
+import { gasketPressures, servicePressure3d } from "./flangeGasketCheck";
+import { show, showLength, toShown, unitName } from "./flangeUnits";
 
 export type CheckStatus = "pass" | "fail" | "open";
 export type CheckUnit = "MPa" | "mm²" | "kN" | "deg" | "%" | "";
@@ -26,7 +28,7 @@ export interface ComparisonRow {
 }
 
 export interface ComparisonGroup {
-  id: "rating" | "operating" | "seating" | "feaOperating" | "feaSeating";
+  id: "rating" | "operating" | "seating" | "gasket" | "feaOperating" | "feaSeating";
   title: string;
   note?: string;
   rows: ComparisonRow[];
@@ -41,7 +43,8 @@ function row(
   if (!FINITE(calculated) || !FINITE(limit)) {
     return { label, basis, unit, calculated, limit, limitKind, utilization: null, status: "open" };
   }
-  const value = Math.abs(calculated);
+  // A lower limit is not met by a negative value, such as a gasket that would be pulled open.
+  const value = limitKind === "max" ? Math.abs(calculated) : Math.max(calculated, 0);
   const utilization = limitKind === "max" ? (limit > 0 ? value / limit : Infinity) : value > 0 ? limit / value : Infinity;
   return { label, basis, unit, calculated, limit, limitKind, utilization, status: utilization <= 1 + 1e-9 ? "pass" : "fail" };
 }
@@ -109,11 +112,33 @@ function feaRows(
   ];
 }
 
-function boltSpacingNote(loads: BoltAndMomentSummary416 | null): string | undefined {
+function boltSpacingNote(loads: BoltAndMomentSummary416 | null, units: FlangeUnits): string | undefined {
   if (!loads || loads.boltSpacingFactorBsc <= 1) return undefined;
-  const mm = (m: number) => `${(m * 1e3).toFixed(0)} mm`;
+  const mm = (m: number) => showLength(m, units, 0);
   const above = loads.boltSpacingBsM > loads.boltSpacingMaxM ? ` This is above the maximum spacing of ${mm(loads.boltSpacingMaxM)}.` : "";
   return `Bolts are ${mm(loads.boltSpacingBsM)} apart, so the flange moments carry the spacing factor ${loads.boltSpacingFactorBsc.toFixed(2)}.${above}`;
+}
+
+function gasketGroup(design: FlangeDesign, contact: FlangeContactStudyReport | null): ComparisonGroup {
+  const { seatingMinPa, serviceMinPa, maxPa, relaxationPct, confirmed } = design.gasketLimits;
+  const p = gasketPressures(design, relaxationPct);
+  // The example limits show how the check works; they must not pass or fail a joint.
+  const decided = (r: ComparisonRow): ComparisonRow => (confirmed ? r : { ...r, status: "open" });
+  return {
+    id: "gasket",
+    title: "Gasket: tightness and crushing",
+    note: `Not a code rule. ${confirmed
+      ? "The limits are those typed as the gasket maker's."
+      : "The limits are examples, so there is no verdict. Type those of your gasket maker under Gasket and bolts, and confirm them there."} A leak rate is not calculated.`,
+    rows: [
+      row("Seating: pressure after tightening", "Smallest seating stress", "MPa", p.tightened / 1e6, seatingMinPa / 1e6, "min"),
+      ...(maxPa > 0 ? [row("Crushing: pressure after tightening", "Largest gasket stress", "MPa", p.tightened / 1e6, maxPa / 1e6)] : []),
+      row(`Tightness in service, ${relaxationPct} % bolt load lost`, "Force balance, smallest service stress", "MPa", p.service / 1e6, serviceMinPa / 1e6, "min"),
+      ...(contact
+        ? [row("Tightness in service, 3D model", "Mean over the gasket, same loss", "MPa", servicePressure3d(contact, design, relaxationPct) / 1e6, serviceMinPa / 1e6, "min")]
+        : []),
+    ].map(decided),
+  };
 }
 
 /** Every calculated value against its limit, in the order an engineer reads the calculation. */
@@ -121,6 +146,7 @@ export function buildCodeComparison(
   design: FlangeDesign,
   report: FlangeViii2416Report,
   contact: FlangeContactStudyReport | null,
+  units: FlangeUnits = "metric",
 ): ComparisonGroup[] {
   const groups: ComparisonGroup[] = [];
   const pt = report.b165PtRatingCheck;
@@ -138,7 +164,7 @@ export function buildCodeComparison(
         ? "The equivalent pressure of piping loads is a conservative estimate. A joint above the rating can still pass the 4.16 check."
         : undefined,
     rows: [
-      row("Design pressure", `Class ${design.entry.pressureClass}, Group ${design.flangeMaterial.entry.ptGroup}, ${design.input416.loads.designTemperatureC} °C`,
+      row("Design pressure", `Class ${design.entry.pressureClass}, Group ${design.flangeMaterial.entry.ptGroup}, ${show(design.input416.loads.designTemperatureC, "°C", units, 0)}`,
         "MPa", design.pressurePa / 1e6, rated),
       ...(pipingLoads
         ? [row("Design pressure with piping loads", "P + 16 M / πG³ + 4 F / πG²", "MPa",
@@ -148,11 +174,12 @@ export function buildCodeComparison(
   });
   if (report.operating) {
     groups.push({
-      id: "operating", title: "VIII-2 Para. 4.16, operating", note: boltSpacingNote(report.loadsAndMoments),
+      id: "operating", title: "VIII-2 Para. 4.16, operating", note: boltSpacingNote(report.loadsAndMoments, units),
       rows: report.operating.rules.map(ruleRow),
     });
   }
   if (report.seating) groups.push({ id: "seating", title: "VIII-2 Para. 4.16, gasket seating", rows: report.seating.rules.map(ruleRow) });
+  if (design.totalBoltPreloadN > 0) groups.push(gasketGroup(design, contact));
   if (contact) {
     const sHot = design.flangeMaterial.operating.basicAllowablePa;
     const sCold = design.flangeMaterial.ambient.basicAllowablePa;
@@ -216,15 +243,17 @@ export interface QualityRow {
   label: string;
   value: string;
   target: string;
-  ok: boolean;
+  /** null: shown for information. */
+  ok: boolean | null;
 }
 
-export function meshQualityRows(mesh: FlangeTet10Mesh): QualityRow[] {
+export function meshQualityRows(mesh: FlangeTet10Mesh, refined: boolean): QualityRow[] {
   const q = mesh.qualityAudit;
   return [
     { label: "Inverted elements", value: String(q.invertedTetCount), target: "0", ok: q.invertedTetCount === 0 },
     { label: "Unmatched inner faces", value: String(q.nonConformingInteriorFaceCount), target: "0", ok: q.nonConformingInteriorFaceCount === 0 },
-    { label: "Lowest scaled Jacobian", value: q.minScaledJacobian.toFixed(3), target: "> 0.01", ok: q.minScaledJacobian > 0.01 },
+    // Elements at the refined places are long around the flange on purpose, which this number counts as poor.
+    { label: "Lowest scaled Jacobian", value: q.minScaledJacobian.toFixed(4), target: refined ? "> 0" : "> 0.01", ok: refined && q.minScaledJacobian > 0 ? null : q.minScaledJacobian > 0.01 },
     { label: "Load and support faces", value: q.allRequiredRegionsNonEmpty ? "all found" : "missing", target: "all found", ok: q.allRequiredRegionsNonEmpty },
     ...(q.swGapVerifiedUnfused === null
       ? []
@@ -241,18 +270,23 @@ export function solutionQualityRows(step: FlangeContactStepResult): QualityRow[]
   ];
 }
 
+/** Share of a limit used. */
+export const percent = (use: number | null): string =>
+  use === null || Number.isNaN(use) ? "—" : use > 9.99 ? "> 999%" : `${(use * 100).toFixed(0)}%`;
+
 const csvCell = (v: string | number | null) => {
   const text = v === null ? "" : String(v);
   return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
 
-export function comparisonToCsv(groups: ComparisonGroup[]): string {
+export function comparisonToCsv(groups: ComparisonGroup[], units: FlangeUnits = "metric"): string {
+  const number = (v: number | null, unit: string) => (v === null ? "" : toShown(v, unit, units).toPrecision(5));
   const lines = [["Group", "Check", "Basis", "Calculated", "Limit", "Limit type", "Unit", "Utilization", "Result"]];
   for (const g of groups) {
     for (const r of g.rows) {
       lines.push([
-        g.title, r.label, r.basis, r.calculated === null ? "" : r.calculated.toPrecision(5), r.limit === null ? "" : r.limit.toPrecision(5),
-        r.limitKind, r.unit, r.utilization === null ? "" : r.utilization.toFixed(4), r.status,
+        g.title, r.label, r.basis, number(r.calculated, r.unit), number(r.limit, r.unit),
+        r.limitKind, unitName(r.unit, units), r.utilization === null ? "" : r.utilization.toFixed(4), r.status,
       ]);
     }
   }

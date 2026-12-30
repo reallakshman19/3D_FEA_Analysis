@@ -506,3 +506,5 @@ mod wave11_balance_tests;
 mod reference_replay;
 #[cfg(test)]
 mod shell_point_moment_tests;
+#[cfg(test)]
+mod flange_benchmarks;

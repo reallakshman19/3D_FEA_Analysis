@@ -121,8 +121,21 @@ describe("calculation report", () => {
     expect(html).toContain("Not a standard flange");
     expect(html).toContain("A corrosion allowance of 1.5 mm is already taken off");
     expect(html).toContain("TEMA Table D-5");
-    expect(html).toContain("Neither the formulas of Para. 4.16 nor the 3D model include the bolt holes");
+    expect(html).toContain("The formulas of Para. 4.16 leave out the bolt holes");
     expect(html).not.toContain("pressure-temperature rating");
+  });
+
+  it("shows US units, the load cases and the largest pressures", async () => {
+    store().setUnits("us");
+    store().setLoadCases([
+      { id: 1, name: "Start-up", pressureMpa: 1, temperatureC: 20, axialForceKn: 0, bendingMomentKnm: 0 },
+      { id: 2, name: "Upset", pressureMpa: 9, temperatureC: 100, axialForceKn: 10, bendingMomentKnm: 0 },
+    ]);
+    const { html } = await buildCatalogReport(actions);
+    for (const text of ["145 psi", "68 °F", "Start-up", "Upset", "Largest allowable pressure", "Gasket tightness and crushing", "Units are N, mm and MPa in this section"]) {
+      expect(html).toContain(text);
+    }
+    expect(html).not.toMatch(/NaN|undefined|Infinity/);
   });
 
   it("names what is missing instead of a calculation", async () => {

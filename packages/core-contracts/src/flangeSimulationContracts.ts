@@ -338,11 +338,8 @@ export interface LafeaFlangeComparisonRow {
   lafeaAppValue: number;
   lafeaCalculixValue: number;
   rustWasm3dValue: number;
-  /** Reference model re-run without the hub fillet and bolt holes, which the 3D mesh also omits. */
-  matchedReferenceValue: number;
   asmeViii2416Value: number | null;
   pctDiffVsCalculix: number;
-  pctDiffVsMatched: number;
 }
 
 export interface LafeaFlangeBenchmarkResult {
@@ -368,8 +365,16 @@ export interface FlangeViewportArtifacts {
   meshOnly?: boolean;
 }
 
+export interface FlangeReferenceTables {
+  /** Root areas and wrench clearances. */
+  bolts: { sizeIn: string; rootAreaMm2: number; spacingIn: number; toHubIn: number; toEdgeIn: number }[];
+  ratings: { materialGroup: string; pressureClass: number; temperatureC: number; pressureBar: number }[];
+}
+
 export interface FlangeAnalysisPort {
   listCatalogFlanges(): Promise<CatalogPresetEntry[]>;
+  /** The bolt and rating tables in use, for comparison with the standards. */
+  listReferenceTables(): Promise<FlangeReferenceTables>;
   resolveCatalogFlange(req: ResolveCatalogFlangeRequest): Promise<FlangeGeometrySpec>;
   /** ASME B16.5 working pressure in Pa. Rejects outside the rated temperature range. */
   ratedWorkingPressure(pressureClass: number, materialGroup: string, temperatureC: number): Promise<number>;
@@ -416,6 +421,8 @@ export interface FlangeAnalysisPort {
 }
 
 export interface FlangeUiActions extends FlangeAnalysisPort {
+  /** One flange with its bolt holes as a STEP file, in millimetres. */
+  exportFlangeStep(spec: FlangeGeometrySpec): Promise<Uint8Array>;
   buildMeshOnlyArtifacts(mesh: FlangeTet10Mesh): FlangeViewportArtifacts;
   buildViewportArtifacts(
     mesh: FlangeTet10Mesh,

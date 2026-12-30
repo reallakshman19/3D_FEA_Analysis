@@ -33,6 +33,31 @@ const WRENCH_CLEARANCE_IN: [(&str, f64, f64, f64); 21] = [
     ("3-1/2", 7.125, 4.125, 3.25), ("3-3/4", 7.625, 4.4375, 3.5), ("4", 8.125, 4.625, 3.625),
 ];
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoltTableRow {
+    pub size_in: String,
+    pub root_area_mm2: f64,
+    /// Smallest bolt spacing, bolt to hub and bolt to edge, in.
+    pub spacing_in: f64,
+    pub to_hub_in: f64,
+    pub to_edge_in: f64,
+}
+
+/// Every bolt size with its root area and wrench clearances.
+pub fn list_bolt_table() -> Vec<BoltTableRow> {
+    WRENCH_CLEARANCE_IN
+        .iter()
+        .map(|&(size, spacing_in, to_hub_in, to_edge_in)| BoltTableRow {
+            size_in: size.into(),
+            root_area_mm2: lookup_asme_bolt_spec_si(size).map_or(0.0, |(_, area)| area * 1e6),
+            spacing_in,
+            to_hub_in,
+            to_edge_in,
+        })
+        .collect()
+}
+
 /// One bolt size the search may use, with its allowable stresses (they fall with the diameter).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]

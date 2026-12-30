@@ -10,12 +10,17 @@ import { useEffect, useState } from "react";
 import type { CatalogFormState, FlangeDimensionKey } from "../state/flangeTypes";
 import { useFlangeStore } from "../state/useFlangeStore";
 import { GASKET_PRESET_OPTIONS } from "./flangeDefaults";
-import { nearestCatalogChoice, SCHEDULE_LABELS, startingLocalSizes } from "./flangeDesign";
+import { describeMesh, nearestCatalogChoice, SCHEDULE_LABELS, startingLocalSizes, typedMeshSizes } from "./flangeDesign";
 import { BOLT_MATERIALS, FLANGE_MATERIALS, materialLabel } from "./flangeMaterialDb";
-import { Field, Group, INPUT, NumberField, SECONDARY } from "./flangeFormParts";
+import { Field, Group, INPUT, NumberField, NumberInput, SECONDARY } from "./flangeFormParts";
+import { LoadCaseForm } from "./FlangeLoadCases";
+import { show, showLength } from "./flangeUnits";
+import { refreshLoadCases } from "./flangeLoadCases";
 import {
   exportCatalogCcx,
   exportCatalogGmsh,
+  exportCatalogStep,
+  exportDataSheet,
   refreshFlangeDesign,
   runCatalogContactSolve,
   runCatalogMesh,
@@ -51,14 +56,14 @@ function MeshSize({ est, hubFillet }: { est: FlangeMeshMemoryEstimate; hubFillet
     return (
       <p role="status" className="text-[11px] text-amber-300">
         {size} That is {over} the solver takes directly, so the run will probably fail. Use larger sizes, a higher growth or a smaller model.
-        {est.resolvedSector === "singleBoltHalfSector" ? "" : " For this model, start with 3 mm at the hub corner, 0 elsewhere and growth 2."}
+        {est.resolvedSector === "singleBoltHalfSector" ? "" : " For this model, choose automatic element sizes, or turn the bolt holes off."}
         {hubFillet && est.resolvedSector !== "singleBoltHalfSector" ? " If that is still too large, turn the hub fillet off." : ""}
       </p>
     );
   }
   return (
     <p className={`text-[11px] ${est.fitsBrowserWasmBudget ? "text-slate-400" : "text-amber-300"}`}>
-      {size}{est.fitsBrowserWasmBudget ? "" : " The run can take minutes and may need more memory than the browser allows."}
+      {size}{est.resolvedSector !== "singleBoltHalfSector" && est.estimatedDofCount > 40_000 ? " This is half a flange: expect one to two minutes." : ""}{est.fitsBrowserWasmBudget ? "" : " The run can take minutes and may need more memory than the browser allows."}
     </p>
   );
 }
@@ -66,6 +71,7 @@ function MeshSize({ est, hubFillet }: { est: FlangeMeshMemoryEstimate; hubFillet
 export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
   const s = useFlangeStore();
   const f = s.catalogForm;
+  const { units } = s;
   const d = s.design;
   const [editDimensions, setEditDimensions] = useState(false);
   const { sized } = f;
@@ -74,6 +80,10 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
   useEffect(() => {
     if (actions && s.presets.length > 0) void refreshFlangeDesign(actions);
   }, [actions, s.presets, f]);
+
+  useEffect(() => {
+    if (actions && useFlangeStore.getState().design) void refreshLoadCases(actions);
+  }, [actions, s.loadCases]);
 
   const ofType = s.presets.filter((p) => p.standard === f.standard && p.flangeType === f.flangeType);
   const sizes = Array.from(new Set(ofType.map((p) => p.npsInch)));
@@ -89,7 +99,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
       ...next,
       dimensionOverridesMm: {},
       useCustomGasket: false,
-      ...(entry && f.localRefinement ? startingLocalSizes(entry.flangeThicknessMm, s.memoryEstimate?.resolvedSector) : {}),
+      ...(entry && !f.meshAuto && f.localRefinement ? startingLocalSizes(entry.flangeThicknessMm, s.memoryEstimate?.resolvedSector) : {}),
     });
   };
   const disabled = busy || !d;
@@ -144,7 +154,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
             {FLANGE_MATERIALS.map((m) => <option key={m.id} value={m.id}>{materialLabel(m)}</option>)}
           </select>
         </Field>
-        <NumberField label="Design temperature, °C" value={f.temperatureC} step={5} onChange={(temperatureC) => s.patchCatalogForm({ temperatureC })} />
+        <NumberField label="Design temperature" unit="°C" value={f.temperatureC} step={5} onChange={(temperatureC) => s.patchCatalogForm({ temperatureC })} />
       </div>
       {!sized && <p className="text-[10px] text-slate-400">Everything below is filled in from the database. Change only what differs for your joint.</p>}
 
@@ -169,15 +179,17 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
           </label>
         )}
         <div className="grid grid-cols-2 gap-2">
-          <NumberField label="Pressure, MPa" step={0.25} disabled={f.pressureAuto}
+          <NumberField label="Pressure" unit="MPa" step={0.25} disabled={f.pressureAuto}
             value={f.pressureAuto && d ? Number((d.pressurePa / 1e6).toFixed(3)) : f.pressureMpa}
             onChange={(pressureMpa) => s.patchCatalogForm({ pressureMpa })} />
           <NumberField label="Bolt preload, % of yield" min={15} max={80} step={5} value={f.boltPreloadPctSy}
             onChange={(boltPreloadPctSy) => s.patchCatalogForm({ boltPreloadPctSy })} />
-          <NumberField label="Axial force, kN" step={5} value={f.axialForceKn} onChange={(axialForceKn) => s.patchCatalogForm({ axialForceKn })} />
-          <NumberField label="Bending moment, kN·m" step={5} value={f.bendingMomentKnm} onChange={(bendingMomentKnm) => s.patchCatalogForm({ bendingMomentKnm })} />
+          <NumberField label="Axial force" unit="kN" step={5} value={f.axialForceKn} onChange={(axialForceKn) => s.patchCatalogForm({ axialForceKn })} />
+          <NumberField label="Bending moment" unit="kN·m" step={5} value={f.bendingMomentKnm} onChange={(bendingMomentKnm) => s.patchCatalogForm({ bendingMomentKnm })} />
         </div>
       </Group>
+
+      <LoadCaseForm actions={actions} busy={busy} />
 
       <Group title={`Dimensions${d ? ` (${Object.keys(f.dimensionOverridesMm).length ? "changed" : sized ? "as designed" : "from the database"})` : ""}`}>
         {!sized && (
@@ -194,9 +206,9 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
               </select>
             </Field>
             {f.pipeWall === "typed" && (
-              <NumberField label="Wall, mm" min={1} step={0.5} value={f.pipeWallMm} onChange={(pipeWallMm) => s.patchCatalogForm({ pipeWallMm })} />
+              <NumberField label="Wall" unit="mm" min={1} step={0.5} value={f.pipeWallMm} onChange={(pipeWallMm) => s.patchCatalogForm({ pipeWallMm })} />
             )}
-            <NumberField label="Corrosion allowance, mm" min={0} max={12} step={0.5} value={f.corrosionMm} onChange={(corrosionMm) => s.patchCatalogForm({ corrosionMm })} />
+            <NumberField label="Corrosion allowance" unit="mm" min={0} max={12} step={0.5} value={f.corrosionMm} onChange={(corrosionMm) => s.patchCatalogForm({ corrosionMm })} />
           </div>
         )}
         {d && (
@@ -208,10 +220,10 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
                     <td className={`py-0.5 ${f.dimensionOverridesMm[key] === undefined ? "text-slate-400" : "text-amber-200"}`}>{label}</td>
                     <td className="w-24 py-0.5 text-right font-mono">
                       {editDimensions ? (
-                        <input type="number" step={0.1} aria-label={label} className={`${INPUT} text-right`}
+                        <NumberInput unit="mm" step={0.1} label={label} className={`${INPUT} text-right`}
                           value={f.dimensionOverridesMm[key] ?? Number((read(d.spec) * 1e3).toFixed(2))}
-                          onChange={(e) => s.patchCatalogForm({ dimensionOverridesMm: { ...f.dimensionOverridesMm, [key]: Number(e.target.value) } })} />
-                      ) : `${(read(d.spec) * 1e3).toFixed(1)} mm`}
+                          onChange={(mm) => s.patchCatalogForm({ dimensionOverridesMm: { ...f.dimensionOverridesMm, [key]: mm } })} />
+                      ) : showLength(read(d.spec), units)}
                     </td>
                   </tr>
                 ))}
@@ -253,10 +265,10 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
           </label>
         )}
         <div className="grid grid-cols-2 gap-2">
-          <NumberField label="Inside diameter, mm" step={0.5} disabled={!f.useCustomGasket}
+          <NumberField label="Inside diameter" unit="mm" step={0.5} disabled={!f.useCustomGasket}
             value={!f.useCustomGasket && d ? Number((d.gasket.gasketIdM * 1e3).toFixed(1)) : f.customGasketIdMm}
             onChange={(customGasketIdMm) => s.patchCatalogForm({ customGasketIdMm })} />
-          <NumberField label="Outside diameter, mm" step={0.5} disabled={!f.useCustomGasket}
+          <NumberField label="Outside diameter" unit="mm" step={0.5} disabled={!f.useCustomGasket}
             value={!f.useCustomGasket && d ? Number((d.gasket.gasketOdM * 1e3).toFixed(1)) : f.customGasketOdMm}
             onChange={(customGasketOdMm) => s.patchCatalogForm({ customGasketOdMm })} />
         </div>
@@ -267,10 +279,28 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
         </Field>
         {d && s.viii2Report?.pcc1AssemblyPreload && (
           <p className="text-[11px] text-slate-400">
-            Target {(d.targetBoltStressPa / 1e6).toFixed(0)} MPa, {(s.viii2Report.pcc1AssemblyPreload.perBoltPreloadN / 1e3).toFixed(1)} kN per bolt,
-            about {s.viii2Report.pcc1AssemblyPreload.targetTorqueNm.toFixed(0)} N·m at nut factor 0.17.
+            Target {show(d.targetBoltStressPa / 1e6, "MPa", units, 0)}, {show(s.viii2Report.pcc1AssemblyPreload.perBoltPreloadN / 1e3, "kN", units)} per bolt,
+            about {show(s.viii2Report.pcc1AssemblyPreload.targetTorqueNm, "N·m", units, 0)} at nut factor 0.17.
           </p>
         )}
+        <details>
+          <summary className="cursor-pointer text-[11px] text-slate-300">Limits for tightness and crushing</summary>
+          <div className="space-y-2 pt-2">
+            <div className="grid grid-cols-2 gap-2">
+              <NumberField label="Smallest to seat" unit="MPa" min={0} step={5} value={f.gasketSeatingMinMpa} onChange={(gasketSeatingMinMpa) => s.patchCatalogForm({ gasketSeatingMinMpa })} />
+              <NumberField label="Smallest in service" unit="MPa" min={0} step={5} value={f.gasketServiceMinMpa} onChange={(gasketServiceMinMpa) => s.patchCatalogForm({ gasketServiceMinMpa })} />
+              <NumberField label="Largest (0: none)" unit="MPa" min={0} step={5} value={f.gasketMaxMpa} onChange={(gasketMaxMpa) => s.patchCatalogForm({ gasketMaxMpa })} />
+              <NumberField label="Bolt load lost later, %" min={0} max={80} step={5} value={f.relaxationPct} onChange={(relaxationPct) => s.patchCatalogForm({ relaxationPct })} />
+            </div>
+            <label className="flex items-center gap-2 text-[11px]">
+              <input type="checkbox" checked={f.gasketLimitsConfirmed} onChange={(e) => s.patchCatalogForm({ gasketLimitsConfirmed: e.target.checked })} />
+              These are the limits of my gasket&apos;s maker
+            </label>
+            <p className="text-[10px] text-amber-300">
+              The starting values are example figures quoted from ASME PCC-1, Appendix O. They are not for your gasket: type the values of its maker.
+            </p>
+          </div>
+        </details>
       </Group>
 
       <Group title="Mesh" open>
@@ -283,29 +313,46 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
               <option value="fullModel360">Full flange</option>
             </select>
           </Field>
-          <Field label="Density">
-            <select aria-label="Mesh density" value={f.density} onChange={(e) => s.patchCatalogForm({ density: e.target.value as typeof f.density })} className={INPUT}>
-              <option value="coarse">Coarse</option>
-              <option value="standard">Standard</option>
-              <option value="fine">Fine</option>
+          <Field label="Element sizes">
+            <select aria-label="Element sizes" value={f.meshAuto ? "auto" : "typed"}
+              onChange={(e) => s.patchCatalogForm(e.target.value === "auto" || !d ? { meshAuto: true } : { meshAuto: false, ...typedMeshSizes(d.meshCfg) })}
+              className={INPUT}>
+              <option value="auto">Automatic</option>
+              <option value="typed">Set by hand</option>
             </select>
           </Field>
         </div>
-        <label className="flex items-center gap-2 text-[11px]">
-          <input type="checkbox" checked={f.localRefinement}
-            onChange={(e) => s.patchCatalogForm({
-              localRefinement: e.target.checked,
-              ...(e.target.checked && d ? startingLocalSizes(d.entry?.flangeThicknessMm ?? d.spec.ringThicknessTM * 1e3, s.memoryEstimate?.resolvedSector) : {}),
-            })} />
-          Smaller elements where stress changes fast
-        </label>
-        {f.localRefinement && (
+        {f.meshAuto && d && <p className="text-[11px] text-slate-400">{describeMesh(d.meshCfg, units)}</p>}
+        {!f.meshAuto && (
+          <div className="space-y-2">
+            <Field label="Density">
+              <select aria-label="Mesh density" value={f.density} onChange={(e) => s.patchCatalogForm({ density: e.target.value as typeof f.density })} className={INPUT}>
+                <option value="coarse">Coarse</option>
+                <option value="standard">Standard</option>
+                <option value="fine">Fine</option>
+              </select>
+            </Field>
+            <label className="flex items-center gap-2 text-[11px]">
+              <input type="checkbox" checked={f.meshBoltHoles} onChange={(e) => s.patchCatalogForm({ meshBoltHoles: e.target.checked })} />
+              Model the bolt holes
+            </label>
+            <label className="flex items-center gap-2 text-[11px]">
+              <input type="checkbox" checked={f.localRefinement}
+                onChange={(e) => s.patchCatalogForm({
+                  localRefinement: e.target.checked,
+                  ...(e.target.checked && d ? startingLocalSizes(d.entry?.flangeThicknessMm ?? d.spec.ringThicknessTM * 1e3, s.memoryEstimate?.resolvedSector) : {}),
+                })} />
+              Smaller elements where stress changes fast
+            </label>
+          </div>
+        )}
+        {!f.meshAuto && f.localRefinement && (
           <div className="space-y-2 border-l border-slate-700 pl-2">
-            <p className="text-[10px] text-slate-400">Size of the first element at each place, in mm. 0 turns a place off; the smallest is 0.5.</p>
+            <p className="text-[10px] text-slate-400">Size of the first element at each place. 0 turns a place off; the smallest is {showLength(0.0005, units)}.</p>
             <div className="grid grid-cols-2 gap-2">
-              <NumberField label="Hub-to-ring corner" min={0} step={0.5} value={f.hubCornerMm} onChange={(hubCornerMm) => s.patchCatalogForm({ hubCornerMm })} />
-              <NumberField label="Gasket edges" min={0} step={0.5} value={f.gasketEdgeMm} onChange={(gasketEdgeMm) => s.patchCatalogForm({ gasketEdgeMm })} />
-              <NumberField label="Bolt seat edges" min={0} step={0.5} value={f.boltSeatMm} onChange={(boltSeatMm) => s.patchCatalogForm({ boltSeatMm })} />
+              <NumberField label="Hub-to-ring corner" unit="mm" min={0} step={0.5} value={f.hubCornerMm} onChange={(hubCornerMm) => s.patchCatalogForm({ hubCornerMm })} />
+              <NumberField label="Gasket edges" unit="mm" min={0} step={0.5} value={f.gasketEdgeMm} onChange={(gasketEdgeMm) => s.patchCatalogForm({ gasketEdgeMm })} />
+              <NumberField label="Bolt seat edges" unit="mm" min={0} step={0.5} value={f.boltSeatMm} onChange={(boltSeatMm) => s.patchCatalogForm({ boltSeatMm })} />
               <NumberField label="Growth per element" min={1.1} max={3} step={0.1} value={f.growthRatio} onChange={(growthRatio) => s.patchCatalogForm({ growthRatio })} />
             </div>
             {f.flangeType === "weldNeck" && (
@@ -316,7 +363,7 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
                 </label>
                 {f.meshHubFillet && d && (
                   <>
-                    <NumberField label="Hub fillet radius, mm" min={0.5} step={0.5}
+                    <NumberField label="Hub fillet radius" unit="mm" min={0.5} step={0.5}
                       value={f.dimensionOverridesMm.hubFillet ?? Number((d.spec.hubFilletRadiusM * 1e3).toFixed(2))}
                       onChange={(hubFillet) => s.patchCatalogForm({ dimensionOverridesMm: { ...f.dimensionOverridesMm, hubFillet } })} />
                     {f.dimensionOverridesMm.hubFillet === undefined && (
@@ -345,6 +392,14 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
           Check the mesh
         </button>
         <div className="grid grid-cols-2 gap-1.5">
+          <button type="button" disabled={disabled} onClick={() => actions && void exportCatalogStep(actions)}
+            title="One flange with its bolt holes, for CAD" className={SECONDARY}>
+            CAD solid (.step)
+          </button>
+          <button type="button" disabled={disabled} onClick={() => actions && void exportDataSheet(actions)}
+            title="Every dimension, rating, allowable stress and rule taken from a standard, with a column for the value in your own copy" className={SECONDARY}>
+            Values to check (.csv)
+          </button>
           <button type="button" disabled={disabled} onClick={() => actions && void exportCatalogCcx(actions, "limitLoadPara523")} className={SECONDARY}>
             CalculiX deck (.inp)
           </button>

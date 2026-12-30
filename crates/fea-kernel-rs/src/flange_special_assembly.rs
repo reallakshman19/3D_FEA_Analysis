@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::f64::consts::PI;
 use std::fmt::Write as _;
 
@@ -14,7 +14,7 @@ use crate::flange_ccx_export::{
     Annex3dPlasticitySpec, AsmePart5CollapseMethod, CcxSpringWriter,
 };
 use crate::flange_contact::{
-    add_region_normal_pressure, compute_curved_tri6_area, extrapolate_hammer_gp_stresses_to_tet10,
+    add_region_normal_pressure, compute_tri6_nodal_areas, extrapolate_hammer_gp_stresses_to_tet10,
     GasketContactLaw, GasketContactSummary, SymmetryFrame, ZzMeshErrorAudit,
 };
 use crate::flange_mesh::{FlangeNamedRegion, FlangeTet10Mesh, WETTED_FACE_REGION};
@@ -366,28 +366,10 @@ fn find_reg<'a>(
         .ok_or_else(|| SpecialAssemblyError::MissingRegion(name.into(), label.into()))
 }
 
-fn tri6_areas(coords: &[f64], reg: &FlangeNamedRegion) -> (Vec<(usize, f64)>, f64) {
-    let mut map: BTreeMap<usize, f64> = BTreeMap::new();
-    let mut total = 0.0;
-    for fi in 0..(reg.tri6_indices.len() / 6) {
-        let b = fi * 6;
-        let mut n = [0usize; 6];
-        let mut pts = [[0.0; 3]; 6];
-        for k in 0..6 {
-            let id = reg.tri6_indices[b + k] as usize;
-            n[k] = id;
-            pts[k] = [coords[id * 3], coords[id * 3 + 1], coords[id * 3 + 2]];
-        }
-        let area = compute_curved_tri6_area(&pts);
-        total += area;
-        for &cid in &n[0..3] {
-            *map.entry(cid).or_insert(0.0) += area / 12.0;
-        }
-        for &mid in &n[3..6] {
-            *map.entry(mid).or_insert(0.0) += area / 4.0;
-        }
-    }
-    (map.into_iter().collect(), total)
+/// Gasket thickness that a gasket spring stands for. Between two flanges it is the whole gasket. One
+/// flange alone is pressed against the middle of the gasket and squeezes half of it.
+fn gasket_depth_m(law: &GasketContactLaw, two_flanges: bool) -> f64 {
+    if two_flanges { law.thickness_m } else { 0.5 * law.thickness_m }
 }
 
 /// Pairs each interface node on Body A `(r, theta)` with its nearest counterpart on Body B
@@ -445,7 +427,7 @@ fn add_end_thrust_for_body(
     let Some(reg) = mesh.named_regions.iter().find(|r| r.name == "pipe_cut_face") else {
         return;
     };
-    let (nodes, area) = tri6_areas(&mesh.node_coords_f64, reg);
+    let (nodes, area) = compute_tri6_nodal_areas(&mesh.node_coords_f64, reg);
     if area <= 1e-12 {
         return;
     }
@@ -704,7 +686,7 @@ pub fn solve_special_flange_assembly(
     let mut node_rot_cs = vec![[1.0, 0.0]; total_nodes];
     let mut fixed_local_dof = vec![false; total_dofs];
     for (mesh, offset) in std::iter::once((body_a, 0)).chain(body_b_mating.map(|b| (b, n_nodes_a))) {
-        let gasket = tri6_areas(&mesh.node_coords_f64, find_reg(mesh, "gasket_contact_band", "flange")?).0;
+        let gasket = compute_tri6_nodal_areas(&mesh.node_coords_f64, find_reg(mesh, "gasket_contact_band", "flange")?).0;
         let frame = SymmetryFrame::build(mesh, &gasket)
             .map_err(|e| SpecialAssemblyError::InvalidInput(e.to_string()))?;
         let n = frame.node_rot_cs.len();
@@ -715,15 +697,15 @@ pub fn solve_special_flange_assembly(
     // Extract contact & bolt regions
     let gasket_a_reg = find_reg(body_a, "gasket_contact_band", "Body A")?;
     let bolt_a_reg = find_reg(body_a, "bolt_bearing_spots", "Body A")?;
-    let (gasket_a_nodes, total_gasket_area) = tri6_areas(&body_a.node_coords_f64, gasket_a_reg);
-    let (bolt_a_nodes, total_bolt_area_a) = tri6_areas(&body_a.node_coords_f64, bolt_a_reg);
+    let (gasket_a_nodes, total_gasket_area) = compute_tri6_nodal_areas(&body_a.node_coords_f64, gasket_a_reg);
+    let (bolt_a_nodes, total_bolt_area_a) = compute_tri6_nodal_areas(&body_a.node_coords_f64, bolt_a_reg);
 
     let gasket_b_nodes = match body_b_mating {
-        Some(b) => Some(tri6_areas(&b.node_coords_f64, find_reg(b, "gasket_contact_band", "Body B")?).0),
+        Some(b) => Some(compute_tri6_nodal_areas(&b.node_coords_f64, find_reg(b, "gasket_contact_band", "Body B")?).0),
         None => None,
     };
     let bolt_b_nodes = match body_b_mating {
-        Some(b) => Some(tri6_areas(&b.node_coords_f64, find_reg(b, "bolt_bearing_spots", "Body B")?).0),
+        Some(b) => Some(compute_tri6_nodal_areas(&b.node_coords_f64, find_reg(b, "bolt_bearing_spots", "Body B")?).0),
         None => None,
     };
 
@@ -745,12 +727,12 @@ pub fn solve_special_flange_assembly(
     // Optional Outer-Ring Metal-to-Metal Contact (MMC) node pairs
     let (mmc_pairs, total_mmc_area) = if config.outer_mmc.enabled {
         if let Some(mmc_a_reg) = body_a.named_regions.iter().find(|r| r.name == "outer_mmc_contact_face") {
-            let (mmc_a_nodes, area_m) = tri6_areas(&body_a.node_coords_f64, mmc_a_reg);
+            let (mmc_a_nodes, area_m) = compute_tri6_nodal_areas(&body_a.node_coords_f64, mmc_a_reg);
             let mmc_b_nodes = body_b_mating.and_then(|b| {
                 b.named_regions
                     .iter()
                     .find(|r| r.name == "outer_mmc_contact_face")
-                    .map(|r| tri6_areas(&b.node_coords_f64, r).0)
+                    .map(|r| compute_tri6_nodal_areas(&b.node_coords_f64, r).0)
             });
             (
                 pair_interface_nodes(body_a, &mmc_a_nodes, body_b_mating, mmc_b_nodes.as_deref(), n_nodes_a),
@@ -865,7 +847,8 @@ pub fn solve_special_flange_assembly(
     let k_bolt_sector =
         (config.bolt_youngs_modulus_pa * total_bolt_area_full * sec_frac) / config.effective_bolt_length_m;
     let f_pre_sector = config.total_bolt_preload_n * sec_frac;
-    let k_load = config.gasket_law.loading_modulus_pa / config.gasket_law.thickness_m;
+    let gasket_depth_m = gasket_depth_m(&config.gasket_law, is_two_body);
+    let k_load = config.gasket_law.loading_modulus_pa / gasket_depth_m;
     let k_mmc = config.outer_mmc.contact_stiffness_pa_per_m;
     let g_mmc_init = config.outer_mmc.initial_gap_m.max(0.0);
     let max_iter = config.max_contact_iterations.unwrap_or(25).max(3);
@@ -961,7 +944,7 @@ pub fn solve_special_flange_assembly(
         g_max[i] = cl;
         sig_g1[i] = k_load * cl;
         let e_un = config.gasket_law.effective_unloading_modulus_pa(sig_g1[i]);
-        let k_un = e_un / config.gasket_law.thickness_m;
+        let k_un = e_un / gasket_depth_m;
         k_un_node[i] = k_un;
         g_lift[i] = cl * (1.0 - k_load / k_un);
     }
@@ -1357,7 +1340,7 @@ pub fn export_special_assembly_calculix_deck(
 
     // Contact and bolt node pairs, paired exactly as in the kernel
     let region_nodes = |mesh: &FlangeTet10Mesh, name: &str| -> Result<Vec<(usize, f64)>, SpecialAssemblyError> {
-        Ok(tri6_areas(&mesh.node_coords_f64, find_reg(mesh, name, "flange")?).0)
+        Ok(compute_tri6_nodal_areas(&mesh.node_coords_f64, find_reg(mesh, name, "flange")?).0)
     };
     let pairs_for = |name: &str| -> Result<Vec<(usize, Option<usize>, f64)>, SpecialAssemblyError> {
         let a = region_nodes(body_a, name)?;
@@ -1371,7 +1354,8 @@ pub fn export_special_assembly_calculix_deck(
     let mmc_pairs = if has_mmc { pairs_for("outer_mmc_contact_face")? } else { Vec::new() };
 
     let mut springs = CcxSpringWriter::new(total_nodes, total_tets);
-    let k_gasket = config.gasket_law.loading_modulus_pa / config.gasket_law.thickness_m;
+    let k_gasket =
+        config.gasket_law.loading_modulus_pa / gasket_depth_m(&config.gasket_law, body_b_mating.is_some());
     for &(a, b, area) in &gasket_pairs {
         springs.add_compression_only("E_GASKET", a, b, k_gasket * area, 0.0);
     }
@@ -1593,6 +1577,52 @@ mod tests {
     }
 
     #[test]
+    fn two_equal_flanges_match_one_flange_on_the_symmetry_plane() {
+        let spec = resolve_catalog_flange(
+            FlangeStandard::AsmeB165Ed2020, FlangeType::WeldNeck, "4", 300, PipeSchedule::Sch40Std, None,
+        )
+        .unwrap();
+        let body_a = generate_flange_tet10_mesh(&FlangeMeshConfig {
+            geometry: spec.clone(),
+            gasket: None,
+            sector_mode: FlangeSectorMode::SingleBoltHalfSector,
+            load_hint: FlangeLoadSymmetryHint::default(),
+            density: FlangeMeshDensity::Coarse,
+            pipe_stub_length_m: None,
+            wasm_memory_budget_bytes: None,
+            local_refinement: None,
+            mesh_bolt_holes: false,
+        })
+        .unwrap();
+        let body_b = mirror_flange_mesh_to_mating_side(&body_a);
+        let half_bolt_m = spec.ring_thickness_t_m + 0.004;
+        let config = |bolt_length_m: f64| SpecialFlangeAssemblyConfig {
+            body_a_youngs_modulus_pa: 200.0e9,
+            body_a_poissons_ratio: 0.3,
+            body_b_youngs_modulus_pa: None,
+            body_b_poissons_ratio: None,
+            bolt_youngs_modulus_pa: 200.0e9,
+            bolt_count: spec.bolt_count,
+            single_bolt_root_area_m2: spec.single_bolt_root_area_m2,
+            effective_bolt_length_m: bolt_length_m,
+            total_bolt_preload_n: 360_000.0,
+            internal_pressure_pa: 4.0e6,
+            external_axial_force_n: 0.0,
+            gasket_law: GasketContactLaw::spiral_wound_graphite_default(),
+            outer_mmc: OuterRingMmcSpec { enabled: false, initial_gap_m: 1.0, contact_stiffness_pa_per_m: 5.0e13 },
+            thermal: None,
+            max_contact_iterations: Some(25),
+        };
+        let pair = solve_special_flange_assembly(&body_a, Some(&body_b), &config(2.0 * half_bolt_m)).unwrap();
+        let one = solve_special_flange_assembly(&body_a, None, &config(half_bolt_m)).unwrap();
+        let same = |a: f64, b: f64, what: &str| assert!((a / b - 1.0).abs() < 2e-3, "{what}: pair {a}, one {b}");
+        let (p, o) = (&pair.step2_operating, &one.step2_operating);
+        same(p.full_360_bolt_load_n, o.full_360_bolt_load_n, "bolt load");
+        same(p.body_a_max_von_mises_pa, o.body_a_max_von_mises_pa, "highest stress");
+        same(p.gasket.max_contact_pressure_pa, o.gasket.max_contact_pressure_pa, "gasket pressure");
+    }
+
+    #[test]
     fn asymmetric_two_body_wn_flange_to_blind_cover_assembly_solves_and_exports_ccx() {
         let wn_spec = resolve_catalog_flange(
             FlangeStandard::AsmeB165Ed2020,
@@ -1622,6 +1652,7 @@ mod tests {
             pipe_stub_length_m: None,
             wasm_memory_budget_bytes: None,
             local_refinement: None,
+            mesh_bolt_holes: false,
         })
         .unwrap();
 

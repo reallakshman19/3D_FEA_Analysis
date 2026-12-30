@@ -119,8 +119,8 @@ describe("taking a designed flange further", () => {
     expect(design.boltSizeIn).toBe(best.boltSizeIn);
     expect(report.overallVerdict.status).toBe("pass");
     const groups = buildCodeComparison(design, report, null);
-    expect(groups.map((g) => g.id)).toEqual(["operating", "seating"]);
-    expect(Math.max(...groups.flatMap((g) => g.rows.map((r) => r.utilization ?? 9)))).toBeLessThanOrEqual(best.utilization + 1e-9);
+    expect(groups.map((g) => g.id)).toEqual(["operating", "seating", "gasket"]);
+    expect(Math.max(...groups.filter((g) => g.id !== "gasket").flatMap((g) => g.rows.map((r) => r.utilization ?? 9)))).toBeLessThanOrEqual(best.utilization + 1e-9);
     expect(store().catalogForm.boltPreloadPctSy).toBe(50);
 
     // A typed dimension changes the designed flange too.

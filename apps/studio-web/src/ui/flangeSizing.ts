@@ -208,7 +208,7 @@ export function openSizedFlange(outcome: SizingOutcome, candidate: FlangeSizingC
     customGasketOdMm: outcome.gasketOdMm,
     boltPreloadPctSy: form.tighteningPctSy || current.boltPreloadPctSy,
     dimensionOverridesMm: {},
-    localRefinement: false,
+    meshAuto: true,
   });
   setSubMode("catalog");
 }
@@ -222,7 +222,7 @@ export function openStandardFlange(outcome: SizingOutcome, match: StandardFlange
     pipeWallMm: Number((outcome.pipeWallM / MM).toFixed(2)),
     boltPreloadPctSy: outcome.form.tighteningPctSy || current.boltPreloadPctSy,
     sectorMode: current.sectorMode,
-    density: current.density,
+    meshAuto: true,
   });
   setSubMode("catalog");
 }

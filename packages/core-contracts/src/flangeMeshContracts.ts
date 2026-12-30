@@ -62,6 +62,8 @@ export interface FlangeMeshConfig {
   pipeStubLengthM: number | null;
   wasmMemoryBudgetBytes: number | null;
   localRefinement?: LocalMeshRefinement | null;
+  /** Cuts the bolt holes out of the ring and loads it at the nut seats. */
+  meshBoltHoles?: boolean;
 }
 
 export type SclClassification = "primaryMembraneBending" | "localNotchPeakOnly";

@@ -90,8 +90,8 @@ export function formatMpa(pa: number | null | undefined, digits = 2): string {
   return `${(pa / 1e6).toFixed(digits)} MPa`;
 }
 
-export function downloadTextFile(filename: string, content: string, type = "text/plain"): void {
-  const blob = new Blob([content], { type: `${type};charset=utf-8` });
+export function downloadTextFile(filename: string, content: string | Uint8Array, type = "text/plain"): void {
+  const blob = new Blob([content as BlobPart], { type: typeof content === "string" ? `${type};charset=utf-8` : type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
