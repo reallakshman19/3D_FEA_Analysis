@@ -5,11 +5,11 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::flange_contact::{
-    add_pipe_cut_face_loads, compute_tri6_nodal_areas, gasket_points, half_bolt_length_m, FlangeContactError,
-    FlangeContactStudyConfig, GasketContactLaw, SymmetryFrame,
+    add_pipe_cut_face_loads, check_blind_cover, compute_tri6_nodal_areas, cover_seat_nodes, gasket_points, modelled_bolt_length_m,
+    modelled_gasket_depth_m, FlangeContactError, FlangeContactStudyConfig, GasketContactLaw, SymmetryFrame,
 };
 use crate::flange_db::FlangeGeometrySpec;
-use crate::flange_mesh::{FlangeTet10Mesh, WETTED_FACE_REGION};
+use crate::flange_mesh::{FlangeTet10Mesh, COVER_WETTED_REGION, WETTED_FACE_REGION};
 
 /// Exact node permutation from Gmsh Tet10 (`8=(2,3), 9=(1,3)`) to CalculiX/Abaqus C3D10 (`8=(1,3), 9=(2,3)`).
 pub const GMSH_TO_CCX_C3D10_PERM: [usize; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 9, 8];
@@ -220,27 +220,30 @@ pub fn export_flange_calculix_deck(
     write_mesh_c3d10(&mut out, "E_FLANGE", mesh, 0, 0);
 
     let mut springs = CcxSpringWriter::new(n_nodes, n_tets);
-    // One flange against the middle of the gasket: it squeezes half the gasket thickness.
-    let gasket_depth_m = 0.5 * config.gasket_law.thickness_m;
+    let gasket_depth_m = modelled_gasket_depth_m(&config.geometry, &config.gasket_law);
     let k_gasket = config.gasket_law.loading_modulus_pa / gasket_depth_m;
     for p in &gasket {
         let node = if let [(node, _)] = p.terms[..] { node } else { springs.add_combined_node(&p.terms) };
         springs.add_compression_only("E_GASKET", node, None, k_gasket * p.area_m2, 0.0);
     }
-    let bolt_half_length = half_bolt_length_m(&config.geometry, &config.gasket_law);
+    let bolt_length = modelled_bolt_length_m(&config.geometry, &config.gasket_law);
+    let cover_seats = cover_seat_nodes(mesh, &bolt_nodes).map_err(|e| FlangeCcxError::InvalidConfig(e.to_string()))?;
     let bolt_root_area = config.geometry.bolt_count as f64 * config.geometry.single_bolt_root_area_m2 * sec_frac;
-    let k_bolt = config.bolt_youngs_modulus_pa * bolt_root_area / bolt_half_length.max(1e-4);
+    let k_bolt = config.bolt_youngs_modulus_pa * bolt_root_area / bolt_length.max(1e-4);
     let f_pre = config.total_bolt_preload_n * sec_frac;
-    for &(node, area) in &bolt_nodes {
+    for (i, &(node, area)) in bolt_nodes.iter().enumerate() {
         let frac = area / bolt_area;
         let yield_n = config.bolt_yield_strength_pa * bolt_root_area * frac;
-        springs.add_bolt(node, None, k_bolt * frac, f_pre * frac, Some(yield_n));
+        springs.add_bolt(node, cover_seats.as_ref().map(|s| s[i]), k_bolt * frac, f_pre * frac, Some(yield_n));
     }
     springs.write_model(&mut out);
     let gasket_nodes: Vec<usize> = gasket.iter().map(|p| p.terms[0].0).collect();
     write_symmetry_constraints(&mut out, mesh, 0, &gasket_nodes)
         .map_err(|e| FlangeCcxError::InvalidConfig(e.to_string()))?;
     springs.write_model_boundary(&mut out);
+    if let Some(c) = &mesh.blind_cover {
+        let _ = writeln!(out, "** Keeps the joint from drifting along its axis\n*BOUNDARY\n{}, 3, 3, 0.0", c.center_node + 1);
+    }
 
     let _ = writeln!(out, "*MATERIAL, NAME=FLANGE_MAT\n*ELASTIC");
     let _ = writeln!(
@@ -281,6 +284,7 @@ pub fn export_flange_calculix_deck(
         pcg_tolerance: None,
         max_pcg_iterations: None,
     };
+    check_blind_cover(mesh, &kernel_config).map_err(|e| FlangeCcxError::InvalidConfig(e.to_string()))?;
     add_pipe_cut_face_loads(&mesh.node_coords_f64, mesh, &kernel_config, &mut pipe_loads)
         .map_err(|e| FlangeCcxError::InvalidConfig(e.to_string()))?;
     write_nodal_loads(&mut out, &pipe_loads, req_factor);
@@ -406,7 +410,7 @@ pub(crate) fn write_pressure_faces(
     };
     let mut wanted: HashMap<[u32; 3], ()> = HashMap::new();
     for region in &mesh.named_regions {
-        if region.name == "wetted_bore" || region.name == WETTED_FACE_REGION {
+        if ["wetted_bore", WETTED_FACE_REGION, COVER_WETTED_REGION].contains(&region.name.as_str()) {
             for tri in region.tri6_indices.chunks_exact(6) {
                 wanted.insert(key([tri[0], tri[1], tri[2]]), ());
             }

@@ -205,7 +205,7 @@ export function flangeMeshToViewportArtifacts(
     nodalVonMisesPaF32: Float32Array.from(step.nodalVonMisesPaF32),
     nodalSafetyFactorF32: sfArray,
     maxDisplacementM: step.maxDisplacementM,
-    maxVonMisesPa: step.maxVonMisesPa,
+    maxVonMisesPa: Math.max(step.maxVonMisesPa, step.blindCover?.maxVonMisesPa ?? 0),
     minSafetyFactor: minSf,
     reactionForceN: [0, 0, step.gasket.totalGasketReactionN],
     warnings,

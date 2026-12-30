@@ -149,6 +149,20 @@ pub struct FlangeGeometrySpec {
     pub socket_axial_gap_m: Option<f64>,
     /// Socket Weld external fillet leg size (m) (must be >= max(1.09*t_pipe, 3.2 mm)).
     pub socket_fillet_leg_m: Option<f64>,
+    /// The blind cover the flange is bolted to. `None`: the mating flange is the same flange.
+    #[serde(default)]
+    pub blind_cover: Option<BlindCoverSpec>,
+}
+
+/// A blind flange or flat cover with the outside diameter, bolting and facing of the flange it closes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts-export", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct BlindCoverSpec {
+    /// Thickness without the raised face (m).
+    pub thickness_m: f64,
+    /// Distance between the two faces when bolted up (m): the gasket, or the gap of a ring joint.
+    pub gap_m: f64,
 }
 
 /// Optional per-field overrides to customize any B16.5 or B16.47A preset.
@@ -500,6 +514,7 @@ pub fn resolve_catalog_flange_for_wall(
         socket_depth_m: sw_depth,
         socket_axial_gap_m: sw_gap,
         socket_fillet_leg_m: sw_leg,
+        blind_cover: None,
     };
 
     let asked = overrides.and_then(|ov| ov.facing);
@@ -768,6 +783,13 @@ pub fn validate_flange_geometry(spec: &FlangeGeometrySpec) -> Result<(), FlangeD
         });
     }
     ring_joint::validate(spec)?;
+    if let Some(c) = &spec.blind_cover {
+        if !(c.thickness_m >= 0.003 && c.thickness_m < spec.outside_diameter_a_m) || !(c.gap_m >= 0.0005 && c.gap_m < 0.05) {
+            return Err(FlangeDbError::InvalidGeometry {
+                reason: "The blind cover must be at least 3 mm thick and thinner than its diameter, with a gap of 0.5 to 50 mm to the flange.".into(),
+            });
+        }
+    }
     if spec.flange_type == FlangeType::SlipOn {
         let (pipe_od, length) = (spec.bore_diameter_b_m + 2.0 * spec.hub_small_g0_m, spec.raised_face_height_m + spec.ring_thickness_t_m + spec.hub_length_h_m);
         let setback = spec.socket_axial_gap_m.unwrap_or(0.0);

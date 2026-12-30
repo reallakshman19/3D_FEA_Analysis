@@ -99,7 +99,7 @@ export function stressPlot(mesh: FlangeTet10Mesh, step: FlangeContactStepResult)
   const cut: number[][] = [];
   for (let i = 0; i + 2 < tri.length; i += 3) {
     const nodes = [tri[i], tri[i + 1], tri[i + 2]];
-    if (nodes.every((k) => Math.abs(p[3 * k + 1]) < 1e-7 * reach && p[3 * k] > 0)) cut.push(nodes);
+    if (nodes.every((k) => Math.abs(p[3 * k + 1]) < 1e-7 * reach && p[3 * k] > -1e-7 * reach)) cut.push(nodes);
   }
   if (cut.length === 0) return null;
   const used = cut.flat();

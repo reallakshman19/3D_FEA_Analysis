@@ -167,6 +167,8 @@ export const INITIAL_CATALOG_FORM: CatalogFormState = {
   dimensionOverridesMm: {},
   boltCountTyped: null,
   boltSizeTyped: null,
+  matingBlind: false,
+  coverThicknessMm: null,
 };
 
 const INITIAL_DESIGN_FORM: DesignFormState = {
@@ -255,6 +257,7 @@ export function cleanCatalogForm(saved: unknown): CatalogFormState {
     sized: isSizedFlange(form.sized) ? form.sized : null,
     boltCountTyped: Number.isFinite(form.boltCountTyped) ? form.boltCountTyped : null,
     boltSizeTyped: typeof form.boltSizeTyped === "string" ? form.boltSizeTyped : null,
+    coverThicknessMm: Number.isFinite(form.coverThicknessMm) ? form.coverThicknessMm : null,
   };
 }
 

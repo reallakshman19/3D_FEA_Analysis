@@ -5,6 +5,7 @@ import { API_6A_RATING_MAX_C, materialTableRows } from "./flangeMaterialDb";
 const DIMENSIONS: [key: keyof CatalogPresetEntry, label: string, unit: string][] = [
   ["outsideDiameterMm", "Outside diameter O", "mm"],
   ["flangeThicknessMm", "Minimum thickness tf, without the raised face", "mm"],
+  ["blindThicknessMm", "Minimum thickness of the blind flange, without the raised face", "mm"],
   ["raisedFaceOdMm", "Raised face diameter R", "mm"],
   ["raisedFaceHeightMm", "Raised face height", "mm"],
   ["boltCircleMm", "Bolt circle W", "mm"],

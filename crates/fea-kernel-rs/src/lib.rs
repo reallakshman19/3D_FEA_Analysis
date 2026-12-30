@@ -510,3 +510,5 @@ mod shell_point_moment_tests;
 mod flange_benchmarks;
 #[cfg(test)]
 mod flange_ring_tests;
+#[cfg(test)]
+mod flange_cover_tests;

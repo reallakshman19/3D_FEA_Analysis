@@ -139,6 +139,23 @@ export interface FlangeMeshQualityAudit {
   allRequiredRegionsNonEmpty: boolean;
 }
 
+/** Where the blind cover is in the mesh; its nodes and elements come after those of the flange. */
+export interface BlindCoverBody {
+  firstNode: number;
+  firstTet: number;
+  frontZM: number;
+  backZM: number;
+  centerNode: number;
+}
+
+export interface BlindCoverStepResult {
+  maxVonMisesPa: number;
+  /** How far the middle bends away from the flange, against the face under the gasket. */
+  centerDeflectionM: number;
+  /** Slope of the rim; positive where it bends towards the flange. */
+  rimRotationDeg: number;
+}
+
 export interface FlangeTet10Mesh {
   flangeType: FlangeType;
   resolvedSector: ResolvedSectorMode;
@@ -151,6 +168,7 @@ export interface FlangeTet10Mesh {
   beamToSolidCoupling: BeamToSolidCouplingSpec;
   qualityAudit: FlangeMeshQualityAudit;
   memoryEstimate: FlangeMeshMemoryEstimate;
+  blindCover?: BlindCoverBody | null;
 }
 
 export interface RevolveVertexRz {

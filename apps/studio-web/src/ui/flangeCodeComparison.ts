@@ -10,6 +10,7 @@ import type {
 } from "@g3d/core-contracts";
 import type { FlangeDesign, FlangeUnits } from "../state/flangeTypes";
 import { classLabel, STANDARD_LABELS } from "./flangeDefaults";
+import { newCoverMm } from "./flangeDesign";
 import { gasketPressures, servicePressure3d, slipForces } from "./flangeGasketCheck";
 import { pipeWallCheck } from "./flangePiping";
 import { show, showLength, toShown, unitName } from "./flangeUnits";
@@ -59,18 +60,23 @@ const RULE_LABELS: [suffix: string, label: string, basis: string][] = [
   ["_SR", "SR, radial flange stress", "4.16.10, ≤ Sf"],
   ["_ST", "ST, tangential flange stress", "4.16.10, ≤ Sf"],
   ["RIGIDITY_J", "Rigidity index J", "4.16.11, ≤ 1.0"],
+  ["_COVER", "Blind cover: thickness needed", "VIII-2 4.6.2 as UG-34, ≤ its thickness"],
 ];
 
 export const ruleLabel = (ruleId: string): string => RULE_LABELS.find(([suffix]) => ruleId.endsWith(suffix))?.[1] ?? ruleId;
 
+const RULE_UNITS: Record<FlangeRuleCheckResult["quantity"], [factor: number, unit: CheckUnit]> = {
+  areaM2: [1e6, "mm²"], stressPa: [1e-6, "MPa"], lengthM: [1e3, "mm"], dimensionless: [1, ""],
+};
+
 function ruleRow(rule: FlangeRuleCheckResult): ComparisonRow {
   const [, label, basis] = RULE_LABELS.find(([suffix]) => rule.ruleId.endsWith(suffix)) ?? ["", rule.ruleId, rule.ruleCitation];
-  const factor = rule.quantity === "areaM2" ? 1e6 : rule.quantity === "stressPa" ? 1e-6 : 1;
+  const [factor, unit] = RULE_UNITS[rule.quantity];
   const scale = (v: number | null) => (v === null ? null : v * factor);
   return {
     label,
     basis,
-    unit: rule.quantity === "areaM2" ? "mm²" : rule.quantity === "stressPa" ? "MPa" : "",
+    unit,
     calculated: scale(rule.calculatedValue),
     limit: scale(rule.allowableValue),
     limitKind: "max",
@@ -91,7 +97,11 @@ const SCL_LABELS: Record<string, string> = {
   SCL_SO_FRONT_WELD_THROAT: "Weld at the pipe end, throat",
   SCL_SO_PIPE_AT_BACK_WELD: "Pipe beside the weld",
   SCL_SO_HUB_AT_RING: "Hub at the ring",
+  SCL_COVER_CENTER: "Cover at its middle",
+  SCL_COVER_AT_GASKET: "Cover inside the gasket",
+  SCL_COVER_AT_BOLTS: "Cover between gasket and bolts",
 };
+const onCover = (s: Part5SclLinearizedResult) => s.sclId.startsWith("SCL_COVER_");
 export const sclLabel = (id: string): string => SCL_LABELS[id] ?? id.replace(/^SCL_/, "").replaceAll("_", " ").toLowerCase();
 
 const linearizedMax = (s: Part5SclLinearizedResult) => Math.max(s.membranePlusBendingStartPa, s.membranePlusBendingEndPa);
@@ -109,11 +119,16 @@ function feaRows(
   const mpa = (v: number | null) => (v === null ? null : v / 1e6);
   return [
     ...step.part5SclResults
-      .filter((s) => s.classification === "primaryMembraneBending")
+      .filter((s) => s.classification === "primaryMembraneBending" && !onCover(s))
       .flatMap((s) => [
         row(`${sclLabel(s.sclId)}: membrane`, "Part 5, PL ≤ 1.5 S", "MPa", s.membraneVonMisesPa / 1e6, mpa(stressPa === null ? null : 1.5 * stressPa)),
         row(`${sclLabel(s.sclId)}: membrane + bending`, "Part 5, PL + Pb + Q ≤ 3 S", "MPa", linearizedMax(s) / 1e6, mpa(rangePa === null ? null : 3 * rangePa)),
       ]),
+    // Nothing else holds a flat cover, so its bending is primary.
+    ...step.part5SclResults.filter(onCover).flatMap((s) => [
+      row(`${sclLabel(s.sclId)}: membrane`, "Part 5, Pm ≤ S", "MPa", s.membraneVonMisesPa / 1e6, mpa(stressPa)),
+      row(`${sclLabel(s.sclId)}: membrane + bending`, "Part 5, PL + Pb ≤ 1.5 S", "MPa", linearizedMax(s) / 1e6, mpa(stressPa === null ? null : 1.5 * stressPa)),
+    ]),
     row("Load on the gasket", gasket.basis, "kN", gasket.reactionN / 1e3, gasket.requiredN === null ? null : gasket.requiredN / 1e3, "min"),
   ];
 }
@@ -173,6 +188,8 @@ export function buildCodeComparison(
     title: `${STANDARD_LABELS[design.entry.standard].replace(/^ASME | Series A$/g, "")} pressure-temperature rating`,
     note: "reason" in pt
       ? pt.reason
+      : (newCoverMm(design) ?? Infinity) < design.entry.blindThicknessMm - 0.01
+        ? "This is the rating of the flange only. The cover is thinner than the standard blind flange, so the check of its thickness below decides."
       : pipingLoads
         ? `${api ? "API publishes load charts for its flanges (TR 6AF, 6AF1 and 6AF2), which are not in this app. " : ""}The equivalent pressure of the axial force and the bending moment is a conservative estimate; shear and torsion are not in it. A joint above the rating can still pass the 4.16 check.`
         : undefined,
