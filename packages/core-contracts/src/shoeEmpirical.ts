@@ -1,3 +1,4 @@
+import {reducedWall} from "./shoePressure";
 /** Bounded Kellogg 3810 line-load and Blodgett rectangular footprint screening.
  * Units mm, N, MPa. No code or weld-detail qualification is implied. */
 export type ShoeHandPlate={kind:"web"|"gusset";x:number;z:number;length:number;thickness:number;bothFaces?:boolean};
@@ -40,8 +41,6 @@ export function kelloggLineStress(f:{fL:number;fC:number;fA:number},R:number,t:n
  const shape=Math.sqrt(R)/t**1.5,k=thermal?1:1.5;
  return {SL:1.17*(f.fL+1.5*f.fA)*shape+P*R/(2*T),SC:(f.fL===0&&f.fC===0?1.75*f.fA:1.17*(Math.hypot(f.fL,k*f.fC)+1.5*f.fA))*shape+P*R/T};
 }
-/** Pipe wall left for strength: nominal less mill under-tolerance, less corrosion. */
-export const reducedWall=(nominal:number,millTolerancePct:number,corrosion:number)=>nominal*(1-millTolerancePct/100)-corrosion;
 export function calculateShoeHand(i:ShoeHandInput){
  const ML=i.ML??0,MC=i.MC??0,MT=i.MT??0;
  if(!i.plates.length||i.plates.length>30||i.plates.some(p=>![p.x,p.z,p.length,p.thickness].every(Number.isFinite)||!(p.length>0&&p.thickness>0)))throw Error("Each plate needs explicit finite geometry.");

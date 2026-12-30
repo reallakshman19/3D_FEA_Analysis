@@ -2,7 +2,7 @@ import {shoePhysicalGussetStation} from "@g3d/core-contracts";
 import {describe,it,expect} from "vitest";
 import {buildPvSolidNodes,makeDefaultPvSpec} from "../src/ui/pvPipingBuilder";
 import {shoeMeshProfile} from "../src/app/shoeMeshProfile";
-import {shoeSetup} from "../src/ui/ShoeStudyPanel";
+import {shoeSetup} from "../src/ui/shoeSetup";
 import {shoeShellMesh,shoePlateLevels} from "../../../packages/mesher-gmsh/src/shoeShellMesh";
 describe("Source type E shoe authored geometry and conforming shell",()=>{
  it("constructs joined CAD carrier pad and three plates",()=>{

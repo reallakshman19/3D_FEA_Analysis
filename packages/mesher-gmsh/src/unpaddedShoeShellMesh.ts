@@ -2,6 +2,8 @@ import {PAD_WELD,shoePlates,shoePad,shoePlateBounds,shoeWeldLeg,type FeaMeshSett
 import {projectCylinderZones,addSpanKeys,spanSize} from "./structuredZoneSizing";
 import {inspectShellTopology} from "./shellTopology";
 import {shoePlateLevels} from "./shoeShellMesh";
+/** Element size around a free plate end as a share of the size at the shoe, on a wall without a pad. */
+const END_SHARE=.4;
 /** Connected carrier/plate midsurfaces of a shoe layout. Plates share exact x/chord
  * stations at every intersection; one common vertical level grid. A pad thickens
  * the carrier wall on its midsurface, as the qualified type E pad shell does. */
@@ -16,9 +18,16 @@ export function unpaddedShoeShellMesh(p:ShoeMeshProfile,s:FeaMeshSettings):Volum
  const zones=projectCylinderZones(s.refinementZones??[],p.origin,p.axis,p.up,p.transverse,R,L,true);
  const reach=pad?padLeg+2*t:d.weldLegM+2*t;
  if(pad&&!(padX+reach<xc&&padS+reach<seam))throw Error("Shoe pad leaves no pipe wall to mesh around it.");
- const xKeys=[0,L,xc],sKeys=[-seam,seam,0];
+ const xKeys=[0,L,xc],sKeys=[-seam,seam,0],xEnds:number[]=[],sEnds:number[]=[];
+ // Stress climbs steeply around a free plate end, so an explicit junction size also makes the grid finer there.
+ const zone=d.weldLegM+1.2*wall,atEnd=Math.min(fine,END_SHARE*fine*wall/t);
  // Reading points for weld-toe stress sit 0.4 and 1.0 wall beyond each toe.
  if(pad)for(const f of [0,padLeg+.4*t,padLeg+t])for(const s of [-1,1]){xKeys.push(xc+s*(padX+f));sKeys.push(s*(padS+f));}
+ if(s.localJunctionElementSizeM!==undefined)for(const a of plates)for(const s of [-1,1]){
+  const web=a.kind==="web",x=a.xM+(web?s*a.lengthM/2:0),z=a.zM+(web?0:s*a.lengthM/2);
+  if(plates.some(o=>o!==a&&Math.abs(x-o.xM)<=(o.kind==="web"?o.lengthM/2:0)+1e-6&&Math.abs(z-o.zM)<=(o.kind==="web"?0:o.lengthM/2)+1e-6))continue;
+  xEnds.push(xc+x);sEnds.push(arc(z));for(const f of [-1,1]){xKeys.push(xc+x+f*zone);sKeys.push(arc(z)+f*zone);}
+ }
  for(const a of plates){
   const leg=shoeWeldLeg(d,`${a.id}-base`);
   if(a.kind==="web"){
@@ -33,7 +42,7 @@ export function unpaddedShoeShellMesh(p:ShoeMeshProfile,s:FeaMeshSettings):Volum
    for(const offset of [a.thicknessM/2+leg+.4*wall,a.thicknessM/2+leg+wall])xKeys.push(xc+a.xM-offset,xc+a.xM+offset);
   }
  }
- const grid=(keys:number[],fineRange:[number,number],angular:boolean)=>{const spans=angular?zones.arc:zones.axial,vals=addSpanKeys(keys,spans),out:number[]=[];for(let i=0;i<vals.length-1;i++){const a=vals[i],b=vals[i+1],mid=(a+b)/2,h=spanSize(spans,mid,mid>=fineRange[0]&&mid<=fineRange[1]?fine:coarse),n=Math.max(1,Math.ceil((b-a)/h));for(let j=0;j<n;j++)out.push(a+(b-a)*j/n);}out.push(vals.at(-1)!);return out;};
+ const grid=(keys:number[],fineRange:[number,number],angular:boolean)=>{const spans=angular?zones.arc:zones.axial,vals=addSpanKeys(keys,spans),out:number[]=[];for(let i=0;i<vals.length-1;i++){const a=vals[i],b=vals[i+1],mid=(a+b)/2,h=spanSize(spans,mid,(angular?sEnds:xEnds).some(e=>Math.abs(mid-e)<zone)?atEnd:mid>=fineRange[0]&&mid<=fineRange[1]?fine:coarse),n=Math.max(1,Math.ceil((b-a)/h));for(let j=0;j<n;j++)out.push(a+(b-a)*j/n);}out.push(vals.at(-1)!);return out;};
  const unique=(keys:number[],lo:number,hi:number)=>[...new Set(keys.filter(v=>v>=lo&&v<=hi))].sort((a,b)=>a-b);
  const xs=grid(unique(xKeys,0,L),[Math.max(0,xc+Math.min(b.xMin,-padX)-reach),Math.min(L,xc+Math.max(b.xMax,padX)+reach)],false);
  const ss=grid(unique(sKeys,-seam,seam),[Math.max(-seam,Math.min(arc(b.zMin),-padS)-reach),Math.min(seam,Math.max(arc(b.zMax),padS)+reach)],true);

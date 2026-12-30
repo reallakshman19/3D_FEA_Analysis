@@ -9,10 +9,12 @@ import {sampleUnpaddedShoeStress} from "../src/app/unpaddedShoeStress";
 import {buildPvSolidNodes,makeDefaultPvSpec} from "../src/ui/pvPipingBuilder";
 import {chooseShoeLayout,setShoeBeads,setShoeCounts,setShoePad,setShoeWeld} from "../src/ui/shoePartsEdit";
 import {editedShoeParts} from "../src/ui/shoeGeometryMatch";
-import {shoeSetup,shoeStressMesh} from "../src/ui/ShoeStudyPanel";
+import {shoeSetup} from "../src/ui/shoeSetup";
+import {shoeStressMesh} from "../src/ui/shoeStressMesh";
+import {SHOE_STARTERS} from "../src/ui/shoeStarters";
 import {unpaddedShoeShellMesh} from "../../../packages/mesher-gmsh/src/unpaddedShoeShellMesh";
 import {shoeShellMesh} from "../../../packages/mesher-gmsh/src/shoeShellMesh";
-import {configureShoeField,shoeRefinement} from "../../../packages/mesher-gmsh/src/shoeMeshField";
+import {configureShoeField,shoeEndBalls,shoeWeldBalls} from "../../../packages/mesher-gmsh/src/shoeMeshField";
 
 const carrier:ShoeCarrier={outerRadiusM:.136525,wallM:.00927,lengthM:.95},steel={youngsModulusPa:200e9,poissonsRatio:.3};
 const two=(pad:boolean)=>setShoePad(chooseShoeLayout(defaultShoe(),"two-webs"),pad);
@@ -107,16 +109,27 @@ describe("Weld stress stations on a pad",()=>{
 
 describe("Tet10 refinement at the welds",()=>{
  it("covers every weld toe and its stress reading points, wherever the shoe is placed",()=>{
-  const p=profile(two(true)),{centres,radiusM}=shoeRefinement(p,.012),near=(q:number[])=>Math.min(...centres.map(c=>Math.hypot(...c.map((v,k)=>v-q[k]))));
-  for(const j of shoeJoints(two(true),carrier).filter(j=>j.id===PAD_WELD||j.id.endsWith("-base")))for(const l of j.lines)for(const q of l)expect(near(q)).toBeLessThan(.4*radiusM);
+  const p=profile(two(true)),balls=shoeWeldBalls(p,.012),near=(q:number[],room:number)=>Math.min(...balls.map(b=>Math.hypot(...b.centre.map((v,k)=>v-q[k]))/b.radiusM))/room;
+  for(const j of shoeJoints(two(true),carrier).filter(j=>j.id===PAD_WELD||j.id.endsWith("-base")))for(const l of j.lines)for(const q of l)expect(near(q,.4)).toBeLessThan(1);
   const frame=shoeStationFrame(p,true);
-  for(const s of shoeStations(p,[.475,.55],[0,.05],undefined,true)){const [x,a]=stationPoint(p,frame,s,1);expect(near([x,.127255*Math.cos(a),.127255*Math.sin(a)])).toBeLessThan(radiusM*1.35);expect(near([x,.136525*Math.cos(a),.136525*Math.sin(a)])).toBeLessThan(radiusM);}
-  expect(shoeRefinement({...p,origin:[1,2,3]},.012).centres[0]).toEqual(centres[0].map((v,k)=>v+[1,2,3][k]));
+  for(const s of shoeStations(p,[.475,.55],[0,.05],undefined,true)){const [x,a]=stationPoint(p,frame,s,1);expect(near([x,.127255*Math.cos(a),.127255*Math.sin(a)],1.35)).toBeLessThan(1);expect(near([x,.136525*Math.cos(a),.136525*Math.sin(a)],1)).toBeLessThan(1);}
+  expect(shoeWeldBalls({...p,origin:[1,2,3]},.012)[0].centre).toEqual(balls[0].centre.map((v,k)=>v+[1,2,3][k]));
  });
  it("adds one graded ball per centre at the requested size",()=>{
   const sizes:number[]=[],gmsh={model:{mesh:{field:{add:()=>1,setNumber:(_:number,k:string,v:number)=>{if(k==="VIn")sizes.push(v);}}}}} as never,tags:number[]=[];
-  expect(configureShoeField(gmsh,profile(two(true)),.04,.012,tags)).toBe(.012);expect(tags.length).toBe(shoeRefinement(profile(two(true)),.012).centres.length);expect(new Set(sizes)).toEqual(new Set([.012]));
-  expect(shoeStressMesh(build(two(true)).nodes.shoe)).toEqual({preset:"custom",minElementSizeM:.006,maxElementSizeM:.04,localJunctionElementSizeM:.012});
+  // 12 mm at the pad edge, 13.2 mm at plates on the thicker wall, and small elements only at free ends.
+  expect(configureShoeField(gmsh,profile(two(true)),.04,.012,tags)).toBeCloseTo(.00276,9);expect(tags.length).toBe(shoeWeldBalls(profile(two(true)),.012).length+8);expect([...new Set(sizes.map(v=>Number(v.toFixed(5))))].sort()).toEqual([.00276,.00552,.012,.0132]);
+  expect(shoeEndBalls(profile(two(false)),.012).map(b=>Number(b.sizeM.toFixed(5)))).toEqual(Array(4).fill(.00276));
+  expect(shoeStressMesh(two(true),carrier,.00927,false)).toEqual({preset:"custom",minElementSizeM:.006,maxElementSizeM:.04,localJunctionElementSizeM:.012});
+  // A long shoe gets larger elements so that it still fits in the browser.
+  const long=SHOE_STARTERS[1],c={outerRadiusM:long.outerDiameterM/2,wallM:long.wallThicknessM,lengthM:long.lengthM};
+  expect(shoeStressMesh(long.shoe,c,c.wallM,false).localJunctionElementSizeM).toBe(.0105);expect(shoeStressMesh(long.shoe,c,c.wallM,true).localJunctionElementSizeM!/c.wallM).toBeGreaterThan(.3);
+  expect(shoeStressMesh(two(false),carrier,.00927,false).localJunctionElementSizeM).toBe(.0105);expect(shoeStressMesh(two(false),carrier,.00927,true).localJunctionElementSizeM).toBe(.0028);
+ });
+ it("makes the shell finer at free plate ends only when a junction size is asked for",()=>{
+  const p=profile(two(false)),count=(s:object)=>unpaddedShoeShellMesh(p,{elementOrder:2,curvatureRefinement:true,formulation:"shell_5dof",...s} as never),steps=(m:ReturnType<typeof count>)=>{const x=[...new Set(Array.from(m.nodeCoordsF64).filter((_,i)=>i%3===0).map(v=>Math.round(v*1e7)/1e7))].sort((a,b)=>a-b).filter(v=>v>.31&&v<.34);return Math.max(...x.slice(1).map((v,i)=>v-x[i]));};
+  const plain=steps(count({preset:"standard"})),fine=steps(count({preset:"custom",maxElementSizeM:.04,localJunctionElementSizeM:.004635}));
+  expect(plain).toBeGreaterThan(.0025);expect(fine).toBeLessThan(.0019);
  });
 });
 

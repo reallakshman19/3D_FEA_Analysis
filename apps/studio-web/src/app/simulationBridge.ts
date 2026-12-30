@@ -104,7 +104,7 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
         }
 
         const isGeneralShell = study.meshSettings.formulation === "shell_5dof" && (study.analysisType === "linear_static"||study.analysisType==="modal"||study.analysisType==="buckling"||study.analysisType==="thermal_steady"||study.analysisType==="coupled_thermal_static");
-        const targetNode = doc.nodes[targetNodeId];
+        let targetNode = doc.nodes[targetNodeId];
         validateSkirtBenchmark(doc,study);validatePhysicalSectorStudy(targetNode,study);
         if(targetNode?.metadata?.pvAttachments&&(!study.loads.some(l=>l.id.startsWith("multi_wrc_"))||study.managedAttachmentGeometry!==attachmentGeometryKey(targetNode)))throw Error("Apply all attachment wrenches and end restraints again for current geometry.");
         if(study.bucklingCylinder&&(!targetNode||study.bucklingCylinder.geometryKey!==attachmentGeometryKey(targetNode)||study.analysisType!=="buckling"))throw Error("Reapply buckling cylinder setup to the current CAD.");
@@ -115,6 +115,11 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
         if(study.radialThermal&&(!targetNode||study.radialThermal.geometryKey!==attachmentGeometryKey(targetNode)||study.analysisType!=="thermal_steady"&&study.analysisType!=="coupled_thermal_static"))throw Error("Reapply radial thermal geometry.");
         if(study.shoeStudy&&(!targetNode||study.shoeStudy.geometryKey!==attachmentGeometryKey(targetNode)||study.analysisType!=="linear_static"))throw Error("Reapply shoe setup to current CAD.");
         if(study.bearingStudy&&(!targetNode||study.bearingStudy.geometryKey!==attachmentGeometryKey(targetNode)||study.analysisType!=="linear_static"))throw Error("Reapply bearing setup for current CAD.");
+        if(study.shoeStudy&&targetNode){
+          const {assertShoePressure,shoeWithWall}=await import("./shoeAnalysisModel");
+          assertShoeMatchesDimensions(doc,targetNode);assertShoePressure(study.shoeStudy,branchMaterial);
+          if(study.shoeStudy.wallM!==undefined){doc=shoeWithWall(doc,targetNode,study.shoeStudy.wallM);targetNode=doc.nodes[targetNodeId];}
+        }
         const pvThick = typeof targetNode?.metadata?.pvWtM === "number" ? targetNode.metadata.pvWtM : undefined;
         const nozzleProfile=nozzleMeshProfile(targetNode,isGeneralShell&&Boolean(study.meshSettings.useEquivalentRigidFootprint),!isGeneralShell);
         // Source-bound open branch identity is needed for the physical Tet10 cap audit even without saddle refinement.
@@ -124,7 +129,7 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
         // Shell mesh, shoe loads and stress stations come from the dimensions, not the drawn plates.
         if(isGeneralShell||study.shoeStudy)assertShoeMatchesDimensions(doc,targetNode);
         const shoeProfile=shoeMeshProfile(targetNode);
-        if(shoeProfile){assertShoeRoute(shoeProfile.dimensions,isGeneralShell,study.meshSettings.elementOrder);assertShoeLoadRoute(shoeProfile.dimensions,isGeneralShell,study.shoeStudy?.loads);}
+        if(shoeProfile){assertShoeRoute(shoeProfile.dimensions,isGeneralShell,study.meshSettings.elementOrder);assertShoeLoadRoute(shoeProfile.dimensions,isGeneralShell,study.shoeStudy?.loads,Boolean(study.shoeStudy?.pressure));}
         const curvedProfile=curvedMeshProfile(targetNode,isGeneralShell&&Boolean(study.meshSettings.useEquivalentRigidFootprint));
         if(isGeneralShell&&targetNode?.metadata?.pvKind==="nozzle_on_shell"&&!nozzleProfile&&!curvedProfile){
           if(study.branchFlex?.connection==="branch")throw Error("Open branch CAD dimensions could not produce an exact shell meshing profile. Verify the geometry and do not use a surrogate.");

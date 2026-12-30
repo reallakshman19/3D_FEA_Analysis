@@ -3,7 +3,7 @@ import {createDefaultDocument,type FeaStudySpec,type Generic3dDocument,type Prim
 import {createSimulationBridge} from "../src/app/simulationBridge";
 import {buildPvSolidNodes,makeDefaultPvSpec,readPvSpecFromNode} from "../src/ui/pvPipingBuilder";
 import {buildRebuildPvCommand} from "../src/ui/studioHelpers";
-import {shoeSetup} from "../src/ui/ShoeStudyPanel";
+import {shoeSetup} from "../src/ui/shoeSetup";
 import {editedShoeParts} from "../src/ui/shoeGeometryMatch";
 
 const LAYOUTS=["padded","A","B","E","I","J"] as const;

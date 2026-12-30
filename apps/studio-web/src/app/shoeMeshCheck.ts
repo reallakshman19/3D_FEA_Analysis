@@ -1,5 +1,6 @@
 import {PAD_WELD,shoeJoints,shoePad,type ShoeMeshProfile,type VolumeMeshPayload} from "@g3d/core-contracts";
-/** Mean element edge on the skin within one wall of the welds that join the shoe to
+/** Mean element edge, weighted by area so that the small elements at plate ends do not hide coarse ones,
+ * on the skin within one wall of the welds that join the shoe to
  * the pipe or pad, measured on the mesh that was solved and not taken from settings. */
 export function weldElementSizeM(p:ShoeMeshProfile,mesh:Pick<VolumeMeshPayload,"nodeCoordsF64"|"boundaryTriIndices">):number|undefined{
  const d=p.dimensions,wall=p.hostThicknessM+(shoePad(d)?.thicknessM??0),reach=wall+d.weldLegM,x=mesh.nodeCoordsF64,tris=mesh.boundaryTriIndices,points:number[][]=[];
@@ -19,7 +20,7 @@ export function weldElementSizeM(p:ShoeMeshProfile,mesh:Pick<VolumeMeshPayload,"
   const c=[3*tris[i],3*tris[i+1],3*tris[i+2]],mid=(k:number)=>(x[c[0]+k]+x[c[1]+k]+x[c[2]+k])/3;
   // A coarse triangle can pass over the weld with its middle far away, so its corners count too.
   if(!c.some(a=>near(x[a],x[a+1],x[a+2]))&&!near(mid(0),mid(1),mid(2)))continue;
-  for(let k=0;k<3;k++){const a=c[k],b=c[(k+1)%3];sum+=Math.hypot(x[a]-x[b],x[a+1]-x[b+1],x[a+2]-x[b+2]);count++;}
+  const [a,b,g]=[0,1,2].map(k=>Math.hypot(...[0,1,2].map(q=>x[c[k]+q]-x[c[(k+1)%3]+q]))),h=(a+b+g)/2,area=Math.sqrt(Math.max(0,h*(h-a)*(h-b)*(h-g)));sum+=area*(a+b+g)/3;count+=area;
  }
  return count?sum/count:undefined;
 }

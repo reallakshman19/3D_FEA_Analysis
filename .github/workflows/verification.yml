@@ -487,8 +487,13 @@ jobs:
         env:
           FORMULATION: ${{ matrix.formulation }}
         run: |
-          if [ "$FORMULATION" = tet10 ]; then SIZES="--sizes 6,40,12"; else SIZES=""; fi
-          python scripts/verify_shoe_parts.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/shoe-parts/app" --form "$FORMULATION" $SIZES
+                    python scripts/verify_shoe_parts.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/shoe-parts/app" --form "$FORMULATION" --sizes stress
+      - name: Solve bore pressure and a reduced wall in the app and in CalculiX
+        env:
+          FORMULATION: ${{ matrix.formulation }}
+        run: |
+          command -v ccx || { sudo apt-get update && sudo apt-get install -y calculix-ccx=2.21-1 libglu1-mesa libxft2 libxcursor1 libxinerama1; }
+          python scripts/verify_shoe_pressure.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/shoe-parts/pressure" --forms "$FORMULATION"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

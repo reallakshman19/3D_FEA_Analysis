@@ -31,7 +31,8 @@ function project(raw:Float32Array,i:number,v:Vec3){
 /** Carrier-only signed recovery. Raw shell element tensors are averaged at their
  * actual carrier nodes, with local axial/hoop projections and bilinear interpolation.
  * Plate stresses never contaminate the carrier field. Far section resultants
- * provide a separately reported beam subtraction (axial only). Under a pad the wall
+ * provide a separately reported beam subtraction (axial only); around the pipe the
+ * even hoop stress of the pressure is taken off instead. Under a pad the wall
  * is pipe plus pad; its elements are averaged apart from the bare pipe wall, so the
  * thickness step never blends the two, and no beam or section split is claimed there. */
 export function sampleUnpaddedShoeStress(p:ShoeMeshProfile,s:ShoeStudySettings,mesh:VolumeMeshPayload,result:FeaResultPayload):Row[]{
@@ -83,19 +84,19 @@ export function sampleUnpaddedShoeStress(p:ShoeMeshProfile,s:ShoeStudySettings,m
   const k=(x-a)/(b-a),v=(name:keyof Moment)=>r[name]+k*(q[name]-r[name]),rad=R+(face==="top"?t/2:-t/2),th=s/R;
   return (v("n")/(2*Math.PI*R*t)+rad*(Math.cos(th)*v("up")+Math.sin(th)*v("side"))/(Math.PI*R**3*t))/1e6;
  };
- const stations=shoeStations(p,xs,ss,s.stationPlan),out:Row[]=[];
+ const stations=shoeStations(p,xs,ss,s.stationPlan),out:Row[]=[],hoop=(s.pressure?.pressurePa??0)*p.innerRadiusM/t/1e6;
  for(const st of stations)for(const face of ["top","bottom"] as const){
   const bare=!padded||isPadStation(p,st),field=bare?pipeField:padField,wall=bare?t:frame.plateWall;
   const location=(f:number):Pair=>{const [x,angle]=stationPoint(p,frame,st,f);return [x,angle*R];};
   const samples=[.4,1].map(f=>{
-   const [x,arc]=location(f),stress=fieldAt(field,x,arc,face,st.component),beam=!bare?null:st.component==="axial"?beamAt(x,arc,face):0;
+   const [x,arc]=location(f),stress=fieldAt(field,x,arc,face,st.component),beam=!bare?null:st.component==="axial"?beamAt(x,arc,face):hoop;
    if(stress===null||!Number.isFinite(stress))return null;
    const th=arc/R,point=p.origin.map((o,k)=>o+x*p.axis[k]+R*(Math.cos(th)*p.up[k]+Math.sin(th)*p.transverse[k])) as Vec3;
    const bb=bracket(sc,arc);if(!bb)return null;const [j,l,w]=bb,cy=R*((1-w)*Math.cos(sc[j]/R)+w*Math.cos(sc[l]/R)),cz=R*((1-w)*Math.sin(sc[j]/R)+w*Math.sin(sc[l]/R)),gap=Math.hypot(cy-R*Math.cos(th),cz-R*Math.sin(th));
    return {distanceM:f*wall,pointM:point,surfaceGapM:gap,stressMpa:stress,beamStressMpa:beam??undefined,localStressMpa:beam===null?undefined:stress-beam};
   });
   const ext=(a:number|undefined,b:number|undefined)=>a===undefined||b===undefined?null:1.67*a-.67*b;
-  const [x0,s0]=location(1e-6),toe=fieldAt(field,x0,s0,face,st.component),beam=!bare?null:st.component==="axial"?beamAt(x0,s0,face):0;
+  const [x0,s0]=location(1e-6),toe=fieldAt(field,x0,s0,face,st.component),beam=!bare?null:st.component==="axial"?beamAt(x0,s0,face):hoop;
   out.push({id:st.id,face,station:st,samples,hotSpotMpa:ext(samples[0]?.stressMpa,samples[1]?.stressMpa),localHotSpotMpa:ext(samples[0]?.localStressMpa,samples[1]?.localStressMpa),sectionLocalMpa:toe===null||beam===null?null:toe-beam});
  }
  return out;
