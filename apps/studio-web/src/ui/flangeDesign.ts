@@ -50,7 +50,7 @@ export function requiredPipeWallM(pressurePa: number, pipeOdM: number, allowable
   return (Math.max(pressurePa, 0) * pipeOdM / (2 * (allowablePa + 0.4 * pressurePa)) + corrosionM) / (1 - millTolerancePct / 100);
 }
 
-const DIMENSION_OVERRIDES: Record<FlangeDimensionKey, keyof FlangeCustomOverrides & keyof FlangeGeometrySpec> = {
+export const DIMENSION_OVERRIDES: Record<FlangeDimensionKey, keyof FlangeCustomOverrides & keyof FlangeGeometrySpec> = {
   outsideDiameter: "outsideDiameterAM",
   bore: "boreDiameterBM",
   boltCircle: "boltCircleCM",
@@ -67,9 +67,9 @@ const DIMENSION_OVERRIDES: Record<FlangeDimensionKey, keyof FlangeCustomOverride
   backWeld: "socketFilletLegM",
 };
 
-/** Dimensions or bolts were typed over those of the database or the design. */
+/** Dimensions or bolts were typed over those of the database or the design. A drawn flange has no others. */
 export const isChanged = (f: CatalogFormState): boolean =>
-  Object.keys(f.dimensionOverridesMm).length > 0 || f.boltCountTyped !== null || f.boltSizeTyped !== null;
+  !f.sized?.drawn && (Object.keys(f.dimensionOverridesMm).length > 0 || f.boltCountTyped !== null || f.boltSizeTyped !== null);
 
 const boltTables = new WeakMap<object, Promise<BoltTableRow[]>>();
 
@@ -279,7 +279,7 @@ export async function resolveFlangeDesign(
     : await databaseFlange(actions, form, entry!, bolts, pressurePa, allowable);
   const { spec } = pipeWall;
   const changed = isChanged(form);
-  if (changed) notes.push(...boltRoomNotes(spec, boltSizeIn, await boltTable(actions)));
+  if (changed || sized?.drawn) notes.push(...boltRoomNotes(spec, boltSizeIn, await boltTable(actions)));
   const corrosionMm = sized?.corrosionMm ?? form.corrosionMm;
   const neededWallM = allowable === null || pressurePa < 0 ? null
     : requiredPipeWallM(pressurePa, spec.boreDiameterBM + 2 * spec.hubSmallG0M, allowable, corrosionMm * 1e-3, form.millTolerancePct);
@@ -328,6 +328,7 @@ export async function resolveFlangeDesign(
       `flange_${isApi6b(form.standard) ? "api6b_" : "nps"}${form.npsInch.replace(/\D+/g, "_")}_${isApi6b(form.standard) ? "" : "cl"}${form.pressureClass}${spec.facing === "ringTypeJoint" && !isApi6b(form.standard) ? "_rtj" : ""}${{ slipOn: "_slip_on", socketWeld: "_socket_weld" }[form.flangeType as string] ?? ""}`,
     boltSizeIn,
     changed,
+    drawn: !!sized?.drawn,
     corrosionMm,
     millTolerancePct: form.millTolerancePct,
     spec,

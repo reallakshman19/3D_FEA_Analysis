@@ -1,12 +1,14 @@
-import type { FeaResultPayload, FeaStudySpec, FlangeViewportArtifacts, Generic3dDocument, VolumeMeshPayload } from "@g3d/core-contracts";
+import type { FeaResultPayload, FeaStudySpec, FlangeUiActions, FlangeViewportArtifacts, Generic3dDocument, VolumeMeshPayload } from "@g3d/core-contracts";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
-import { useFlangeStore } from "../state/useFlangeStore";
+import { useFlangeStore, type FlangeView } from "../state/useFlangeStore";
 import type { ViewportCanvasHandle } from "../viewport/ViewportCanvas";
 import type { FeaDisplayControls } from "./FeaLegendHud";
+import { FlangeSection } from "./FlangeSection";
 import { buildJointParts } from "./flangeJointView";
 import { buildStaticViewportStyle } from "./studioHelpers";
 
 interface FlangeViewportProps {
+  loadActions: () => Promise<FlangeUiActions>;
   viewportRef: RefObject<ViewportCanvasHandle | null>;
   doc: Generic3dDocument;
   feaDisplay: FeaDisplayControls;
@@ -16,11 +18,11 @@ interface FlangeViewportProps {
 }
 
 /** Puts the flange into the 3D view, and lets the user switch between the joint and the mesh or result. */
-export function FlangeViewport({ viewportRef, doc, feaDisplay, study, onShow }: FlangeViewportProps) {
+export function FlangeViewport({ loadActions, viewportRef, doc, feaDisplay, study, onShow }: FlangeViewportProps) {
   const { subMode, design, view, setView } = useFlangeStore();
   const result = useFlangeStore((s) => s.viewports[s.subMode]);
   // The database flange is shown as a whole joint until there is a mesh, and afterwards on request.
-  const joint = subMode === "catalog" && design && (!result || view === "joint") ? design : null;
+  const joint = subMode === "catalog" && design && (!result || view !== "model") ? design : null;
 
   // Only a change of the dimensions draws the joint again.
   const shape = joint && JSON.stringify([joint.spec, joint.gasket, joint.gasketLaw.thicknessM]);
@@ -65,15 +67,20 @@ export function FlangeViewport({ viewportRef, doc, feaDisplay, study, onShow }: 
     }
   }, [parts, result, doc, feaDisplay, study, viewportRef]);
 
-  if (subMode !== "catalog" || !result) return null;
+  if (subMode !== "catalog") return null;
+  // Without a mesh there is no third view, and the joint stands in for it.
+  const now = view === "model" && !result ? "joint" : view;
   return (
-    <div role="group" aria-label="3D view" className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 overflow-hidden rounded border border-slate-700 bg-slate-950 text-[11px]">
-      {([["joint", "Joint"], ["model", result.meshOnly ? "Mesh" : "Result"]] as const).map(([id, label]) => (
-        <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}
-          className={`px-3 py-1 ${view === id ? "bg-sky-700 text-white" : "text-slate-300 hover:bg-slate-800"}`}>
+    <>
+    {now === "section" && <FlangeSection loadActions={loadActions} />}
+    <div role="group" aria-label="3D view" className="absolute left-1/2 top-3 z-40 flex -translate-x-1/2 overflow-hidden rounded border border-slate-700 bg-slate-950 text-[11px]">
+      {([["joint", "Joint"], ["section", "Section"], ...(result ? [["model", result.meshOnly ? "Mesh" : "Result"]] : [])] as [FlangeView, string][]).map(([id, label]) => (
+        <button key={id} type="button" aria-pressed={now === id} onClick={() => setView(id)}
+          className={`px-3 py-1 ${now === id ? "bg-sky-700 text-white" : "text-slate-300 hover:bg-slate-800"}`}>
           {label}
         </button>
       ))}
     </div>
+    </>
   );
 }
