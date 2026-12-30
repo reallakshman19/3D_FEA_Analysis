@@ -11,8 +11,11 @@ export function sampleShoeStress(p:ShoeMeshProfile,s:ShoeStudySettings,mesh:Volu
   return sampleUnpaddedShoeStress(p,s,mesh,result);
  }
  const d=p.dimensions,t=p.hostThicknessM,R=p.innerRadiusM+t/2,Ro=R+t/2,xc=p.lengthM/2,T=t+d.padThicknessM;
- const specs=[{id:"gussetEnd",x:d.gussetSpacingM/2,arc:-(R*Math.asin(d.gussetSpanM/(2*R))+d.weldLegM),dx:0,ds:-1,wall:T},{id:"webSide",x:0,arc:-(d.webThicknessM/2+d.weldLegM),dx:0,ds:-1,wall:T},{id:"padEnd",x:d.padLengthM/2+d.weldLegM,arc:0,dx:1,ds:0,wall:t},{id:"padSide",x:0,arc:-(d.padArcWidthM*R/(2*Ro)+d.weldLegM),dx:0,ds:-1,wall:t}];
- const requested=s.direction==="toward"?[["gussetEnd","top"],["webSide","bottom"],["padEnd","top"]]:s.direction==="along"?[["padEnd","top"]]:[["gussetEnd","top"],["gussetEnd","bottom"],["webSide","top"],["padSide","top"]];
+ const mixed=!["toward","along","across"].includes(s.direction);
+ let specs:Array<{id:string;x:number;arc:number;dx:number;ds:number;wall:number}>=[{id:"gussetEnd",x:d.gussetSpacingM/2,arc:-(R*Math.asin(d.gussetSpanM/(2*R))+d.weldLegM),dx:0,ds:-1,wall:T},{id:"webSide",x:0,arc:-(d.webThicknessM/2+d.weldLegM),dx:0,ds:-1,wall:T},{id:"padEnd",x:d.padLengthM/2+d.weldLegM,arc:0,dx:1,ds:0,wall:t},{id:"padSide",x:0,arc:-(d.padArcWidthM*R/(2*Ro)+d.weldLegM),dx:0,ds:-1,wall:t}];
+ // One force stresses both sides alike apart from the sign. Combined loads and moments do not, so every side is read.
+ if(mixed)specs=specs.flatMap(a=>[[1,1],[-1,1],[1,-1],[-1,-1]].filter(([q,r])=>(q===1||a.x!==0)&&(r===1||a.arc!==0)).map(([q,r])=>({id:a.id+(a.x?q<0?" start end":" far end":"")+(a.arc?r<0?" +z":" -z":""),x:q*a.x,arc:r*a.arc,dx:q*a.dx,ds:r*a.ds,wall:a.wall})));
+ const requested=mixed?specs.flatMap(a=>[[a.id,"top"],[a.id,"bottom"]]):s.direction==="toward"?[["gussetEnd","top"],["webSide","bottom"],["padEnd","top"]]:s.direction==="along"?[["padEnd","top"]]:[["gussetEnd","top"],["gussetEnd","bottom"],["webSide","top"],["padSide","top"]];
  const out:NonNullable<ShoeStudyResult["hotSpots"]>=[];const xyz=mesh.nodeCoordsF64,tri=mesh.boundaryTriIndices,point=(i:number)=>Array.from(xyz.slice(i*3,i*3+3)) as Vec3;
  for(const [id,face] of requested){
   const a=specs.find(v=>v.id===id)!;const layer=result.shellStressLayers?.[face as "top"|"bottom"].tensor;

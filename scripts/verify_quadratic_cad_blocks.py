@@ -21,7 +21,7 @@ def main():
                 page.get_by_role("button",name="Pipe Shoe (Web + Gussets)" if name=="shoe-padded-E" else "Nozzle / Trunnion / Lug on Shell").click()
                 def enter(label,value):page.get_by_label(label,exact=True).fill(str(value))
                 if name=="shoe-padded-E":
-                    for k,v in [("Inside Dia (mm)",254.51),("Wall Thick t (mm)",9.27),("Run / Shell L (mm)",950),("Web length (mm)",300),("Web thickness (mm)",10),("Gusset span (mm)",120),("Gusset thickness (mm)",10),("Gusset center spacing (mm)",300),("Shoe height from carrier OD (mm)",200),("Pad length (mm)",400),("Pad arc width (mm)",300),("Pad thickness (mm)",9.27),("Weld leg (source station metadata) (mm)",6)]:enter(k,v)
+                    for k,v in [("Inside Dia (mm)",254.51),("Wall Thick t (mm)",9.27),("Run / Shell L (mm)",950),("Web length (mm)",300),("Web thickness (mm)",10),("Gusset span (mm)",120),("Gusset thickness (mm)",10),("Gusset center spacing (mm)",300),("Shoe height from carrier OD (mm)",200),("Pad length (mm)",400),("Pad arc width (mm)",300),("Pad thickness (mm)",9.27),("Weld leg, unless set per weld (mm)",6)]:enter(k,v)
                 else:
                     page.get_by_label("Attachment Type").select_option("trunnion");page.get_by_label("Trunnion construction",exact=True).select_option("HOLLOW")
                     for k,v in [("Inside Dia (mm)",173.1),("Wall Thick t (mm)",27.8),("Run / Shell L (mm)",1460),("Station x (mm)",730),("Angle (° around X)",0),("Att. OD (mm)",168.275),("Att. Wall (mm)",10.97),("Attachment projection H (mm)",300),("Unrolled pad extension (mm, 0=off)",88),("Pad t (mm)",13),("Pad CAD sections",32)]:enter(k,v)

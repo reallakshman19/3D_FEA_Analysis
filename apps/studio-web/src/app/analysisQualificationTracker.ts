@@ -1,4 +1,4 @@
-import {analysisInputSha,analysisMeshSha,normalizeAnalysisStudy,assertCurrentFaceBindings,auditCornerTopology,auditNamedRegions,convergenceStudySha,convergenceMetrics,compareMeshLevels,type FeaStudySpec,type Generic3dDocument,type MeshLevelReceipt} from "@g3d/core-contracts";
+import {analysisInputSha,analysisMeshSha,normalizeAnalysisStudy,assertCurrentFaceBindings,auditCornerTopology,auditNamedRegions,convergenceStudySha,convergenceMetrics,compareMeshLevels,shoeWeldStress,type FeaStudySpec,type Generic3dDocument,type MeshLevelReceipt} from "@g3d/core-contracts";
 import type {SimulationRunOutput} from "../ui/SimulateInspector";
 /** Runtime-only bounded receipts. Reopening and rerunning recreates evidence;
  * a historical or missing result is never called fresh. */
@@ -11,7 +11,7 @@ export function createQualificationTracker(){
   const key=await convergenceStudySha(doc,study),sha=mesh.engineeringReceipt?.meshSha256;
   if(!key||!sha)return;
   const list=(histories.get(key)??[]).filter(l=>l.meshSha!==sha);
-  list.push({meshSha:sha,elements:mesh.qualityStats.elementCount,metrics:convergenceMetrics(out.staticResult)});
+  list.push({meshSha:sha,elements:mesh.qualityStats.elementCount,metrics:convergenceMetrics(out.staticResult),weldStress:shoeWeldStress(out.staticResult)});
   histories.delete(key);histories.set(key,list.slice(-6));
   if(histories.size>12)histories.delete(histories.keys().next().value!);
   mesh.meshQualification.convergence=compareMeshLevels(list);

@@ -3,7 +3,7 @@ import {exportQuadraticSpool,inspectQuadraticCad,exportQuadraticShoe,exportQuadr
 import {sampleTrunnionHotspots} from "./trunnionHotspotSampling";
 import {closedTrunnionProjection} from "./trunnionShellRoute";
 import {shoeMeshProfile} from "./shoeMeshProfile";
-import {assertShoeRoute} from "./shoeRoute";
+import {assertShoeLoadRoute,assertShoeRoute} from "./shoeRoute";
 import {assertShoeMatchesDimensions} from "../ui/shoeGeometryMatch";
 import {sampleBranchStress} from "./branchStressSampling";
 import {
@@ -124,7 +124,7 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
         // Shell mesh, shoe loads and stress stations come from the dimensions, not the drawn plates.
         if(isGeneralShell||study.shoeStudy)assertShoeMatchesDimensions(doc,targetNode);
         const shoeProfile=shoeMeshProfile(targetNode);
-        if(shoeProfile)assertShoeRoute(shoeProfile.dimensions,isGeneralShell,study.meshSettings.elementOrder);
+        if(shoeProfile){assertShoeRoute(shoeProfile.dimensions,isGeneralShell,study.meshSettings.elementOrder);assertShoeLoadRoute(shoeProfile.dimensions,isGeneralShell,study.shoeStudy?.loads);}
         const curvedProfile=curvedMeshProfile(targetNode,isGeneralShell&&Boolean(study.meshSettings.useEquivalentRigidFootprint));
         if(isGeneralShell&&targetNode?.metadata?.pvKind==="nozzle_on_shell"&&!nozzleProfile&&!curvedProfile){
           if(study.branchFlex?.connection==="branch")throw Error("Open branch CAD dimensions could not produce an exact shell meshing profile. Verify the geometry and do not use a surrogate.");
@@ -158,7 +158,7 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
           );
           if(study.bearingStudy)staticResult.bearingSummary=measureBearing(study.bearingStudy,mesh,staticResult);
           if(study.harmonicCylinder){staticResult.harmonicRadialAmplitudeM=projectHarmonicAmplitude(study.harmonicCylinder,mesh,staticResult);staticResult.harmonicSettingsKey=JSON.stringify([study.harmonicCylinder,study.meshSettings]);}
-          if(study.shoeStudy)staticResult.shoeStudyResult=await (await import("./shoeStudyResult")).shoeStudyResult(shoeProfile,study.shoeStudy,mesh,staticResult,isGeneralShell,branchMaterial);
+          if(study.shoeStudy)staticResult.shoeStudyResult=await (await import("./shoeStudyResult")).shoeStudyResult(shoeProfile,study,mesh,staticResult,isGeneralShell,branchMaterial);
           if(study.trunnionHotspot&&targetNode)staticResult.trunnionHotspotResult=sampleTrunnionHotspots(targetNode,study.trunnionHotspot,mesh,staticResult,study.analysisType);
           if(targetNode&&study.shellNozzleSettings&&study.loads.some(l=>l.id===WRC_BENCHMARK_WRENCH_ID))staticResult.wrcPhysicalStations=(await import("./wrcPhysicalStationRecovery")).recoverWrcPhysicalStations(targetNode,study,mesh,staticResult,branchMaterial?{elasticModulusPa:branchMaterial.youngsModulusPa,poissonsRatio:branchMaterial.poissonsRatio}:undefined);
           if(study.branchFlex&&targetNode){staticResult.branchFlexResult=measureBranchFlex(study.branchFlex,mesh,staticResult);if(study.branchFlex.connection==="branch")staticResult.branchFlexResult.stressIndex=sampleBranchStress(targetNode,study.branchFlex,mesh,staticResult,study.analysisType);}
@@ -214,7 +214,7 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
         );
         if(study.bearingStudy)staticResult.bearingSummary=measureBearing(study.bearingStudy,mesh,staticResult);
           if(study.harmonicCylinder){staticResult.harmonicRadialAmplitudeM=projectHarmonicAmplitude(study.harmonicCylinder,mesh,staticResult);staticResult.harmonicSettingsKey=JSON.stringify([study.harmonicCylinder,study.meshSettings]);}
-          if(study.shoeStudy)staticResult.shoeStudyResult=await (await import("./shoeStudyResult")).shoeStudyResult(shoeProfile,study.shoeStudy,mesh,staticResult,false,branchMaterial);
+          if(study.shoeStudy)staticResult.shoeStudyResult=await (await import("./shoeStudyResult")).shoeStudyResult(shoeProfile,study,mesh,staticResult,false,branchMaterial);
           if(study.trunnionHotspot&&targetNode)staticResult.trunnionHotspotResult=sampleTrunnionHotspots(targetNode,study.trunnionHotspot,mesh,staticResult,study.analysisType);
           if(targetNode&&study.shellNozzleSettings&&study.loads.some(l=>l.id===WRC_BENCHMARK_WRENCH_ID))staticResult.wrcPhysicalStations=(await import("./wrcPhysicalStationRecovery")).recoverWrcPhysicalStations(targetNode,study,mesh,staticResult,branchMaterial?{elasticModulusPa:branchMaterial.youngsModulusPa,poissonsRatio:branchMaterial.poissonsRatio}:undefined);
           if(study.branchFlex&&targetNode){staticResult.branchFlexResult=measureBranchFlex(study.branchFlex,mesh,staticResult);if(study.branchFlex.connection==="branch")staticResult.branchFlexResult.stressIndex=sampleBranchStress(targetNode,study.branchFlex,mesh,staticResult,study.analysisType);}

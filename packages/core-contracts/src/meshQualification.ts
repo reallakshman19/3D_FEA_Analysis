@@ -14,9 +14,11 @@ export interface NamedRegionScreen {
  nodeCount:number;reason:string;
 }
 export interface ConvergenceMetric {id:string;unit:string;value:number;origin:string}
-export interface MeshLevelReceipt {meshSha:string;elements:number;metrics:ConvergenceMetric[]}
+export interface MeshLevelReceipt {meshSha:string;elements:number;metrics:ConvergenceMetric[];/** Weld stress in MPa per named shoe station, only the recovered ones. */weldStress?:Record<string,number>}
 export interface ConvergenceReceipt {
  status:"not_run"|"incomplete"|"last_change_screen"|"held";
+ /** Signed change between the two finest meshes solved so far. */
+ latest?:{fromElements:number;toElements:number;rows:{id:string;changePct:number|null}[];/** At the most stressed station that both meshes recovered. */weldStressPct?:number};
  levels:{meshSha:string;elements:number}[];
  metrics:{id:string;unit:string;values:(number|null)[];previousChangePct:number|null;lastChangePct:number|null;status:"within_3pct"|"over_3pct"|"near_zero_unverified"|"not_verified"}[];
  reason:string;
@@ -87,7 +89,8 @@ export function convergenceMetrics(result:FeaResultPayload):ConvergenceMetric[]{
  const put=(id:string,unit:string,value:number|null|undefined,origin:string)=>{if(value!=null&&Number.isFinite(value))rows.push({id,unit,value,origin});};
  put("max displacement (diagnostic)","m",result.maxDisplacementM,"global-magnitude");
  if(result.branchFlexResult)put("branch/trunnion flexibility k","",result.branchFlexResult.flexibilityK,result.branchFlexResult.key);
- if(result.shoeStudyResult)put("shoe movement","µm",result.shoeStudyResult.movementUm,result.shoeStudyResult.key);
+ if(result.shoeStudyResult?.movementUm)put("shoe movement","µm",result.shoeStudyResult.movementUm,result.shoeStudyResult.key);
+ if(result.shoeStudyResult?.rotationUrad)put("shoe rotation","µrad",result.shoeStudyResult.rotationUrad,result.shoeStudyResult.key);
  for(const r of result.trunnionHotspotResult?.rows??[])put(`trunnion ${r.location} ${r.direction}`,"MPa",r.hotSpotMpa,
    JSON.stringify([result.trunnionHotspotResult?.key,result.trunnionHotspotResult?.method,r.samples.map(s=>s?.recoveryMethod??null)]));
  for(const r of result.wrcPhysicalStations?.rows??[]){
@@ -99,9 +102,19 @@ export function convergenceMetrics(result:FeaResultPayload):ConvergenceMetric[]{
  }
  return rows;
 }
+export function shoeWeldStress(result:FeaResultPayload):Record<string,number>|undefined{
+ const rows=(result.shoeStudyResult?.hotSpots??[]).flatMap((r,i):[string,number][]=>r.hotSpotMpa===null?[]:[[`${i} ${r.id} ${r.face}`,r.hotSpotMpa]]);
+ return rows.length?Object.fromEntries(rows):undefined;
+}
 export function compareMeshLevels(levels:MeshLevelReceipt[]):ConvergenceReceipt{
  const distinct=[...new Map(levels.map(l=>[l.meshSha,l])).values()].sort((a,b)=>a.elements-b.elements).slice(-3);
  const out:ConvergenceReceipt={status:"incomplete",levels:distinct.map(({meshSha,elements})=>({meshSha,elements})),metrics:[],reason:"Need three distinct increasingly populated meshes of identical study physics."};
+ const [from,to]=distinct.slice(-2);
+ const change=(was:number|undefined,now:number)=>was&&Math.abs(was)>1e-10?100*(now-was)/Math.abs(was):null;
+ const [worst]=Object.entries(to?.weldStress??{}).filter(([k])=>from.weldStress?.[k]!==undefined).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])),weld=worst?change(from.weldStress![worst[0]],worst[1]):null;
+ if(to&&from.elements<to.elements)out.latest={...(weld===null?{}:{weldStressPct:weld}),fromElements:from.elements,toElements:to.elements,rows:to.metrics.map(m=>{
+  return {id:m.id,changePct:change(from.metrics.find(x=>x.id===m.id&&x.unit===m.unit&&x.origin===m.origin)?.value,m.value)};
+ })};
  if(distinct.length!==3||!(distinct[0].elements<distinct[1].elements&&distinct[1].elements<distinct[2].elements))return out;
  const ids=[...new Set(distinct.flatMap(l=>l.metrics.map(m=>m.id)))];
  const delta=(a:number,b:number)=>100*Math.abs(b-a)/Math.abs(a);

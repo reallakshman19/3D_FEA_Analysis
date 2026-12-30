@@ -13,7 +13,7 @@ export function shoeWeldLines(doc:Generic3dDocument):WeldLine[]{
   try{
    const d=parseShoe(node.metadata.pvShoe);if(!d.welds||editedShoeParts(doc,node).length)continue;
    const A=composeTransformMat4(node.transform);
-   for(const j of shoeJoints(d,shoeCarrier(node)))if(j.on)for(const line of j.lines)out.push({points:line.map(p=>transformPointMat4(A,p)),radiusM:(j.type==="groove"?d.weldLegM||.004:j.legM)/2});
+   for(const j of shoeJoints(d,shoeCarrier(node)))if(j.on)for(const line of j.lines)out.push({points:line.map(p=>transformPointMat4(A,p)),radiusM:(j.legM||d.weldLegM||.004)/2});
   }catch{/* An unreadable shoe is reported by its own panel. */}
  }
  cache.set(doc,out);return out;

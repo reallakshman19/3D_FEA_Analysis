@@ -2,8 +2,9 @@ import {shoePad,shoePlates,type ShoeCarrier} from "./shoeParts";
 import type {ShoeBenchmarkRow,ShoeMeshProfile,ShoeStudyResult,ShoeWeldStation} from "./shoeSpec";
 import {SHOE_PARTS_REFERENCE as DATA} from "./shoePartsReferenceData";
 import type {ShoeDimensions} from "./shoeTypes";
+import type {ShoeLoadCase,ShoeLoads} from "./shoeLoads";
 export type ShoeBenchmarkModel="shell"|"solid";
-type Load="toward"|"along"|"across";
+const TILT={ML:"tiltAlongUrad",MC:"tiltAcrossUrad",MT:"twistUrad"} as const;
 const near=(a:number,b:number)=>Math.abs(a-b)<=1e-7;
 /** The independent CalculiX case that has exactly this geometry, or null. Beads,
  * weld overrides, other sizes or another elastic material mean there is none. */
@@ -11,7 +12,7 @@ export function matchShoeBenchmark(d:ShoeDimensions,c:ShoeCarrier,material?:{you
  const g=DATA.geometry;
  if(d.arrangement!=="PARTS"||d.welds?.beads||!material||!near(material.youngsModulusPa/DATA.E,1)||!near(material.poissonsRatio,DATA.nu))return null;
  if(!near(c.outerRadiusM,g.outerRadiusM)||!near(c.wallM,g.wallM)||!near(c.lengthM,g.lengthM)||!near(d.heightM,g.heightM)||!near(d.weldLegM,g.weldLegM))return null;
- if(d.welds?.legM&&Object.values(d.welds.legM).some(v=>!near(v,g.weldLegM))||d.welds?.type&&Object.values(d.welds.type).includes("groove"))return null;
+ if(d.welds?.legM&&Object.values(d.welds.legM).some(v=>!near(v,g.weldLegM))||d.welds?.type&&Object.values(d.welds.type).some(t=>t==="groove"||t==="partial"))return null;
  const pad=shoePad(d),plates=shoePlates(d);
  for(const [id,layout] of Object.entries(DATA.layouts)){
   if(Boolean(pad)!==layout.pad||pad&&!(near(pad.lengthM,g.padLengthM)&&near(pad.arcWidthM,g.padArcWidthM)&&near(pad.thicknessM,g.padThicknessM))||layout.plates.length!==plates.length)continue;
@@ -28,14 +29,17 @@ function hotSpotAt(rows:NonNullable<ShoeStudyResult["hotSpots"]>,face:string,pic
  const hi=found.findIndex(r=>r.x>=at-1e-9);if(hi<0)return null;if(Math.abs(found[hi].x-at)<1e-6)return found[hi].v;if(hi===0)return null;
  const a=found[hi-1],b=found[hi];return a.v+(b.v-a.v)*(at-a.x)/(b.x-a.x);
 }
-/** Movement and hot spots next to the CalculiX values. Linear elastic, so the
- * 1 kN reference scales with the force. Differences are reported, not judged. */
-export function shoeBenchmarkRows(p:ShoeMeshProfile,study:{direction:Load;forceN:number},model:ShoeBenchmarkModel,result:Pick<ShoeStudyResult,"movementUm"|"hotSpots">,material?:{youngsModulusPa:number;poissonsRatio:number}):{id:string;rows:ShoeBenchmarkRow[]}|null{
+/** Movement or rotation and hot spots next to the CalculiX values, for one force or
+ * one moment. Linear elastic, so the 1 kN or 100 N·m reference scales with the load. Differences are reported, not judged. */
+export function shoeBenchmarkRows(p:ShoeMeshProfile,study:{direction:ShoeLoadCase|"combined";forceN:number;loads?:Pick<ShoeLoads,"ML"|"MC"|"MT">},model:ShoeBenchmarkModel,result:Pick<ShoeStudyResult,"movementUm"|"hotSpots"|"base">,material?:{youngsModulusPa:number;poissonsRatio:number}):{id:string;rows:ShoeBenchmarkRow[]}|null{
  const match=matchShoeBenchmark(p.dimensions,{outerRadiusM:p.innerRadiusM+p.hostThicknessM,wallM:p.hostThicknessM,lengthM:p.lengthM},material);if(!match)return null;
- const ref=(DATA.results as Record<string,{movementUm:readonly number[];hotSpotsMpa:Record<string,readonly number[]>}>)[`${match.id}/${model}/${study.direction}`];if(!ref)return null;
- const scale=study.forceN/DATA.forceN,plates=shoePlates(p.dimensions),xc=p.lengthM/2,rows:ShoeBenchmarkRow[]=[];
+ const ref=(DATA.results as Record<string,{movementUm?:readonly number[];rotationUrad?:readonly number[];hotSpotsMpa:Record<string,readonly number[]>}>)[`${match.id}/${model}/${study.direction}`];if(!ref)return null;
+ const turn=study.direction==="ML"||study.direction==="MC"||study.direction==="MT"?study.direction:null;
+ const scale=turn?(study.loads?.[turn]??0)/DATA.momentNm:study.forceN/DATA.forceN;if(!scale)return null;
+ const plates=shoePlates(p.dimensions),xc=p.lengthM/2,rows:ShoeBenchmarkRow[]=[];
  const add=(label:string,unit:string,value:number|null,[r,change]:readonly number[])=>{if(value!==null)rows.push({label,unit,value,reference:r*scale,differencePct:100*(value/(r*scale)-1),meshChangePct:change});};
- add("Movement","µm",result.movementUm,ref.movementUm);
+ if(ref.movementUm)add("Movement","µm",result.movementUm,ref.movementUm);
+ if(turn&&ref.rotationUrad)add("Rotation","µrad",result.base?.[TILT[turn]]??null,ref.rotationUrad);
  for(const [key,value] of Object.entries(ref.hotSpotsMpa)){
   const m=/^(P(\d+)|PAD)-(end|side)-(axial|hoop)-(-?1)(@75)?:(top|bottom)$/.exec(key);if(!m)continue;
   const index=m[2]?match.plateMap.indexOf(Number(m[2])-1):plates.length,middle=!m[2],mark=Boolean(m[6]);

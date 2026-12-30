@@ -13,8 +13,8 @@ export function shoeRefinement(p:ShoeMeshProfile,localM:number):{centres:number[
  }
  return {centres:centres.map(q=>p.origin.map((o,k)=>o+q[0]*p.axis[k]+q[1]*p.up[k]+q[2]*p.transverse[k])),radiusM};
 }
-/** Tet10 refinement for an authored parts shoe, from the explicit custom junction
- * size. The presets and the six benchmark layouts keep their existing meshes. */
+/** Solid refinement at the welds of any shoe, from the explicit custom junction size.
+ * The presets keep their existing meshes. */
 export function configureShoeField(gmsh:GmshApi,p:ShoeMeshProfile,maxSize:number,localM:number,collect:number[]):number{
  const {centres,radiusM}=shoeRefinement(p,localM),f=gmsh.model.mesh.field;
  for(const c of centres){const tag=f.add("Ball");collect.push(tag);for(const [k,v] of Object.entries({XCenter:c[0],YCenter:c[1],ZCenter:c[2],Radius:radiusM,Thickness:Math.max(.02,3*(maxSize-localM)),VIn:localM,VOut:maxSize}))f.setNumber(tag,k,v);}

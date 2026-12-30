@@ -8,7 +8,7 @@ describe("Source type E shoe authored geometry and conforming shell",()=>{
  it("constructs joined CAD carrier pad and three plates",()=>{
   const s=makeDefaultPvSpec("pipe_shoe"),b=buildPvSolidNodes(s,"shoe"),node=b.nodes.find(n=>n.id==="shoe")!;
   expect(b.nodes.some(n=>n.name==="Conformal arc-length pad")).toBe(true);expect(b.nodes.filter(n=>n.name.startsWith("Shoe end gusset"))).toHaveLength(2);
-  const a=shoeSetup(node,"toward",1000);expect(a.constraints.map(x=>x.kind)).toEqual(["fixed","rigid_ring"]);expect(a.loads[0].kind==="force"&&a.loads[0].vectorN).toEqual([0,-1000,0]);
+  const a=shoeSetup(node,{W:1000});expect(a.constraints.map(x=>x.kind)).toEqual(["fixed","rigid_ring"]);expect(a.loads[0].kind==="force"&&a.loads[0].vectorN).toEqual([0,-1000,0]);
   const profile=shoeMeshProfile(node)!;expect(profile.innerRadiusM).toBeCloseTo(.127255);
   const mesh=shoeShellMesh(profile,{preset:"custom",elementOrder:1,curvatureRefinement:true,formulation:"shell_5dof",maxElementSizeM:.025,localJunctionElementSizeM:.01});
   expect(mesh.qualityStats.invertedElementCount).toBe(0);expect(mesh.physicalGroups).toHaveLength(3);expect(new Set(mesh.shellMeta?.elementThicknessesM)).toEqual(new Set([.00927,.01854,.01]));

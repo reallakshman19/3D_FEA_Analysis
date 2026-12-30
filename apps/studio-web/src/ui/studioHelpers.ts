@@ -175,12 +175,12 @@ export function buildCreatePvCommand(doc: Generic3dDocument, spec: PvComponentSp
 }
 
 export function buildRebuildPvCommand(doc: Generic3dDocument, node: SolidNode, nextSpec: PvComponentSpec) {
-  const matId = "materialId" in node ? node.materialId : nextSpec.materialId;
+  const matId = nextSpec.materialId, presetMat = findMaterialPreset(matId);
   const built = buildPvSolidNodes(nextSpec, node.id, matId, node.transform);
   const old=new Set<string>();const descend=(id:string)=>{if(old.has(id))return;old.add(id);const n=doc.nodes[id];if(n?.type==="boolean")n.operandIds.forEach(descend);};descend(node.id);
   const next=new Set(built.nodes.map(n=>n.id));
   const orphan=[...old].filter(id=>!next.has(id)&&id.startsWith(node.id+"_")&&!Object.values(doc.nodes).some(n=>!old.has(n.id)&&n.type==="boolean"&&n.operandIds.includes(id)));
-  const forwardOps:DeltaOp[]=[...built.nodes.map(n=>({type:"setNode" as const,node:n,appendToRoot:!(n.id in doc.nodes)})),...orphan.map(nodeId=>({type:"deleteNode" as const,nodeId}))];
+  const forwardOps:DeltaOp[]=[...(presetMat&&!(matId in doc.materials)?[{type:"setMaterial" as const,material:presetMat}]:[]),...built.nodes.map(n=>({type:"setNode" as const,node:n,appendToRoot:!(n.id in doc.nodes)})),...orphan.map(nodeId=>({type:"deleteNode" as const,nodeId}))];
   const inverseOps:DeltaOp[]=[...built.nodes.map(n=>n.id in doc.nodes?{type:"setNode" as const,node:doc.nodes[n.id]}:{type:"deleteNode" as const,nodeId:n.id}),...orphan.map(id=>({type:"setNode" as const,node:doc.nodes[id],appendToRoot:doc.rootNodeIds.includes(id)}))];
   return { id: `pv_edit_${Date.now().toString(36)}`, label: `Update ${nextSpec.name}`, forwardOps, inverseOps };
 }

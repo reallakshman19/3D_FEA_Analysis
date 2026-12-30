@@ -35,6 +35,8 @@ export interface ElementQualityStats {
   minScaledJacobian: number;
   maxAspectRatio: number;
   invertedElementCount: number;
+  /** The usual solid mesh method stopped early, so the second one built this mesh. */
+  backupSolidMesh?: boolean;
   tet10JacobianAudit?:{certified:number;invalid:number;unresolved:number;healedElementPasses?:number;healingMode?:"relax"|"straighten"|"selective";boundaryMovedNodes?:number;boundaryMaxMoveM?:number};
 }
 

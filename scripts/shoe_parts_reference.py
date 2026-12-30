@@ -5,14 +5,15 @@ Python, the shell mesh is a separate S8R grid, and CalculiX solves both. The
 "E-pad" layout exists to check this script against the pinned CalculiX 2.21
 shoe values before its results for new layouts are used.
 
-Both pipe ends fixed, shoe base rigid and free to rotate, 1 kN at the plates'
-line centroid. Needs: pip install numpy gmsh, and CalculiX (ccx).
+Both pipe ends fixed, shoe base rigid and free to rotate, 1 kN or 100 N.m at the
+plates' line centroid. A positive ML or MC tilts the shoe the same way as a positive
+force along or across the pipe; MT is right-handed about the axis away from the pipe. Needs: pip install numpy gmsh, and CalculiX (ccx).
 """
 import argparse, json, math, os, pathlib, re, subprocess
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
-E, NU, FORCE = 200e9, .3, 1000.
+E, NU, FORCE, MOMENT = 200e9, .3, 1000., 100.
 RI, T, L = .127255, .00927, .95
 RO, XC = RI + T, L / 2
 HEIGHT, LEG = .2, .006
@@ -25,7 +26,9 @@ LAYOUTS = {
     "2W1G-pad": dict(plates=[web(0, -.06), web(0, .06), gusset(0, 0)], pad=PAD),
     "4W1G-pad": dict(plates=[web(0, z) for z in (-.06, -.02, .02, .06)] + [gusset(0, 0)], pad=PAD),
 }
-LOADS = {"toward": (0, -1, 0), "along": (1, 0, 0), "across": (0, 0, 1)}
+# Unit force and moment on the rigid base, global axes.
+LOADS = {"toward": (0, -1, 0, 0, 0, 0), "along": (1, 0, 0, 0, 0, 0), "across": (0, 0, 1, 0, 0, 0),
+         "ML": (0, 0, 0, 0, 0, -1), "MC": (0, 0, 0, 1, 0, 0), "MT": (0, 0, 0, 0, 1, 0)}
 
 
 def centroid(plates):
@@ -158,16 +161,16 @@ def write_deck(path, xyz, elems, layout, load, thick=None, cap=None):
     o += [f"*MATERIAL,NAME=M", "*ELASTIC", f"{E:.6g},{NU}"]
     for k, (h, _) in enumerate(groups): o += [f"*SOLID SECTION,ELSET=S{k},MATERIAL=M"] if solid else [f"*SHELL SECTION,ELSET=S{k},MATERIAL=M", f"{h:.9g}"]
     o += ["*NSET,NSET=ENDS", rows(ends), "*NSET,NSET=CAP", rows(cap), f"*RIGID BODY,NSET=CAP,REF NODE={n+1},ROT NODE={n+2}", "*BOUNDARY", f"ENDS,1,{3 if solid else 6}", "*STEP", "*STATIC", "*CLOAD"]
-    o += [f"{n+1},{k+1},{FORCE*c:.6g}" for k, c in enumerate(LOADS[load]) if c]
-    o += [f"*NODE FILE,OUTPUT=3D", "U", "*EL FILE,OUTPUT=3D", "S", "*NSET,NSET=REF", str(n + 1), "*NODE PRINT,NSET=REF", "U", "*END STEP"]
+    o += [f"{n+1+k//3},{k%3+1},{(FORCE if k < 3 else MOMENT)*c:.6g}" for k, c in enumerate(LOADS[load]) if c]   # moments go on the ROT NODE
+    o += [f"*NODE FILE,OUTPUT=3D", "U", "*EL FILE,OUTPUT=3D", "S", "*NSET,NSET=REF", f"{n+1},{n+2}", "*NODE PRINT,NSET=REF", "U", "*END STEP"]
     path.write_text("\n".join(o) + "\n")
 
 
 def solve(path, ccx, threads):
     p = subprocess.run([ccx, "-i", path.stem], cwd=path.parent, env=dict(os.environ, OMP_NUM_THREADS=str(threads)), text=True, capture_output=True, timeout=1500)
     if p.returncode or "Job finished" not in p.stdout: raise RuntimeError(f"CalculiX failed for {path}: {p.stdout[-600:]}")
-    row = [l for l in path.with_suffix(".dat").read_text().splitlines() if re.match(r"\s+\d+\s+[-\d.]+E", l)][-1].split()
-    return np.array([float(v) for v in row[1:4]])
+    rows = [l.split() for l in path.with_suffix(".dat").read_text().splitlines() if re.match(r"\s+\d+\s+[-\d.]+E", l)][-2:]
+    return np.array([float(v) for r in rows for v in r[1:4]])            # three movements, three rotations
 
 
 def read_frd(path):
@@ -217,17 +220,17 @@ def check(result):
     for key, r in result.items():
         layout, model = key.split("/")
         for load, v in r["loads"].items():
-            m = re.search(r'"' + re.escape(f"{key}/{load}") + r'":\{"movementUm":\[([\d.]+),', data)
-            ref = PINNED[load] if layout == "E-pad" and model == "shell" else float(m[1]) if m else None
+            m = re.search(r'"' + re.escape(f"{key}/{load}") + r'":\{"(?:movementUm|rotationUrad)":\[([\d.]+),', data)
+            ref = PINNED.get(load) if layout == "E-pad" and model == "shell" else float(m[1]) if m else None
             if ref is None: continue
-            diff = 100 * (v["movementUm"] / ref - 1); print(f"{key} {load}: {v['movementUm']:.4f} against {ref:.4f} um ({diff:+.2f}%)")
+            value = v["movementUm" if load in PINNED else "rotationUrad"]; diff = 100 * (value / ref - 1); print(f"{key} {load}: {value:.4f} against {ref:.4f} {'um' if load in PINNED else 'urad'} ({diff:+.2f}%)")
             if abs(diff) > 1: bad.append(f"{key} {load}")
     assert not bad, bad
 
 
 def main():
     a = argparse.ArgumentParser(); a.add_argument("--out", type=pathlib.Path, required=True); a.add_argument("--ccx", default="ccx")
-    a.add_argument("--layouts", default=",".join(LAYOUTS)); a.add_argument("--models", default="shell,solid"); a.add_argument("--fine", type=float, default=0); a.add_argument("--jobs", type=int, default=3)
+    a.add_argument("--layouts", default=",".join(LAYOUTS)); a.add_argument("--models", default="shell,solid"); a.add_argument("--loads", default=",".join(LOADS)); a.add_argument("--fine", type=float, default=0); a.add_argument("--jobs", type=int, default=3)
     a.add_argument("--check", action="store_true", help="fail unless results agree with the pinned E-pad values and the committed reference data")
     args = a.parse_args(); args.out.mkdir(parents=True, exist_ok=True); result = {}
     for name in args.layouts.split(","):
@@ -237,12 +240,12 @@ def main():
             xyz, el = mesh[0], mesh[1]; tri = mesh[2] if solid else None
             def one(load):
                 p = args.out / f"{name}-{model}-{load}.inp"; write_deck(p, xyz, el, layout, load, *(() if solid else mesh[2:]))
-                u = solve(p, args.ccx, 1); return load, dict(movementUm=float(u @ np.array(LOADS[load])) * 1e6, hotSpotsMpa=hot_spots(p.with_suffix(".frd"), layout, solid, tri))
-            with ThreadPoolExecutor(args.jobs) as ex: rows = dict(ex.map(one, LOADS))
+                u = solve(p, args.ccx, 1); return load, dict({"movementUm" if load in PINNED else "rotationUrad": float(u @ np.array(LOADS[load])) * 1e6}, baseMotion=u.tolist(), hotSpotsMpa=hot_spots(p.with_suffix(".frd"), layout, solid, tri))
+            with ThreadPoolExecutor(args.jobs) as ex: rows = dict(ex.map(one, args.loads.split(",")))
             result[f"{name}/{model}"] = dict(nodes=len(xyz), elements=len(el), fineM=h, loads=rows)
-            print(name, model, len(xyz), "nodes", {k: round(v["movementUm"], 5) for k, v in rows.items()}, flush=True)
+            print(name, model, len(xyz), "nodes", {k: round(v.get("movementUm", v.get("rotationUrad")), 5) for k, v in rows.items()}, flush=True)
             for f in args.out.glob(f"{name}-{model}-*.frd"): f.unlink()
-    (args.out / "summary.json").write_text(json.dumps(dict(schema="g3d-shoe-parts-reference/1", solver="CalculiX", E=E, nu=NU, forceN=FORCE, results=result), indent=1))
+    (args.out / "summary.json").write_text(json.dumps(dict(schema="g3d-shoe-parts-reference/1", solver="CalculiX", E=E, nu=NU, forceN=FORCE, momentNm=MOMENT, results=result), indent=1))
     if args.check: check(result)
 
 
