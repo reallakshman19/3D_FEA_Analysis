@@ -12,6 +12,7 @@ import type { PvComponentSpec } from "./pvPipingTypes";
 import { skirtDrawing } from "./skirtDrawing";
 import { trunnionDrawing } from "./trunnionDrawing";
 import { closedVesselDrawing, curvedHostDrawing, legacyVesselDrawing } from "./vesselDrawing";
+import { sectorAngleChoices } from "./vesselSkirtSpec";
 import {
   applyVesselTemplate,
   toVesselTemplate,
@@ -37,7 +38,10 @@ export interface VesselTabProps {
 
 /** Matches bodies belonging to the Pressure Vessel tab (section 4). */
 export function isVesselTabNode(node: SolidNode): boolean {
-  const k = node.metadata?.pvKind;
+  return isVesselTabKind(node.metadata?.pvKind);
+}
+
+function isVesselTabKind(k: unknown): boolean {
   return (
     k === "closed_vessel" ||
     k === "nozzle_on_shell" ||
@@ -45,6 +49,41 @@ export function isVesselTabNode(node: SolidNode): boolean {
     k === "pressure_vessel" ||
     k === "nozzle_tee"
   );
+}
+
+/** Loads a template. A part that this tab cannot draw is added as a new body, so it never replaces the vessel on the sheet. */
+export function loadVesselTemplate(
+  next: PvComponentSpec,
+  onLoad: (next: PvComponentSpec) => void,
+  onCreate: (next: PvComponentSpec) => void,
+): string | void {
+  if (isVesselTabKind(next.kind)) return onLoad(next);
+  onCreate(next);
+  return "It was added as a new body. This tab does not draw it, so look under 3D.";
+}
+
+/** A closed vessel with the sizes of an older vessel part, open at the bottom and without its nozzle (V-9). */
+export function closedVesselFromOlder(spec: PvComponentSpec): PvComponentSpec {
+  const topKind = spec.kind === "pressure_vessel" ? toClosedHead(spec.headType) : "2to1";
+  const vessel = {
+    insideDiameterM: spec.innerDiameterM,
+    shellWallM: spec.wallThicknessM,
+    shellLengthM: spec.lengthM,
+    top: { kind: topKind, wallM: spec.wallThicknessM },
+    bottom: { kind: "open" as const, wallM: spec.wallThicknessM },
+  };
+  return {
+    ...makeDefaultPvSpec("closed_vessel"),
+    materialId: spec.materialId,
+    name: "Closed vessel",
+    innerDiameterM: vessel.insideDiameterM,
+    wallThicknessM: vessel.shellWallM,
+    lengthM: vessel.shellLengthM,
+    vessel,
+    designPressurePa: spec.designPressurePa,
+    corrosionAllowanceM: spec.corrosionAllowanceM,
+    millTolerancePct: spec.millTolerancePct,
+  };
 }
 
 const copyVesselTemplate = (t: VesselTemplate, nextName: string): VesselTemplate => ({
@@ -62,20 +101,22 @@ function toClosedHead(t: PvComponentSpec["headType"]): HeadKind {
 function VesselExtraControls({
   spec,
   onCommit,
+  onCreate,
 }: {
   spec: PvComponentSpec;
   onCommit: (next: PvComponentSpec) => void;
+  onCreate: (next: PvComponentSpec) => void;
 }) {
   const [refused, setRefused] = useState<string | null>(null);
 
-  const tryCommit = (next: PvComponentSpec) => {
+  const tryCommit = (next: PvComponentSpec, send = onCommit) => {
     const err = vesselTabError(next);
     if (err) {
       setRefused(err);
       return;
     }
     setRefused(null);
-    onCommit(next);
+    send(next);
   };
 
   if (spec.kind === "closed_vessel") {
@@ -133,40 +174,17 @@ function VesselExtraControls({
   }
 
   if (spec.kind === "pressure_vessel" || spec.kind === "nozzle_tee") {
-    const convert = () => {
-      const topKind = spec.kind === "pressure_vessel" ? toClosedHead(spec.headType) : "2to1";
-      const vessel = {
-        insideDiameterM: spec.innerDiameterM,
-        shellWallM: spec.wallThicknessM,
-        shellLengthM: spec.lengthM,
-        top: { kind: topKind, wallM: spec.wallThicknessM },
-        bottom: { kind: "open" as const, wallM: spec.wallThicknessM },
-      };
-      tryCommit({
-        ...makeDefaultPvSpec("closed_vessel"),
-        materialId: spec.materialId,
-        name: "Closed vessel",
-        innerDiameterM: vessel.insideDiameterM,
-        wallThicknessM: vessel.shellWallM,
-        lengthM: vessel.shellLengthM,
-        vessel,
-        designPressurePa: spec.designPressurePa,
-        corrosionAllowanceM: spec.corrosionAllowanceM,
-        millTolerancePct: spec.millTolerancePct,
-      });
-    };
-
     return (
       <div className="flex flex-col items-end gap-1 text-[11px]">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={convert}
+            onClick={() => tryCommit(closedVesselFromOlder(spec), onCreate)}
             className="rounded bg-sky-700 px-2.5 py-1 font-medium text-white hover:bg-sky-600"
           >
             Make a new vessel from its sizes
           </button>
-          <span className="text-slate-400">The nozzle is left out.</span>
+          <span className="text-slate-400">The nozzle is left out. The older part stays in the model.</span>
         </div>
         {refused && <p role="alert" className="text-red-300">{refused}</p>}
       </div>
@@ -184,7 +202,7 @@ function VesselExtraControls({
             value={spec.sectorAngleDeg ?? 2}
             onChange={(e) => tryCommit({ ...spec, sectorAngleDeg: Number(e.target.value) })}
           >
-            {[2, 5, 10, 15, 30].map((v) => (
+            {sectorAngleChoices(spec.sectorAngleDeg).map((v) => (
               <option key={v} value={v}>
                 {v}° physical sector
               </option>
@@ -338,7 +356,7 @@ export function VesselTab({ doc, selectedNodeIds, onRebuildPvSpec, onCreatePvCom
         <div className="space-y-2">
           <TypedBar
             spec={spec}
-            onLoad={onLoad}
+            onLoad={(next) => loadVesselTemplate(next, onLoad, onCreatePvComponent)}
             store={vesselTemplateStore}
             starters={VESSEL_STARTERS}
             schema={VESSEL_TEMPLATE_SCHEMA}
@@ -381,7 +399,7 @@ export function VesselTab({ doc, selectedNodeIds, onRebuildPvSpec, onCreatePvCom
           )}
         </div>
       )}
-      renderExtraControls={({ spec, onCommit }) => <VesselExtraControls spec={spec} onCommit={onCommit} />}
+      renderExtraControls={({ spec, onCommit }) => <VesselExtraControls spec={spec} onCommit={onCommit} onCreate={onCreatePvComponent} />}
     />
   );
 }

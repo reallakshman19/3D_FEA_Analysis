@@ -48,11 +48,13 @@ const BUTTON = "rounded bg-slate-800 px-2 py-1 text-[11px] hover:bg-slate-700 di
 
 function ShoeExtraControls({
   doc,
+  node,
   spec,
   onCommit,
   selectedHandleId,
 }: {
   doc: Generic3dDocument;
+  node: SolidNode;
   spec: PvComponentSpec;
   onCommit: (next: PvComponentSpec) => void;
   selectedHandleId: string | null;
@@ -70,7 +72,9 @@ function ShoeExtraControls({
   const { webs, gussets } = shoePlateCounts(d);
   const { nps, schedule } = matchPipeSize(2 * carrier.outerRadiusM, carrier.wallM, spec.schedule);
 
-  const [refused, setRefused] = useState<{ next: PvComponentSpec; error: string } | null>(null);
+  // The refused shoe belongs to the body as it was. After any other edit, offering it would undo that edit.
+  const [refusal, setRefused] = useState<{ node: SolidNode; next: PvComponentSpec; error: string } | null>(null);
+  const refused = refusal?.node === node ? refusal : null;
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedPlateId, setSelectedPlateId] = useState<string>(() => plates[plates.length - 1]?.id ?? "");
   const [confirmCounts, setConfirmCounts] = useState<{ webs: number; gussets: number } | null>(null);
@@ -90,7 +94,7 @@ function ShoeExtraControls({
     setConfirmCounts(null);
     const err = shoeError(next);
     if (err) {
-      setRefused({ next, error: err });
+      setRefused({ node, next, error: err });
       return;
     }
     setRefused(null);
@@ -344,10 +348,11 @@ export function ShoeTab({ doc, selectedNodeIds, onRebuildPvSpec, onCreatePvCompo
           setWeldPanelOpen(true);
           setWeldError(null);
         }}
-        renderExtraControls={({ spec, onCommit, selectedHandleId }) => (
+        renderExtraControls={({ node, spec, onCommit, selectedHandleId }) => (
           <div className="flex flex-wrap items-start gap-2">
             <ShoeExtraControls
               doc={doc}
+              node={node}
               spec={spec}
               onCommit={onCommit}
               selectedHandleId={selectedHandleId}

@@ -132,7 +132,8 @@ function SavedRow<T extends { name: string; savedAt?: string }>({
 
 export interface PartTemplateBarProps<T extends { name: string; note?: string; savedAt?: string }> {
   spec: PvComponentSpec;
-  onLoad: (next: PvComponentSpec) => void;
+  /** May return a sentence to show after "Loaded". */
+  onLoad: (next: PvComponentSpec) => string | void;
   store: TemplateStore<T>;
   starters: readonly T[];
   schema: string;
@@ -194,9 +195,9 @@ export function PartTemplateBar<T extends { name: string; note?: string; savedAt
     const [group, i] = key.split(":");
     const t = (group === "mine" ? templates : starters)[Number(i)];
     if (!t) return;
-    onLoad(applyTemplate(spec, t, [...templates, ...starters].map((o) => o.name)));
+    const extra = onLoad(applyTemplate(spec, t, [...templates, ...starters].map((o) => o.name)));
     setName(group === "mine" ? t.name : "");
-    setMessage({ text: `Loaded "${t.name}".${t.note ? ` ${t.note}` : ""}` });
+    setMessage({ text: [`Loaded "${t.name}".`, extra, t.note].filter(Boolean).join(" ") });
   };
 
   const exists = Boolean(name.trim()) && store.has(name);

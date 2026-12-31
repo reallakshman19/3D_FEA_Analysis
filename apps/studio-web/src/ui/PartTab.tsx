@@ -1,5 +1,5 @@
 import type { DisplayUnit, Generic3dDocument, SolidNode } from "@g3d/core-contracts";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { PartDrawing } from "./PartDrawing";
 import type { Drawing } from "./partDrawingModel";
 import { readPvSpecFromNode } from "./pvPipingBuilder";
@@ -182,7 +182,8 @@ export function PartTab({
               </div>
             )}
           </div>
-          {renderExtraControls?.({ node, spec, onCommit: commit, selectedHandleId })}
+          {/* Keyed by body: a refused value of one body must not be offered for the next. */}
+          <Fragment key={node.id}>{renderExtraControls?.({ node, spec, onCommit: commit, selectedHandleId })}</Fragment>
         </div>
 
         <details className="rounded border border-slate-800 bg-slate-900/50 px-2 py-1">
@@ -197,6 +198,7 @@ export function PartTab({
         )}
 
         <PartDrawing
+          key={node.id}
           drawing={drawing}
           spec={spec}
           view={activeView}

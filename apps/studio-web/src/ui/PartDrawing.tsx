@@ -18,6 +18,7 @@ import {
   type SizeKey,
 } from "./partDrawingModel";
 import type { PvComponentSpec } from "./pvPipingTypes";
+import { hasTrunnionToeStress } from "./trunnionStressScope";
 import { formatLength } from "./units";
 
 export interface PartDrawingProps {
@@ -165,12 +166,14 @@ export function PartDrawing({
     if (!drag) return;
     const onEscape = (ev: globalThis.KeyboardEvent) => {
       if (ev.key === "Escape") {
+        // Only the drag ends. The app's own Escape key would also drop the selected body.
+        ev.stopImmediatePropagation();
         draggingRef.current = false;
         setDragSession(null);
       }
     };
-    window.addEventListener("keydown", onEscape);
-    return () => window.removeEventListener("keydown", onEscape);
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
   }, [drag]);
 
   const pointerModelPoint = (e: PointerEvent, activeFrame: typeof frame) => {
@@ -224,13 +227,6 @@ export function PartDrawing({
   };
 
   const onHandleKeyDown = (e: KeyboardEvent<SVGCircleElement>, h: PartHandle) => {
-    if (e.key === "Escape") {
-      if (draggingRef.current) {
-        draggingRef.current = false;
-        setDragSession(null);
-      }
-      return;
-    }
     if (readOnlyReason) return;
     const acrossDir = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     const alongDir = e.key === "ArrowUp" ? 1 : e.key === "ArrowDown" ? -1 : 0;
@@ -256,12 +252,7 @@ export function PartDrawing({
   const usedWallM = hasWallLoss
     ? Math.max(0, reducedWall(wallM, shownSpec.millTolerancePct ?? 0, shownSpec.corrosionAllowanceM))
     : wallM;
-  const canTickReducedWall =
-    shownSpec.kind === "pipe_shoe" ||
-    (shownSpec.kind === "nozzle_on_shell" &&
-      (!shownSpec.hostShape || shownSpec.hostShape === "CYLINDER") &&
-      shownSpec.attachmentKind === "trunnion" &&
-      shownSpec.trunnionConstruction === "HOLLOW");
+  const canTickReducedWall = shownSpec.kind === "pipe_shoe" || hasTrunnionToeStress(shownSpec);
   const customWallNote = drawing.usedWallNote?.(shownSpec, displayUnit) ?? null;
   const usedLenText = formatLength(usedWallM, displayUnit, displayUnit === "mm" ? 2 : 4);
   const wallNote = !hasWallLoss
