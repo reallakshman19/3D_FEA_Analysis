@@ -258,6 +258,7 @@ const NUMBER_SPEC_FIELDS = [
   "skirtHeightM", "junctionDepthM", "wallThicknessM", "lengthM", "nozzleOdM", "nozzleWallM",
   "nozzleHeightM", "attachmentStationM", "attachmentAngleDeg", "lugWidthAroundM", "lugLengthAlongM",
   "padOdM", "padUnrolledWidthM", "padSections", "repadThicknessM",
+  "headInsideDepthM", "headEquivalentRadiusM", "polarAngleDeg", "sphereSupportCutDepthM",
   "designPressurePa", "corrosionAllowanceM", "millTolerancePct", "jointEfficiency",
 ] as const;
 

@@ -6,6 +6,7 @@ import { buildPvSolidNodes, makeDefaultPvSpec, readPvSpecFromNode } from "../src
 import type { PvComponentSpec } from "../src/ui/pvPipingTypes";
 import { setShoePad } from "../src/ui/shoePartsEdit";
 import { applyShoeTemplate, parseShoeTemplate } from "../src/ui/shoeTemplates";
+import { applyTrunnionTemplate, parseTrunnionTemplate } from "../src/ui/trunnionTemplates";
 
 /**
  * The models that were checked, rebuilt from their own sizes, from their templates and by editing.
@@ -17,8 +18,12 @@ import { applyShoeTemplate, parseShoeTemplate } from "../src/ui/shoeTemplates";
  * A shoe template without design data leaves pressure and corrosion as they are, so they start at zero here.
  * As soon as your template reader exists, replace the body of the matching line in `read` with it.
  */
-const read: { shoe: (t: unknown) => PvComponentSpec; other: (t: { spec: Partial<PvComponentSpec> }) => PvComponentSpec } = {
+const read: { shoe: (t: unknown) => PvComponentSpec; trunnion: (t: unknown) => PvComponentSpec; other: (t: { spec: Partial<PvComponentSpec> }) => PvComponentSpec } = {
   shoe: (t) => applyShoeTemplate({ ...makeDefaultPvSpec("pipe_shoe"), designPressurePa: 0, corrosionAllowanceM: 0 }, parseShoeTemplate(t)),
+  trunnion: (t) => {
+    const parsed = parseTrunnionTemplate(t);
+    return applyTrunnionTemplate({ ...makeDefaultPvSpec(parsed.spec.kind!), designPressurePa: 0, corrosionAllowanceM: 0 }, parsed);
+  },
   other: (t) => ({ ...makeDefaultPvSpec(t.spec.kind!), ...t.spec }),
 };
 
@@ -66,10 +71,11 @@ describe("shared models", () => {
   for (const t of json("templates/shoe.shoe-templates.json").templates) {
     it(`shoe template "${t.name}" makes its model`, () => expect(built(read.shoe(t))).toEqual(shared(pathOf(t.sharedModel ?? json("benchmark/shoe_template_models.json")[t.name])).shape));
   }
-  for (const file of ["trunnion-templates.json", "vessel-templates.json"]) {
-    for (const t of json(`templates/${file}`).templates.filter((q: { spec?: unknown }) => q.spec)) {
-      it(`template "${t.name}" makes its model`, () => expect(built(read.other(t))).toEqual(shared(pathOf(t.sharedModel)).shape));
-    }
+  for (const t of json("templates/trunnion-templates.json").templates.filter((q: { spec?: unknown }) => q.spec)) {
+    it(`template "${t.name}" makes its model`, () => expect(built(read.trunnion(t))).toEqual(shared(pathOf(t.sharedModel)).shape));
+  }
+  for (const t of json("templates/vessel-templates.json").templates.filter((q: { spec?: unknown }) => q.spec)) {
+    it(`template "${t.name}" makes its model`, () => expect(built(read.other(t))).toEqual(shared(pathOf(t.sharedModel)).shape));
   }
 
   for (const t of json("benchmark/edit_tasks.json").tasks.filter((q: { judge?: string }) => !q.judge)) {
