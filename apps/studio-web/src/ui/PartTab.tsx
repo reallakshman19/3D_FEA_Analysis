@@ -29,6 +29,7 @@ export interface PartTabProps {
     node: SolidNode;
     spec: PvComponentSpec;
     onCommit: (next: PvComponentSpec) => void;
+    selectedHandleId: string | null;
   }) => ReactNode;
   onSelectRef?: (ref: string, ctx: { node: SolidNode; spec: PvComponentSpec }) => void;
 }
@@ -69,6 +70,7 @@ export function PartTab({
 }: PartTabProps) {
   const [mode, setMode] = useState<PartWorkspaceView>("drawing");
   const [viewId, setViewId] = useState<string>("");
+  const [selectedHandleId, setSelectedHandleId] = useState<string | null>(null);
 
   const node = findTabNode(doc, selectedNodeIds, belongs);
   const spec = node ? readPvSpecFromNode(node) : null;
@@ -169,7 +171,7 @@ export function PartTab({
               </div>
             )}
           </div>
-          {renderExtraControls?.({ node, spec, onCommit: commit })}
+          {renderExtraControls?.({ node, spec, onCommit: commit, selectedHandleId })}
         </div>
 
         <details className="rounded border border-slate-800 bg-slate-900/50 px-2 py-1">
@@ -191,6 +193,7 @@ export function PartTab({
           onCommit={commit}
           onSelectRef={onSelectRef ? (ref) => onSelectRef(ref, { node, spec }) : undefined}
           readOnlyReason={readOnlyReason}
+          onSelectHandle={setSelectedHandleId}
         />
       </div>
     </>

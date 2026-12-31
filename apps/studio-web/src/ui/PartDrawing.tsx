@@ -29,6 +29,7 @@ export interface PartDrawingProps {
   onSelectRef?: (ref: string) => void;
   readOnlyReason?: string;
   nominalWallM?: number;
+  onSelectHandle?: (handleId: string | null) => void;
 }
 
 const n = (v: number) => v.toFixed(2);
@@ -39,7 +40,7 @@ function outlineStyle(kind: Outline["kind"]): { fill: string; stroke: string; st
     case "metal": return { fill: "url(#part-cut-hatch)", stroke: "#e2e8f0", strokeWidth: 1.6 };
     case "pipe": return { fill: "#1e293b", stroke: "#94a3b8", strokeWidth: 1.5 };
     case "pad": return { fill: "rgba(180,83,9,0.35)", stroke: "#fbbf24", strokeWidth: 1.6 };
-    case "weld": return { fill: "rgba(245,158,11,0.5)", stroke: "#fcd34d", strokeWidth: 2 };
+    case "weld": return { fill: "none", stroke: "#fcd34d", strokeWidth: 3.5 };
     case "axis": return { fill: "none", stroke: "#64748b", strokeWidth: 1.2, dash: "12 3 2 3" };
     case "lost": return { fill: "rgba(244,63,94,0.16)", stroke: "#fb7185", strokeWidth: 1.2, dash: "5 4" };
   }
@@ -126,6 +127,7 @@ export function PartDrawing({
   onSelectRef,
   readOnlyReason,
   nominalWallM,
+  onSelectHandle,
 }: PartDrawingProps) {
   const [drag, setDrag] = useState<DragSession | null>(null);
   const [selectedHandleId, setSelectedHandleId] = useState<string | null>(null);
@@ -133,6 +135,7 @@ export function PartDrawing({
   const [arrowError, setArrowError] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const draggingRef = useRef(false);
+  const dragRef = useRef<DragSession | null>(null);
 
   const shownSpec = drag ? drag.spec : spec;
   const sizes = useMemo(() => drawing.sizes(shownSpec), [drawing, shownSpec]);
@@ -153,29 +156,35 @@ export function PartDrawing({
   }, [selectedSizeKey, selectedHandle]);
   const activeSizes = activeKeys.map((k) => sizes.find((s) => s.key === k)).filter((s): s is PartSize => Boolean(s));
 
+  const setDragSession = (next: DragSession | null) => {
+    dragRef.current = next;
+    setDrag(next);
+  };
+
   useEffect(() => {
     if (!drag) return;
     const onEscape = (ev: globalThis.KeyboardEvent) => {
       if (ev.key === "Escape") {
         draggingRef.current = false;
-        setDrag(null);
+        setDragSession(null);
       }
     };
     window.addEventListener("keydown", onEscape);
     return () => window.removeEventListener("keydown", onEscape);
   }, [drag]);
 
-  const pointerModelPoint = (e: PointerEvent) => {
+  const pointerModelPoint = (e: PointerEvent, activeFrame: typeof frame) => {
     const inv = svgRef.current?.getScreenCTM()?.inverse();
     if (!inv) return null;
     const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(inv);
-    return { x: frame.mx(pt.x), y: frame.my(pt.y) };
+    return { x: activeFrame.mx(pt.x), y: activeFrame.my(pt.y) };
   };
 
   const selectHandle = (h: PartHandle) => {
     setSelectedHandleId(h.id);
     setSelectedSizeKey(h.across ?? h.along ?? null);
     setArrowError(null);
+    onSelectHandle?.(h.id);
   };
 
   const selectSizeLabel = (key: SizeKey) => {
@@ -183,31 +192,34 @@ export function PartDrawing({
     const matching = handles.find((h) => h.across === key || h.along === key);
     setSelectedHandleId(matching?.id ?? null);
     setArrowError(null);
+    onSelectHandle?.(matching?.id ?? null);
   };
 
   const onHandleDown = (e: PointerEvent<SVGCircleElement>, h: PartHandle) => {
     if (readOnlyReason || e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    e.stopPropagation();
+    svgRef.current?.setPointerCapture?.(e.pointerId);
     draggingRef.current = true;
     selectHandle(h);
-    setDrag(beginPartDrag(spec, h, computedFrame));
+    setDragSession(beginPartDrag(spec, h, computedFrame));
   };
 
-  const onHandleMove = (e: PointerEvent<SVGCircleElement>) => {
-    if (!draggingRef.current || !drag) return;
-    const pt = pointerModelPoint(e);
+  const onSvgMove = (e: PointerEvent<SVGSVGElement>) => {
+    const cur = dragRef.current;
+    if (!draggingRef.current || !cur) return;
+    const pt = pointerModelPoint(e, cur.frame);
     if (!pt) return;
-    const key = drag.handle.across ?? drag.handle.along;
+    const key = cur.handle.across ?? cur.handle.along;
     const unit = sizes.find((s) => s.key === key)?.unit ?? "mm";
     const step = displayStepFor(unit, displayUnit, e.shiftKey);
-    setDrag((prev) => (prev ? updatePartDrag(drawing, prev, pt, step) : prev));
+    setDragSession(updatePartDrag(drawing, cur, pt, step));
   };
 
-  const onHandleUp = () => {
+  const onSvgUp = () => {
     if (!draggingRef.current) return;
     draggingRef.current = false;
-    const committed = drag?.spec;
-    setDrag(null);
+    const committed = dragRef.current?.spec;
+    setDragSession(null);
     if (committed && JSON.stringify(committed) !== JSON.stringify(spec)) onCommit(committed);
   };
 
@@ -215,7 +227,7 @@ export function PartDrawing({
     if (e.key === "Escape") {
       if (draggingRef.current) {
         draggingRef.current = false;
-        setDrag(null);
+        setDragSession(null);
       }
       return;
     }
@@ -298,6 +310,12 @@ export function PartDrawing({
         className="min-h-[280px] w-full flex-1 touch-none select-none rounded border border-slate-800 bg-slate-950"
         role="group"
         aria-label={`2D drawing, ${view}`}
+        onPointerMove={onSvgMove}
+        onPointerUp={onSvgUp}
+        onPointerCancel={() => {
+          draggingRef.current = false;
+          setDragSession(null);
+        }}
       >
         <defs>
           <pattern id="part-cut-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -307,7 +325,7 @@ export function PartDrawing({
 
         {outlines.map((o, oi) => {
           const st = outlineStyle(o.kind);
-          const closed = o.kind !== "axis";
+          const closed = o.kind !== "axis" && o.kind !== "weld";
           const clickable = Boolean(o.ref && onSelectRef);
           return (
             <g
@@ -326,14 +344,25 @@ export function PartDrawing({
                   pts.map(([px, py], pi) => `${pi === 0 ? "M" : "L"}${n(px)},${n(py)}`).join(" ") +
                   (closed && pts.length >= 3 ? " Z" : "");
                 return (
-                  <path
-                    key={si}
-                    d={d}
-                    fill={st.fill}
-                    stroke={st.stroke}
-                    strokeWidth={st.strokeWidth}
-                    strokeDasharray={st.dash}
-                  />
+                  <g key={si}>
+                    {clickable && (
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke="transparent"
+                        strokeWidth={12}
+                        pointerEvents="stroke"
+                      />
+                    )}
+                    <path
+                      d={d}
+                      fill={st.fill}
+                      stroke={st.stroke}
+                      strokeWidth={st.strokeWidth}
+                      strokeDasharray={st.dash}
+                      strokeLinecap={o.kind === "weld" ? "round" : undefined}
+                    />
+                  </g>
                 );
               })}
             </g>
@@ -371,12 +400,6 @@ export function PartDrawing({
                 }`}
                 onFocus={() => selectHandle(h)}
                 onPointerDown={(e) => onHandleDown(e, h)}
-                onPointerMove={onHandleMove}
-                onPointerUp={onHandleUp}
-                onPointerCancel={() => {
-                  draggingRef.current = false;
-                  setDrag(null);
-                }}
                 onKeyDown={(e) => onHandleKeyDown(e, h)}
               />
             );

@@ -2,12 +2,13 @@ import type { BooleanKind, DisplayUnit, FeaAnalysisType, FeaElementFormulation }
 import { DEMO_PRESET_META, type DemoPresetId } from "./demoModels";
 import { PV_SCENARIO_META, type PvComponentKind, type PvScenarioId } from "./pvPipingBuilder";
 
+export type WorkspaceTab = "model" | "simulate" | "flange" | "shoe";
 export type PrimitiveCreateKind = "box" | "cylinder" | "sphere" | "cone" | "torus";
 export type ModifierCreateKind = "fillet" | "chamfer" | "shell" | "mirror" | "linearPattern";
 
 export interface StudioRibbonProps {
   appName: string;
-  workspace: "model" | "simulate" | "flange";
+  workspace: WorkspaceTab;
   displayUnit: DisplayUnit;
   dirty: boolean;
   canBoolean: boolean;
@@ -17,7 +18,7 @@ export interface StudioRibbonProps {
   simRunning: boolean;
   hasMesh: boolean;
   diagnosticsOpen: boolean;
-  onSwitchWorkspace: (next: "model" | "simulate" | "flange") => void;
+  onSwitchWorkspace: (next: WorkspaceTab) => void;
   onChangeUnit: (unit: DisplayUnit) => void;
   onCreatePrimitive: (kind: PrimitiveCreateKind) => void;
   onOpenEquipmentBuilder?: () => void;
@@ -72,6 +73,13 @@ export function StudioRibbon(props: StudioRibbonProps) {
             className={`rounded px-2.5 py-0.5 font-medium ${props.workspace === "flange" ? "bg-violet-600 text-white" : "text-slate-400 hover:text-slate-200"}`}
           >
             Flange Analysis
+          </button>
+          <button
+            type="button"
+            onClick={() => props.onSwitchWorkspace("shoe")}
+            className={`rounded px-2.5 py-0.5 font-medium ${props.workspace === "shoe" ? "bg-sky-700 text-white" : "text-slate-400 hover:text-slate-200"}`}
+          >
+            Shoe
           </button>
         </div>
 
@@ -165,6 +173,15 @@ export function StudioRibbon(props: StudioRibbonProps) {
           </span>
           <span className="text-slate-400">
             ASME B16.5/B16.47 · API 6A · VIII-2 Para. 4.16 · 3D Tet10 Contact · Special MMC · LAFEA Benchmark
+          </span>
+        </div>
+      ) : props.workspace === "shoe" ? (
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <span className="rounded bg-sky-950/80 px-2 py-0.5 font-medium text-sky-200">
+            2D Pipe Shoe Drawing &amp; Templates
+          </span>
+          <span className="text-slate-400">
+            Drag points or click sizes · Starters, pads, custom plates &amp; weld profiles
           </span>
         </div>
       ) : (
