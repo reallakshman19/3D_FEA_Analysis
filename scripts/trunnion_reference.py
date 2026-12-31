@@ -9,6 +9,7 @@ Needs: pip install numpy gmsh, and CalculiX (ccx). Example:
 With --service the pipe wall is the one left after corrosion and mill tolerance, all six loads are solved
 one by one and read at all four toe places, with the pipe ends clamped and again as pressure needs them:
 free to swell, held along and around the pipe. Pressure itself has a free end with the closed-end thrust on it.
+A solid with a pad is also read beyond the pad's outer edge, on the pipe wall alone: places EA, EB, EC and ED.
 """
 import argparse, json, math, os, pathlib, subprocess
 import numpy as np
@@ -30,6 +31,11 @@ def pad_outline(s, radius, start, count=COUNT):
         dx, ds = -start * math.sin(q), start * math.cos(q) / math.sqrt(1 - (start * math.sin(q) / radius) ** 2); n = math.hypot(dx, ds)
         out.append((s["xc"] + x + s["pw"] * ds / n, (arc - s["pw"] * dx / n) / radius))
     return out
+
+
+def pad_angle(s):
+    """Angle around the pipe of the pad edge beside the trunnion."""
+    return math.asin(s["a"] / s["rs"]) + s["pw"] / s["rs"]
 
 
 def pad_prism(g, s, radius, start):
@@ -71,7 +77,8 @@ def build_shell(gmsh, g, s):
 
 
 def mesh(gmsh, s, solid, toe, both=False):
-    """Half a wall along the toe and `toe` walls around the reading points (`both`: also at +x), where the stress is steep."""
+    """Half a wall along the toe and `toe` walls around the reading points (`both`: also at +x, and
+    in a solid at the pad's outer edge, sized to the pipe wall alone), where the stress is steep."""
     f, tp = gmsh.model.mesh.field, s["tp"]; edge, skin = (s["a"], s["rs"]) if solid else (s["rt"], s["r"])
     d, r, size = f"Fabs(Sqrt((x-{s['xc']})^2+z^2)-{edge})", "Sqrt(y^2+z^2)", max(toe, .45) * tp
     def value(text): k = f.add("MathEval"); f.setString(k, "F", str(text)); return k
@@ -80,6 +87,14 @@ def mesh(gmsh, s, solid, toe, both=False):
     for x, a in ((s["xc"] - s["a"] - .6 * tp, 0.), (s["xc"], reach), (s["xc"], -reach)) + (((s["xc"] + s["a"] + .6 * tp, 0.),) if both else ()):
         k = f.add("Ball"); fields.append(k)
         for name, v in dict(XCenter=x, YCenter=deep * math.cos(a), ZCenter=deep * math.sin(a), Radius=1.15 * tp, Thickness=3 * tp, VIn=toe * tp, VOut=.035).items(): f.setNumber(k, name, v)
+    if both and solid and s["pt"]:
+        def ball(p, radius, size, out):
+            k = f.add("Ball"); fields.append(k)
+            for name, v in dict(XCenter=p[0], YCenter=p[1], ZCenter=p[2], Radius=radius, Thickness=out, VIn=size, VOut=.035).items(): f.setNumber(k, name, v)
+        t, r = s["t"], s["ro"]
+        for x, q in pad_outline(s, s["rs"], s["a"]): ball((x, r * math.cos(q), r * math.sin(q)), 1.2 * t, .7 * t, .1)
+        for x, q in ((s["xc"] - s["a"] - s["pw"] - .6 * t, 0.), (s["xc"] + s["a"] + s["pw"] + .6 * t, 0.), (s["xc"], pad_angle(s) + .6 * t / r), (s["xc"], -pad_angle(s) - .6 * t / r)):
+            ball((x, (r - t / 2) * math.cos(q), (r - t / 2) * math.sin(q)), 1.2 * t, max(toe, .15) * t, 4 * t)
     least = f.add("Min"); f.setNumbers(least, "FieldsList", fields); f.setAsBackgroundMesh(least)
     for k in ("MeshSizeExtendFromBoundary", "MeshSizeFromPoints", "MeshSizeFromCurvature"): gmsh.option.setNumber("Mesh." + k, 0)
     gmsh.option.setNumber("Mesh.Algorithm3D", 10); gmsh.option.setNumber("Mesh.HighOrderOptimize", 1)
@@ -138,9 +153,10 @@ def toe_stress(frd, s, solid, tri, load, places=None):
     ids, x, sig = read_frd(frd); r, th = np.hypot(x[:, 1], x[:, 2]), np.arctan2(x[:, 2], x[:, 1]); tp, out = s["tp"], {}; skin = s["rs"] if solid else s["r"]
     if solid: at = {int(i): k for k, i in enumerate(ids)}; f = np.array([[at[int(i) + 1] for i in q] for q in tri]); f = f[np.ptp(th[f], axis=1) < math.pi]
     for place, face in [(q, f) for q in places or [PLACE[load]] for f in "ul"]:
-        rad = (s["rs"] if face == "u" else s["ri"]) if solid else s["r"] + (tp / 2 if face == "u" else -tp / 2); v = []
+        edge, place = place[0] == "E", place[-1]; step, base = (s["t"], s["ro"]) if edge else (tp, skin); start = (s["a"] + s["pw"], pad_angle(s)) if edge else (s["a"], math.asin(s["a"] / skin))
+        rad = (base if face == "u" else s["ri"]) if solid else s["r"] + (tp / 2 if face == "u" else -tp / 2); v = []
         for far in (.4, 1.):
-            px, pa = (s["xc"] + (-1 if place == "A" else 1) * (s["a"] + far * tp), 0.) if place in "AB" else (s["xc"], (1 if place == "C" else -1) * (math.asin(s["a"] / skin) + far * tp / skin))
+            px, pa = (s["xc"] + (-1 if place == "A" else 1) * (start[0] + far * step), 0.) if place in "AB" else (s["xc"], (1 if place == "C" else -1) * (start[1] + far * step / base))
             if solid:
                 k = f[np.all(np.abs(r[f[:, :3]] - rad) < 2e-6, axis=1)]; q = np.stack([x[k][:, :3, 0], th[k][:, :3] * rad], -1); d = np.array([px, pa * rad]) - q[:, 0]; u, w = q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]
                 det = u[:, 0] * w[:, 1] - u[:, 1] * w[:, 0]; b, c = (d[:, 0] * w[:, 1] - d[:, 1] * w[:, 0]) / det, (u[:, 0] * d[:, 1] - u[:, 1] * d[:, 0]) / det; z = np.stack([1 - b - c, b, c], -1); j = int(np.argmax(z.min(1))); assert z[j].min() > -1e-3
@@ -149,7 +165,7 @@ def toe_stress(frd, s, solid, tri, load, places=None):
                 near = np.where(np.abs(r - rad) < tp * .02)[0]; dx, da = x[near, 0] - px, (th[near] - pa) * rad; o = np.argsort(np.hypot(dx, da))[:14]
                 t = np.linalg.lstsq(np.stack([np.ones(14), dx[o], da[o], dx[o] ** 2, da[o] ** 2, dx[o] * da[o]], -1), sig[near[o]], rcond=None)[0][0]
             v.append(directional(t, pa, "axial" if place in "AB" else "hoop"))
-        out[(place if places else "") + face] = 1.67 * v[0] - .67 * v[1]
+        out[("E" * edge + place if places else "") + face] = 1.67 * v[0] - .67 * v[1]
     return out
 
 
@@ -162,10 +178,10 @@ def run_ccx(args, name, text):
 
 def service(args, s, solid, xyz, el, tri, pressure):
     """MPa per kN or kN.m, and MPa and end stretch for the pressure."""
-    out = dict(clamped={}, guided={})
+    out = dict(clamped={}, guided={}); places = [*"ABCD"] + (["EA", "EB", "EC", "ED"] if solid and s["pt"] else [])
     for mode, load in [("guided", None)] + [(m, k) for m in out for k in (args.loads.split(",") if args.loads else UNIT)]:
         frd = run_ccx(args, f"{args.case}-{args.model}-{mode}-{load or 'P'}", service_deck(s, solid, xyz, el, tri, load, mode == "guided", pressure))
-        value = {k: round(float(v), 4) for k, v in toe_stress(frd, s, solid, tri, load, "ABCD").items()}; frd.unlink()
+        value = {k: round(float(v), 4) for k, v in toe_stress(frd, s, solid, tri, load, places).items()}; frd.unlink()
         if load: out[mode][load] = value
         else: out["pressure"] = value; out["stretchUm"] = round(1e6 * float(next(l.split() for l in frd.with_suffix(".dat").read_text().splitlines() if l.split()[:1] == [str(len(xyz) + 3)])[1]), 3)
     return out
@@ -186,7 +202,7 @@ def main():
     if args.service:
         out = service(args, s, solid, xyz, el, tri, design["pressureMpa"] * 1e6); known = case["service"].get(args.model) if args.check else None
         for group, load, got in [("pressure", None, out["pressure"])] + [(m, k, v) for m in ("clamped", "guided") for k, v in out[m].items()] if known else []:
-            old = known[group][load] if load else known[group]; top = max(map(abs, old.values())); bad += [f"{group} {load} {k}: {v} against {old[k]}" for k, v in got.items() if abs(v - old[k]) > .02 * max(abs(old[k]), top / 2)]
+            old = known[group][load] if load else known[group]; top = lambda k: max(abs(v) for q, v in old.items() if (q[0] == "E") == (k[0] == "E")); bad += [f"{group} {load} {k}: {v} against {old[k]}" for k, v in got.items() if abs(v - old[k]) > .02 * max(abs(old[k]), top(k) / 2)]
         print(json.dumps(dict(case=args.case, model=args.model, elements=len(el), service=out), indent=1)); assert not bad, bad
         return
     for load in LOADS:

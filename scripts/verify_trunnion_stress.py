@@ -4,6 +4,7 @@ injected: the app's own exported file supplies every number. All differences are
 the limit applies to readings of at least half the largest one for that load.
 With --service the app uses the wall left after corrosion and mill tolerance and solves several loads
 together, the pressure alone and both together. The reference is the sum of CalculiX unit cases.
+With a pad, a solid is also read beyond the outer edge of the pad (EA to ED).
 """
 import argparse, functools, http.server, json, math, pathlib, threading, time
 from playwright.sync_api import sync_playwright, expect
@@ -13,6 +14,8 @@ from verify_nx_browser import Handler
 CASES = json.loads((pathlib.Path(__file__).parent / "trunnion_reference.json").read_text())["cases"]
 # Measured worst: 4.0 for the solid, 5.7 on a corroded wall, and 10.3 for the shell. The shell gap does not close on a finer mesh.
 LIMIT_PCT = {"tet10": 6, "shell_5dof": 12}
+# Beyond a pad edge. Measured worst: 7.6 with the support loads together and 8.8 with one alone, both on the corroded 20 inch pipe.
+EDGE_LIMIT_PCT = 10
 # kN and kN.m on the trunnion end: the size of real support loads, all six at once.
 TOGETHER = dict(W=12, WL=5, WC=3, ML=.8, MC=.5, MT=.6)
 LABELS = dict(W="W toward pipe (N)", WL="WL along pipe (N)", WC="WC across pipe (N)", ML="ML tilt along (N·m)", MC="MC tilt across (N·m)", MT="MT twist (N·m)")
@@ -50,13 +53,13 @@ def service(p, name, form, folder, each, rows, failures):
         for k, field in LABELS.items(): p.get_by_label(field, exact=True).fill(f"{1000 * loads.get(k, 0):g}")
         p.get_by_label("Add the design pressure").set_checked(pressure); p.get_by_role("button", name="Apply trunnion loads", exact=True).click(); r, seconds = solve(p, form == "shell_5dof", folder / f"{label}.json")
         study, res = r["study"], r["result"]; assert abs(1000 * study["wallM"] - wall) < 1e-6 and bool(study.get("pressure")) == pressure, study
-        want = {k: cx["pressure"][k] * pressure + sum(v * cx["guided" if pressure else "clamped"][n][k] for n, v in loads.items()) for k in cx["pressure"]}; largest = max(map(abs, want.values())); shown = []
+        want = {k: cx["pressure"][k] * pressure + sum(v * cx["guided" if pressure else "clamped"][n][k] for n, v in loads.items()) for k in cx["pressure"]}; shown = []
         for row in res["rows"]:
-            at, value = row["location"], row["hotSpotMpa"]; main_reading = largest > .5 and abs(want[at]) >= largest / 2; pct = None if value is None or largest <= .5 or abs(want[at]) < .02 * largest else round(100 * (value / want[at] - 1), 2)
+            at, value = row["location"], row["hotSpotMpa"]; largest = max(abs(v) for k, v in want.items() if len(k) == len(at)); main_reading = largest > .5 and abs(want[at]) >= largest / 2; pct = None if value is None or largest <= .5 or abs(want[at]) < .02 * largest else round(100 * (value / want[at] - 1), 2)
             rows.append(dict(case=name, load=label, face=at, appMpa=value, calculixMpa=round(want[at], 4), differencePct=pct, main=main_reading, method=row["samples"][0] and row["samples"][0].get("recoveryMethod"))); shown.append((at, value and round(value, 1), round(want[at], 1), pct, main_reading))
             # A twist gives no stress across the toe at all, so there the app must read next to nothing.
-            if value is None or main_reading and abs(pct) > LIMIT_PCT[form] or largest <= .5 and abs(value) > .5: failures.append(f"{name} {label} {at}: {pct}")
-        assert len(res["rows"]) == 8 and res["tip"]; print(name, form, label, f"{seconds:.0f}s", *shown, flush=True)
+            if value is None or main_reading and abs(pct) > (EDGE_LIMIT_PCT if at[0] == "E" else LIMIT_PCT[form]) or largest <= .5 and abs(value) > .5: failures.append(f"{name} {label} {at}: {pct}")
+        assert {row["location"] for row in res["rows"]} == set(want) and res["tip"]; print(name, form, label, f"{seconds:.0f}s", *shown, flush=True)
         if pressure:
             off = 100 * (res["endPullN"] / thrust - 1); print(f"   end stretch {1e6 * study['pressure']['stretchM']:.1f} um, CalculiX {cx['stretchUm']:.1f}; pull at the ends {off:+.1f}% off the thrust", flush=True)
             if label == "pressure" and not -1 < off < PULL_PCT[form]: failures.append(f"{name} end pull {off:.1f}%")

@@ -20,9 +20,9 @@ function firstCoefficient(m:Float64Array,n:number):number|null{
  return m[n]/m[0];
 }
 export interface ShoeStressAt{x:number;angle:number;radius:number;component:"axial"|"hoop";wall:number;skin:number}
-/** A pipe with something welded to it. `covered` tells which points along (x), across (z) and at a radius
+/** A pipe with something welded to it. `covered` tells which points along (x), across (z), at a radius and an angle
  * belong to the joint; `fromM` and `toM` bound the search along the pipe. */
-export interface StressFitPipe{origin:Vec3;axis:Vec3;up:Vec3;transverse:Vec3;outerRadiusM:number;wallM:number;fromM:number;toM:number;reach?:Reach;covered:(x:number,z:number,radius:number)=>boolean}
+export interface StressFitPipe{origin:Vec3;axis:Vec3;up:Vec3;transverse:Vec3;outerRadiusM:number;wallM:number;fromM:number;toM:number;reach?:Reach;covered:(x:number,z:number,radius:number,angle:number)=>boolean}
 export function shoeStressFit(p:ShoeMeshProfile,mesh:VolumeMeshPayload,result:FeaResultPayload,material:StationMaterial){
  const plates=shoePlates(p.dimensions),xc=p.lengthM/2,wallM=p.hostThicknessM,fromM=Math.min(...plates.map(a=>xc+a.xM-a.lengthM/2),xc-(p.dimensions.padLengthM??0)/2)-8*wallM;
  return pipeStressFit({origin:p.origin as Vec3,axis:p.axis as Vec3,up:p.up as Vec3,transverse:p.transverse as Vec3,outerRadiusM:p.innerRadiusM+wallM,wallM,fromM,toM:2*xc-fromM,
@@ -42,7 +42,7 @@ export function pipeStressFit(p:StressFitPipe,mesh:VolumeMeshPayload,result:FeaR
   const c=Array.from({length:10},(_,i)=>at(i,xyz)),d=Array.from({length:10},(_,i)=>at(i,u));
   for(const l of GAUSS){
    const N=[...l.map(v=>v*(2*v-1)),...EDGES.map(([i,j])=>4*l[i]*l[j])],q=subVec3([0,1,2].map(k=>N.reduce((s,n,i)=>s+n*c[i][k],0)) as Vec3,p.origin),y=dotVec3(q,p.up),z=dotVec3(q,p.transverse),x=dotVec3(q,p.axis),th=Math.atan2(z,y),r=Math.hypot(y,z);
-   if(r>outer||p.covered(x,z,r))continue;
+   if(r>outer||p.covered(x,z,r,th))continue;
    const s=tet10LinearElasticStress(c,d,l,material);if(!s)continue;
    const pull=(v:Vec3)=>(s[0]*v[0]**2+s[1]*v[1]**2+s[2]*v[2]**2+2*(s[3]*v[0]*v[1]+s[4]*v[1]*v[2]+s[5]*v[0]*v[2]))/1e6,t=p.up.map((v,k)=>-Math.sin(th)*v+Math.cos(th)*p.transverse[k]) as Vec3;
    const id=X.length;X.push(x);TH.push(th);R.push(r);AX.push(pull(p.axis));HO.push(pull(t));const b=place(x,th*ro),old=bins.get(b);if(old)old.push(id);else bins.set(b,[id]);

@@ -122,7 +122,7 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
         if(study.trunnionHotspot?.wallM!==undefined&&targetNode){doc=(await import("./shoeAnalysisModel")).withPipeWall(doc,targetNode,study.trunnionHotspot.wallM);targetNode=doc.nodes[targetNodeId];}
         const pvThick = typeof targetNode?.metadata?.pvWtM === "number" ? targetNode.metadata.pvWtM : undefined;
         const nozzleProfile=nozzleMeshProfile(targetNode,isGeneralShell&&Boolean(study.meshSettings.useEquivalentRigidFootprint),!isGeneralShell);
-        if(nozzleProfile&&study.trunnionHotspot&&!isGeneralShell)nozzleProfile.toeRefinement=true;
+        if(nozzleProfile&&study.trunnionHotspot&&!isGeneralShell){nozzleProfile.toeRefinement=true;nozzleProfile.padEdgeRefinement=study.trunnionHotspot.load==="COMBINED";}
         // Source-bound open branch identity is needed for the physical Tet10 cap audit even without saddle refinement.
         if(nozzleProfile&&study.branchFlex?.connection==="branch"&&(isGeneralShell||study.meshSettings.elementOrder===2))nozzleProfile.exactBranchMidsurface=true;
         if(nozzleProfile&&isGeneralShell&&(!nozzleProfile.padThicknessM||nozzleProfile.padUnrolledWidthM))nozzleProfile.trunnionProjectionM=closedTrunnionProjection(targetNode,study);

@@ -29,7 +29,7 @@ import { matchBoundaryFaceByGeometry, parseFaceHint } from "./faceGeoMatch";
 import { descendantBoundaryTags, nativeFaceHistory, type DimTag } from "./fragmentFaceHistory";
 import { buildGeneralShellFromGmsh2D } from "./shellSkinExtractor";
 import { disposeGmshWasm, loadGmshWasm, type GmshApi } from "./gmshRuntime";
-import { IncompleteSolidMesh, fillSolid, isWasmFault } from "./solidMesh";
+import { IncompleteSolidMesh, fillLimitMs, fillSolid, isWasmFault } from "./solidMesh";
 import { auditTetrahedralQuality, canonicalTriKey, extractBoundarySkin, healCurvedTet10Elements } from "./meshQuality";
 
 const GMSH_TRI3 = 2;
@@ -117,10 +117,12 @@ export class GmshMesherSession {
     settings: FeaMeshSettings,
     faceTagMap: Record<number, string>,
     emitProgress?: (ev: WorkerProgress) => void,
-    cancelBuffer?: SharedArrayBuffer
+    cancelBuffer?: SharedArrayBuffer,
+    /** The first method got stuck in an earlier worker, so start with the second. */
+    backupOnly = false
   ): Promise<VolumeMeshPayload> {
     const run = (backup: boolean) => this.meshOnce(reqId, brepBytes, settings, faceTagMap, emitProgress, cancelBuffer, backup);
-    try { return await run(false); } catch (err) {
+    if (!backupOnly) try { return await run(false); } catch (err) {
       if (!(err instanceof IncompleteSolidMesh)) throw err;
       emitProgress?.({ reqId, kind: "progress", progress: 5, stage: "mesh", detail: "The first solid mesh method stopped early. Trying the second one at the same sizes" });
     }
@@ -265,8 +267,11 @@ export class GmshMesherSession {
         return withZoneAudit(shellMesh,zones);
       }
 
+      let surfaceMs: number | undefined;
       if (needsGeomPass) {
+        const start = performance.now();
         gmsh.model.mesh.generate(2);
+        surfaceMs = performance.now() - start;
       }
 
       const shoeFaces=settings.shoeProfile?.dimensions.arrangement?bindShoePhysicalFaces(gmsh,boundaryFaceTags,settings.shoeProfile):undefined;
@@ -296,6 +301,7 @@ export class GmshMesherSession {
       }
 
       assertNotCancelled(cancelBuffer);
+      emitProgress?.({ reqId, kind: "progress", progress: 45, stage: backup ? "fill-backup" : "fill", detail: "Filling the solid", stopAfterMs: fillLimitMs(surfaceMs, backup) });
       const { nodeTags: rawNodeTags, coord: rawNodeCoords } = fillSolid(gmsh, backup);
 
       assertNotCancelled(cancelBuffer);
