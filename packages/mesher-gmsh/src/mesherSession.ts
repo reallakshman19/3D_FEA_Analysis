@@ -1,6 +1,7 @@
 import {bindShoePhysicalFaces} from "./shoePhysicalFaces";
 import {shoeBoreFaces,withShoeBore} from "./shoeBore";
 import {configureShoeField} from "./shoeMeshField";
+import {configureTrunnionField} from "./trunnionMeshField";
 import {auditBranchCapGeometry} from "./branchCapGeometry";
 import {auditBoundaryMotion} from "./boundaryMotionAudit";
 import {addZoneFields,activateMeshFields,withZoneAudit} from "./localMeshZones";
@@ -234,7 +235,8 @@ export class GmshMesherSession {
       if(settings.useSaddleRingRefinement&&(isGeneralShell||settings.elementOrder===2)&&(!settings.cylindricalNozzleProfile?.exactBranchMidsurface||settings.preset!=="custom"||settings.localJunctionElementSizeM===undefined))throw Error("Saddle-ring refinement requires an open unpadded cylindrical branch and explicit custom junction size.");
       if(settings.cylindricalNozzleProfile && (settings.preset!=="custom"||settings.localJunctionElementSizeM!==undefined)){
         const saddle=settings.useSaddleRingRefinement&&(isGeneralShell||settings.elementOrder===2);
-        const local=saddle?configureSaddleRingField(gmsh,settings.cylindricalNozzleProfile,maxSize,settings.localJunctionElementSizeM,meshFields,!isGeneralShell)
+        const toe=!isGeneralShell&&settings.preset==="custom"&&settings.cylindricalNozzleProfile.toeRefinement;
+        const local=toe?configureTrunnionField(gmsh,settings.cylindricalNozzleProfile,maxSize,settings.localJunctionElementSizeM!,meshFields):saddle?configureSaddleRingField(gmsh,settings.cylindricalNozzleProfile,maxSize,settings.localJunctionElementSizeM,meshFields,!isGeneralShell)
           :configureNozzleJunctionField(gmsh,settings.cylindricalNozzleProfile,isGeneralShell?"shell_5dof":"solid",settings.preset,maxSize,settings.preset==="custom"?settings.localJunctionElementSizeM:undefined,meshFields);
         minSize=Math.min(minSize,local);
       }

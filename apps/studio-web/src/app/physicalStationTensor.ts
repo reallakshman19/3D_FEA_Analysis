@@ -44,7 +44,8 @@ export function stationTensorSampler(mesh:VolumeMeshPayload,result:FeaResultPayl
    if(f.points.slice(0,3).some(p=>Math.abs(radial(p)-radius)>tol))continue;
    if(shell&&thickness!==undefined&&(f.thickness===undefined||Math.abs(f.thickness-thickness)>1e-7))continue;
    if(shell&&rawValid)eligible.push(f);
-   const hit=projectSurfaceTriangle(f.points,target);
+   // A station on the true cylinder can sit just above the edge between two flat shell facets and miss both.
+   const hit=projectSurfaceTriangle(f.points,target,shell?1e-3:undefined);
    if(!hit||hit.gap>wall*.5||hit.gap>minGap+tie)continue;
    let tensor:number[]|null=null;
    if(!shell&&material)tensor=tet10StationStress(mesh,result.nodalDisplacementF32,f.index,f.corners,hit.bary,material);

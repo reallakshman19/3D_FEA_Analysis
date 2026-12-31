@@ -1,6 +1,5 @@
 import {exportBonded} from "./bondedBridge";
 import {exportQuadraticSpool,inspectQuadraticCad,exportQuadraticShoe,exportQuadraticTrunnion} from "./quadraticSpoolBridge";
-import {sampleTrunnionHotspots} from "./trunnionHotspotSampling";
 import {closedTrunnionProjection} from "./trunnionShellRoute";
 import {shoeMeshProfile} from "./shoeMeshProfile";
 import {assertShoeLoadRoute,assertShoeRoute} from "./shoeRoute";
@@ -122,6 +121,7 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
         }
         const pvThick = typeof targetNode?.metadata?.pvWtM === "number" ? targetNode.metadata.pvWtM : undefined;
         const nozzleProfile=nozzleMeshProfile(targetNode,isGeneralShell&&Boolean(study.meshSettings.useEquivalentRigidFootprint),!isGeneralShell);
+        if(nozzleProfile&&study.trunnionHotspot&&!isGeneralShell)nozzleProfile.toeRefinement=true;
         // Source-bound open branch identity is needed for the physical Tet10 cap audit even without saddle refinement.
         if(nozzleProfile&&study.branchFlex?.connection==="branch"&&(isGeneralShell||study.meshSettings.elementOrder===2))nozzleProfile.exactBranchMidsurface=true;
         if(nozzleProfile&&isGeneralShell&&(!nozzleProfile.padThicknessM||nozzleProfile.padUnrolledWidthM))nozzleProfile.trunnionProjectionM=closedTrunnionProjection(targetNode,study);
@@ -164,7 +164,7 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
           if(study.bearingStudy)staticResult.bearingSummary=measureBearing(study.bearingStudy,mesh,staticResult);
           if(study.harmonicCylinder){staticResult.harmonicRadialAmplitudeM=projectHarmonicAmplitude(study.harmonicCylinder,mesh,staticResult);staticResult.harmonicSettingsKey=JSON.stringify([study.harmonicCylinder,study.meshSettings]);}
           if(study.shoeStudy)staticResult.shoeStudyResult=await (await import("./shoeStudyResult")).shoeStudyResult(shoeProfile,study,mesh,staticResult,isGeneralShell,branchMaterial);
-          if(study.trunnionHotspot&&targetNode)staticResult.trunnionHotspotResult=sampleTrunnionHotspots(targetNode,study.trunnionHotspot,mesh,staticResult,study.analysisType);
+          if(study.trunnionHotspot&&targetNode)staticResult.trunnionHotspotResult=(await import("./trunnionHotspotSampling")).sampleTrunnionHotspots(targetNode,study.trunnionHotspot,mesh,staticResult,study.analysisType);
           if(targetNode&&study.shellNozzleSettings&&study.loads.some(l=>l.id===WRC_BENCHMARK_WRENCH_ID))staticResult.wrcPhysicalStations=(await import("./wrcPhysicalStationRecovery")).recoverWrcPhysicalStations(targetNode,study,mesh,staticResult,branchMaterial?{elasticModulusPa:branchMaterial.youngsModulusPa,poissonsRatio:branchMaterial.poissonsRatio}:undefined);
           if(study.branchFlex&&targetNode){staticResult.branchFlexResult=measureBranchFlex(study.branchFlex,mesh,staticResult);if(study.branchFlex.connection==="branch")staticResult.branchFlexResult.stressIndex=sampleBranchStress(targetNode,study.branchFlex,mesh,staticResult,study.analysisType);}
           return { mesh, staticResult };
@@ -220,7 +220,7 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
         if(study.bearingStudy)staticResult.bearingSummary=measureBearing(study.bearingStudy,mesh,staticResult);
           if(study.harmonicCylinder){staticResult.harmonicRadialAmplitudeM=projectHarmonicAmplitude(study.harmonicCylinder,mesh,staticResult);staticResult.harmonicSettingsKey=JSON.stringify([study.harmonicCylinder,study.meshSettings]);}
           if(study.shoeStudy)staticResult.shoeStudyResult=await (await import("./shoeStudyResult")).shoeStudyResult(shoeProfile,study,mesh,staticResult,false,branchMaterial);
-          if(study.trunnionHotspot&&targetNode)staticResult.trunnionHotspotResult=sampleTrunnionHotspots(targetNode,study.trunnionHotspot,mesh,staticResult,study.analysisType);
+          if(study.trunnionHotspot&&targetNode)staticResult.trunnionHotspotResult=(await import("./trunnionHotspotSampling")).sampleTrunnionHotspots(targetNode,study.trunnionHotspot,mesh,staticResult,study.analysisType);
           if(targetNode&&study.shellNozzleSettings&&study.loads.some(l=>l.id===WRC_BENCHMARK_WRENCH_ID))staticResult.wrcPhysicalStations=(await import("./wrcPhysicalStationRecovery")).recoverWrcPhysicalStations(targetNode,study,mesh,staticResult,branchMaterial?{elasticModulusPa:branchMaterial.youngsModulusPa,poissonsRatio:branchMaterial.poissonsRatio}:undefined);
           if(study.branchFlex&&targetNode){staticResult.branchFlexResult=measureBranchFlex(study.branchFlex,mesh,staticResult);if(study.branchFlex.connection==="branch")staticResult.branchFlexResult.stressIndex=sampleBranchStress(targetNode,study.branchFlex,mesh,staticResult,study.analysisType);}
         return { mesh, staticResult };

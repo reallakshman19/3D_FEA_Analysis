@@ -4,7 +4,7 @@ function weights(u:number,v:number,quadratic:boolean){const w=1-u-v;return quadr
 function interpolate(q:Vec3[],w:number[]):Vec3{return [0,1,2].map(k=>q.reduce((a,v,i)=>a+v[k]*w[i],0)) as Vec3}
 /** Condition in coordinates relative to the first corner; exact quadratic
  * surface derivatives avoid world-coordinate cancellation at small elements. */
-export function projectSurfaceTriangle(q:Vec3[],target:Vec3){
+export function projectSurfaceTriangle(q:Vec3[],target:Vec3,slack=1e-7){
  if(q.length!==3&&q.length!==6||q.some(p=>p.length!==3||!p.every(Number.isFinite))||!target.every(Number.isFinite))return null;
  const local=q.map(p=>subVec3(p,q[0])),d=subVec3(target,q[0]),quad=q.length===6;
  const step=(a:Vec3,b:Vec3,r:Vec3)=>{
@@ -30,7 +30,7 @@ export function projectSurfaceTriangle(q:Vec3[],target:Vec3){
   u+=scale*delta[0];v+=scale*delta[1];
  }
  let bary=[1-u-v,u,v];
- if(bary.some(z=>!Number.isFinite(z)||z<-1e-7))return null;
+ if(bary.some(z=>!Number.isFinite(z)||z<-slack))return null;
  bary=bary.map(z=>Math.max(0,z));const sum=bary.reduce((s,z)=>s+z,0);bary=bary.map(z=>z/sum);
  const wt=weights(bary[1],bary[2],quad),p=interpolate(local,wt);
  return {wt,bary,point:p.map((x,i)=>x+q[0][i]) as Vec3,gap:Math.hypot(...subVec3(d,p))};
