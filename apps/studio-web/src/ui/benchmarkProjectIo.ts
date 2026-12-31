@@ -1,11 +1,14 @@
 import {normalizeAnalysisStudy,type Generic3dDocument,type FeaStudySpec} from "@g3d/core-contracts";
 import {parseProjectJson} from "../state/projectArchive";
+import {damagedPartMessage} from "./partDataCheck";
 export function withActiveStudy(doc:Generic3dDocument,study:FeaStudySpec):Generic3dDocument{
  const {cachedMeshAssetHash,cachedResultAssetHash,...safe}=normalizeAnalysisStudy(doc,study);
  return {...doc,studies:{[study.id]:safe}};
 }
 export function readBenchmarkProject(text:string):{document:Generic3dDocument;study:FeaStudySpec}{
- const document=parseProjectJson(text);
+ let document:Generic3dDocument;
+ try{document=parseProjectJson(text);}catch(e){throw e instanceof SyntaxError?Error("This is not a complete project file. It may be cut short or changed by another program. Open an earlier copy of it."):e;}
+ const damaged=damagedPartMessage(document);if(damaged)throw Error(damaged);
  if(Object.values(document.nodes).some(n=>n.type==="imported_mesh"))throw Error("This JSON reader supports parametric geometry only; imported-asset project archives need their assets.");
  const studies=Object.values(document.studies??{});
  if(studies.length!==1)throw Error("Expected a single explicitly saved active analysis study.");
