@@ -1,4 +1,4 @@
-"""Author hollow trunnions in the real app, press "Use stress mesh", solve and compare the toe
+"""Author hollow trunnions in the real app, solve on the mesh it sets by itself and compare the toe
 stresses with the committed CalculiX reference (scripts/trunnion_reference.py). Nothing is
 injected: the app's own exported file supplies every number. All differences are written out;
 the limit applies to readings of at least half the largest one for that load.
@@ -36,9 +36,7 @@ def main():
                 author(p, CASES[name]["sizeMm"]); p.get_by_label("Solver element formulation").select_option(args.form)
                 for load, ref in CASES[name]["shell" if shell else "solid"]["toeMpa"].items():
                     p.get_by_label("Trunnion source load").select_option(load); p.get_by_label("Source magnitude").fill("1000"); p.get_by_role("button", name="Apply signed hot-spot source load").click()
-                    check = p.get_by_label("Trunnion mesh check"); expect(check).to_be_visible(); pick = check.get_by_role("button", name="Use stress mesh")
-                    if pick.count(): pick.click()
-                    expect(check.get_by_text("Stress mesh is set.")).to_be_visible(); start = time.monotonic()
+                    expect(p.get_by_label("Trunnion mesh check").get_by_text("Stress mesh is set.")).to_be_visible(); start = time.monotonic()
                     p.get_by_role("button", name="Solve Shell FE" if shell else "Mesh & Solve", exact=True).click()
                     export = "Export trunnion signed stations (.JSON)"; expect(p.get_by_role("button", name=export, exact=True)).to_be_visible(timeout=300000)
                     r = get_receipt(p, export, folder / f"{load}.json")["result"]; largest = max(abs(v) for v in ref.values())

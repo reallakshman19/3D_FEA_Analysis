@@ -1,5 +1,5 @@
-import type {SolidNode} from "@g3d/core-contracts";
-import type {StressMesh} from "./shoeStressMesh";
+import type {FeaStudySpec,SolidNode} from "@g3d/core-contracts";
+import {PLAIN,withAutoMesh,type StressMesh} from "./shoeStressMesh";
 /** Element counts up to which the browser solved the checked trunnions without running out of memory. */
 const MOST={tet10:28_500,shell:60_000};
 export interface TrunnionSize{outerRadiusM:number;wallM:number;lengthM:number;trunnionRadiusM:number;trunnionWallM:number;padM:number}
@@ -25,3 +25,10 @@ export function trunnionStressMesh(q:TrunnionSize,shell:boolean):StressMesh{
  while(toe<Math.min(far,q.trunnionRadiusM/2.5)&&trunnionElements(q,toe,far)>MOST.tet10)toe*=1.03;
  return {preset:"custom",minElementSizeM:tenth(.1*t),maxElementSizeM:mm(far),localJunctionElementSizeM:mm(toe)};
 }
+/** The stress mesh for this trunnion and element type. Tet4 gives no toe stresses, so it keeps the plain mesh. */
+export function trunnionMeshFor(node:SolidNode|undefined,study:FeaStudySpec):StressMesh|null{
+ const q=node&&trunnionSize(node),s=study.meshSettings,form=s.formulation??(s.elementOrder===1?"tet4":"tet10");
+ return q?form==="tet4"?PLAIN:trunnionStressMesh(q,form==="shell_5dof"):null;
+}
+/** Gives a trunnion toe stress study its stress mesh unless the user picked another one. */
+export const withTrunnionMesh=(node:SolidNode|undefined,study:FeaStudySpec):FeaStudySpec=>study.trunnionHotspot?withAutoMesh(study,trunnionMeshFor(node,study)):study;

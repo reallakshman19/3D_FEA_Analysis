@@ -15,7 +15,8 @@ import {
   type Vec3,
   type VolumeMeshPayload,
 } from "@g3d/core-contracts";
-import { withShoeMesh, withoutShoeMesh } from "./shoeStressMesh";
+import { withShoeMesh, withoutAutoMesh } from "./shoeStressMesh";
+import { withTrunnionMesh } from "./trunnionStressMesh";
 import { feaSkinRange,type FeaScalarFieldKind,type ViewportFeaStyle } from "@g3d/viewport-gpu";
 import type { FeaDisplayControls } from "./FeaLegendHud";
 import { findMaterialPreset,studyTargetMaterial,nominalYieldPa } from "./materialLibrary";
@@ -254,7 +255,7 @@ export function applyFormulationChange(
     },
     shellNozzleSettings,
   };
-  return study.shoeStudy ? withShoeMesh(node, next) : next;
+  return study.shoeStudy ? withShoeMesh(node, next) : withTrunnionMesh(node, next);
 }
 
 export function applyPvCreateToStudy(
@@ -276,7 +277,7 @@ export function applyPvCreateToStudy(
     targetNodeIds: [rootNodeId],
     harmonicCylinder:undefined,branchFlex:undefined,trunnionHotspot:undefined,radialThermal:undefined,shoeStudy:undefined,bearingStudy:undefined,
     meshSettings: {
-      ...withoutShoeMesh(study.meshSettings),
+      ...withoutAutoMesh(study.meshSettings),
       formulation: isThinShell
         ? "shell_5dof"
         : study.meshSettings.formulation === "tet4"

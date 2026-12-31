@@ -23,7 +23,7 @@ export function shoeStressMesh(d:ShoeDimensions,c:{outerRadiusM:number;wallM:num
  return {preset:"custom",minElementSizeM:mm(.65*t),maxElementSizeM:mm(4.3*t),localJunctionElementSizeM:mm(Math.max((pad?1.3:1.15)*t,roomM))};
 }
 const SIZES=["preset","minElementSizeM","maxElementSizeM","localJunctionElementSizeM"] as const;
-const PLAIN:StressMesh={preset:"standard",minElementSizeM:undefined,maxElementSizeM:undefined,localJunctionElementSizeM:undefined};
+export const PLAIN:StressMesh={preset:"standard",minElementSizeM:undefined,maxElementSizeM:undefined,localJunctionElementSizeM:undefined};
 export const sameMesh=(a:Partial<StressMesh>,b:Partial<StressMesh>)=>SIZES.every(k=>a[k]===b[k]);
 /** True while the mesh is one the app chose, or the untouched starting one. */
 const isAutomatic=(s:FeaMeshSettings)=>s.autoMesh?sameMesh(s,s.autoMesh):sameMesh(s,PLAIN);
@@ -34,13 +34,14 @@ export function shoeMeshFor(node:SolidNode|undefined,study:FeaStudySpec):StressM
  const wallM=Number(m.pvWtM);
  try{return shoeStressMesh(parseShoe(m.pvShoe),{outerRadiusM:Number(m.pvIdM)/2+wallM,wallM,lengthM:Number(m.pvLengthM)},study.shoeStudy?.wallM??wallM,study.meshSettings.formulation==="shell_5dof");}catch{return null;}
 }
-/** Gives a shoe its stress mesh unless the user picked another one. */
-export function withShoeMesh(node:SolidNode|undefined,study:FeaStudySpec):FeaStudySpec{
- const mesh=isAutomatic(study.meshSettings)?shoeMeshFor(node,study):null;
- return mesh?{...study,meshSettings:{...study.meshSettings,...mesh,autoMesh:mesh}}:study;
+/** Installs a mesh the app chose, unless the user picked another one. */
+export function withAutoMesh(study:FeaStudySpec,mesh:StressMesh|null):FeaStudySpec{
+ return mesh&&isAutomatic(study.meshSettings)?{...study,meshSettings:{...study.meshSettings,...mesh,autoMesh:mesh}}:study;
 }
-/** Settings for a new component: sizes chosen for the last shoe would be wrong for it. */
-export function withoutShoeMesh(s:FeaMeshSettings):FeaMeshSettings{
+/** Gives a shoe its stress mesh unless the user picked another one. */
+export const withShoeMesh=(node:SolidNode|undefined,study:FeaStudySpec):FeaStudySpec=>withAutoMesh(study,shoeMeshFor(node,study));
+/** Settings for another component or study: sizes the app chose for the last one would be wrong for it. */
+export function withoutAutoMesh(s:FeaMeshSettings):FeaMeshSettings{
  if(!s.autoMesh)return s;
  const {autoMesh,...rest}=s;return sameMesh(s,autoMesh)?{...rest,...PLAIN}:rest;
 }
