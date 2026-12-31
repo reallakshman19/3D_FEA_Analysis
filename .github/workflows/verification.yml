@@ -503,6 +503,38 @@ jobs:
             ${{ runner.temp }}/shoe-parts/**/*.png
           if-no-files-found: warn
 
+  trunnion-calculix:
+    # App toe stresses for hollow trunnions against the committed CalculiX reference,
+    # and a rerun of part of that reference so the committed numbers stay reproducible.
+    needs: nx05-quadratic-wasm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: rr-sealed-development-dist
+          path: apps/studio-web/dist/
+      - run: python -m pip install playwright==1.56.0 numpy gmsh==4.13.1 && python -m playwright install --with-deps chromium
+      - run: sudo apt-get update && sudo apt-get install -y calculix-ccx=2.21-1 libglu1-mesa libxft2 libxcursor1 libxinerama1
+      - run: python scripts/trunnion_reference.py --case plain8 --model solid --out "${RUNNER_TEMP}/trunnion/reference" --check
+      - run: python scripts/trunnion_reference.py --case pad10 --model shell --toe .2 --out "${RUNNER_TEMP}/trunnion/reference" --check
+      - run: python scripts/verify_trunnion_stress.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/trunnion/app" --form shell_5dof
+      - run: python scripts/verify_trunnion_stress.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/trunnion/app" --form tet10
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trunnion-calculix
+          path: |
+            ${{ runner.temp }}/trunnion/**/*.json
+            ${{ runner.temp }}/trunnion/**/*.png
+          if-no-files-found: warn
+
   rr-legacy-candidate-parity:
     needs: nx05-quadratic-wasm
     runs-on: ubuntu-24.04

@@ -163,6 +163,8 @@ export interface CylindricalNozzleMeshProfile {
   additionalProfiles?:CylindricalNozzleMeshProfile[];
   exactBranchMidsurface?:boolean;
   trunnionProjectionM?:number;
+  /** Put the custom junction size along the trunnion toe and its stress reading points only. */
+  toeRefinement?:boolean;
   rigidFootprint?:{kind:"round"|"rectangle";halfAlongM:number;halfAroundM:number;plugFactor:number;tipCenter:Vec3};
 }
 
