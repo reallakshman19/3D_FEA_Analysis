@@ -254,9 +254,22 @@ export function PartDrawing({
   const hasWallLoss =
     wallM > 0 && (shownSpec.corrosionAllowanceM > 0 || (shownSpec.millTolerancePct ?? 0) > 0);
   const usedWallM = hasWallLoss
-    ? reducedWall(wallM, shownSpec.millTolerancePct ?? 0, shownSpec.corrosionAllowanceM)
+    ? Math.max(0, reducedWall(wallM, shownSpec.millTolerancePct ?? 0, shownSpec.corrosionAllowanceM))
     : wallM;
+  const canTickReducedWall =
+    shownSpec.kind === "pipe_shoe" ||
+    (shownSpec.kind === "nozzle_on_shell" &&
+      (!shownSpec.hostShape || shownSpec.hostShape === "CYLINDER") &&
+      shownSpec.attachmentKind === "trunnion" &&
+      shownSpec.trunnionConstruction === "HOLLOW");
   const customWallNote = drawing.usedWallNote?.(shownSpec, displayUnit) ?? null;
+  const usedLenText = formatLength(usedWallM, displayUnit, displayUnit === "mm" ? 2 : 4);
+  const wallNote = !hasWallLoss
+    ? ""
+    : customWallNote ??
+      (canTickReducedWall
+        ? ` Drawn full. The dashed band is corrosion and mill tolerance. The analysis uses the full wall, unless you tick the reduced wall under Simulate. Then it uses ${usedLenText}.`
+        : ` Drawn full. The dashed band is corrosion and mill tolerance. The stress analysis uses the full wall. Wall left: ${usedLenText}.`);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -409,7 +422,7 @@ export function PartDrawing({
 
       <p className="text-[10px] text-slate-400">
         Drag a blue point, or click a size and type it. Steps are {displayUnit === "in" ? "1/16 in." : "1 mm"}, a tenth of that with Shift.
-        {customWallNote ?? (hasWallLoss ? ` Drawn full. The analysis uses ${formatLength(usedWallM, displayUnit, displayUnit === "mm" ? 2 : 4)}.` : "")}
+        {wallNote}
       </p>
     </div>
   );

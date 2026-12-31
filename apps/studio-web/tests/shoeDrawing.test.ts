@@ -283,7 +283,9 @@ describe("Level 2: Shoe drawing model across all shared shoe models", () => {
       }),
     );
     const usedMm = (reducedWall(serviceSpec.wallThicknessM, serviceSpec.millTolerancePct ?? 0, serviceSpec.corrosionAllowanceM) * 1e3).toFixed(2);
-    expect(acrossHtml).toContain(`Drawn full. The analysis uses ${usedMm} mm.`);
+    expect(acrossHtml).toContain(
+      `Drawn full. The dashed band is corrosion and mill tolerance. The analysis uses the full wall, unless you tick the reduced wall under Simulate. Then it uses ${usedMm} mm.`,
+    );
     expect(acrossHtml).toContain("Support side");
 
     // S-1 full plate pack returns null -> S-1 message; remove & growPad work as expected.

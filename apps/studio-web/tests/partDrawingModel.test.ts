@@ -240,6 +240,8 @@ describe("partDrawingModel", () => {
     expect(html).toContain('id="part-cut-hatch"');
     expect(html).toContain('stroke-dasharray="12 3 2 3"');
     const usedMm = (reducedWall(0.01, 12.5, 0.002) * 1e3).toFixed(2);
-    expect(html).toContain(`Drawn full. The analysis uses ${usedMm} mm.`);
+    expect(html).toContain(
+      `Drawn full. The dashed band is corrosion and mill tolerance. The stress analysis uses the full wall. Wall left: ${usedMm} mm.`,
+    );
   });
 });

@@ -410,7 +410,9 @@ describe("Level 2: Pipe and Trunnion drawing model across all shared models", ()
     expect(topBand[3][0]).toBeCloseTo(reducer.spec.lengthM * 1000, 6);
     expect(topBand[4][1] - topBand[3][1]).toBeCloseTo(1.5, 6);
     expect(topBand[7][1] - topBand[0][1]).toBeCloseTo(1.5, 6);
-    expect(reducerHtml).toContain("Drawn full. The analysis uses 5.61 mm at the large end and 4.52 mm at the small end.");
+    expect(reducerHtml).toContain(
+      "Drawn full. The dashed band is corrosion and mill tolerance. The stress analysis uses the full wall. Wall left: 5.61 mm at the large end, 4.52 mm at the small end.",
+    );
 
     // Lost-wall note in PartDrawing for service trunnion.
     const svc = loadSharedTrunnion("pad10-10in-with-pad-service.g3d.json").spec;
@@ -424,7 +426,31 @@ describe("Level 2: Pipe and Trunnion drawing model across all shared models", ()
       }),
     );
     const usedMm = (reducedWall(svc.wallThicknessM, svc.millTolerancePct ?? 0, svc.corrosionAllowanceM) * 1e3).toFixed(2);
-    expect(svcHtml).toContain(`Drawn full. The analysis uses ${usedMm} mm.`);
+    expect(svcHtml).toContain(
+      `Drawn full. The dashed band is corrosion and mill tolerance. The analysis uses the full wall, unless you tick the reduced wall under Simulate. Then it uses ${usedMm} mm.`,
+    );
+
+    // Wall note (4b): solid trunnion, branch, straight pipe, and elbow report stress analysis uses full wall + Wall left.
+    for (const [sampleSpec, sampleDrawing, sampleView] of [
+      [{ ...solid, corrosionAllowanceM: 0.002 }, trunnionDrawing, "along"],
+      [{ ...branch, corrosionAllowanceM: 0.002 }, trunnionDrawing, "along"],
+      [loadSharedTrunnion("pipe-spool-geometry.g3d.json").spec, pipeDrawing, "main"],
+      [elbow.spec, pipeDrawing, "main"],
+    ] as const) {
+      const sampleHtml = renderToStaticMarkup(
+        createElement(PartDrawing, {
+          drawing: sampleDrawing,
+          spec: sampleSpec,
+          view: sampleView,
+          displayUnit: "mm",
+          onCommit: () => {},
+        }),
+      );
+      const left = (reducedWall(sampleSpec.wallThicknessM, sampleSpec.millTolerancePct ?? 0, sampleSpec.corrosionAllowanceM) * 1e3).toFixed(2);
+      expect(sampleHtml).toContain(
+        `Drawn full. The dashed band is corrosion and mill tolerance. The stress analysis uses the full wall. Wall left: ${left} mm.`,
+      );
+    }
 
     // Templates: all 20 starters survive save -> export -> import -> apply, and strip loads (P-7).
     const mem = memory();

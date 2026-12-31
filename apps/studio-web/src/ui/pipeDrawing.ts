@@ -170,7 +170,7 @@ export const pipeDrawing: Drawing = {
     const dec = displayUnit === "mm" ? 2 : 4;
     const largeUsed = Math.max(0, reducedWall(spec.wallThicknessM, mill, spec.corrosionAllowanceM));
     const smallUsed = Math.max(0, reducedWall(sm.wtM, mill, spec.corrosionAllowanceM));
-    return ` Drawn full. The analysis uses ${formatLength(largeUsed, displayUnit, dec)} at the large end and ${formatLength(smallUsed, displayUnit, dec)} at the small end.`;
+    return ` Drawn full. The dashed band is corrosion and mill tolerance. The stress analysis uses the full wall. Wall left: ${formatLength(largeUsed, displayUnit, dec)} at the large end, ${formatLength(smallUsed, displayUnit, dec)} at the small end.`;
   },
 
   valueAt(spec, key, x, y) {
