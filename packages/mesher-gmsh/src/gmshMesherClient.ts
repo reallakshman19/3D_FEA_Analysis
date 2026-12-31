@@ -15,6 +15,12 @@ interface PendingMesherJob {
   resolve: (value: unknown) => void;
   reject: (err: Error) => void;
   onProgress?: (ev: WorkerProgress) => void;
+  watch?: ReturnType<typeof setTimeout>;
+}
+
+/** A step of the mesher ran past its time limit, so its worker was ended. */
+class MesherStuck extends Error {
+  constructor(readonly stage: string | undefined) { super("[MESHER_ERROR] The mesh library got stuck and was restarted. Solve again."); }
 }
 
 export class GmshMesherClient implements MesherPort {
@@ -29,18 +35,33 @@ export class GmshMesherClient implements MesherPort {
       const msg = ev.data;
       const job = this.pending.get(msg.reqId);
       if (!job) return;
-      if (msg.kind === "progress") { job.onProgress?.(msg); return; }
+      clearTimeout(job.watch);
+      if (msg.kind === "progress") {
+        if (msg.stopAfterMs) job.watch = setTimeout(() => this.giveUp(worker, msg.stage), msg.stopAfterMs);
+        job.onProgress?.(msg);
+        return;
+      }
       this.pending.delete(msg.reqId);
       if (msg.ok) job.resolve(msg.result);
       else job.reject(new Error(`[${msg.error?.code ?? "MESHER_ERROR"}] ${msg.error?.message ?? "Unknown error"}`));
     };
     worker.onerror = (err) => {
       const error = new Error(err.message || "Gmsh mesher worker crashed.");
-      for (const job of this.pending.values()) job.reject(error);
+      for (const job of this.pending.values()) { clearTimeout(job.watch); job.reject(error); }
       this.pending.clear();
     };
     this.worker = worker;
     return worker;
+  }
+
+  /** A loop inside the WASM cannot be interrupted. Only ending the worker stops it; the next job starts a new one. */
+  private giveUp(worker: Worker, stage: string | undefined): void {
+    if (this.worker !== worker) return;
+    worker.terminate();
+    this.worker = null;
+    const jobs = [...this.pending.values()];
+    this.pending.clear();
+    for (const job of jobs) { clearTimeout(job.watch); job.reject(new MesherStuck(stage)); }
   }
 
   private dispatch<TResult>(
@@ -63,18 +84,31 @@ export class GmshMesherClient implements MesherPort {
 
   async init(): Promise<void> { await this.dispatch<void>("init", null); }
 
-  generateVolumeMesh(
+  async generateVolumeMesh(
     brepBytes: Uint8Array,
     settings: FeaMeshSettings,
     faceTagMap: Record<number, string>,
     onProgress?: (event: WorkerProgress) => void,
     cancel?: WorkerCancelToken
   ): Promise<VolumeMeshPayload> {
-    const clonedBuf = toClonedTransferableBuffer(brepBytes);
-    return this.dispatch<VolumeMeshPayload>(
-      "generateVolumeMesh", { brepBytes: new Uint8Array(clonedBuf), settings, faceTagMap },
-      [clonedBuf], onProgress, cancel
-    );
+    const run = (backupOnly: boolean) => {
+      const clonedBuf = toClonedTransferableBuffer(brepBytes);
+      return this.dispatch<VolumeMeshPayload>(
+        "generateVolumeMesh", { brepBytes: new Uint8Array(clonedBuf), settings, faceTagMap, backupOnly },
+        [clonedBuf], onProgress, cancel
+      );
+    };
+    const stuck = (err: unknown, stage: string) => err instanceof MesherStuck && err.stage === stage;
+    try {
+      return await run(false).catch((err) => {
+        if (!stuck(err, "fill")) throw err;
+        onProgress?.({ reqId: cancel?.reqId ?? "gmsh", kind: "progress", progress: 5, stage: "mesh", detail: "The first solid mesh method got stuck. Trying the second one at the same sizes" });
+        return run(true);
+      });
+    } catch (err) {
+      if (!stuck(err, "fill-backup")) throw err;
+      throw new Error("[MESHER_ERROR] The mesh library got stuck while filling the solid. Change an element size by a few percent, then solve again.");
+    }
   }
 
   meshQuadraticTrunnionHalf(brepBytes:Uint8Array,request:QuadraticTrunnionRequest):Promise<QuadraticTrunnionHalfMesh>{

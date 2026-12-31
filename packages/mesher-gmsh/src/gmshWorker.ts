@@ -15,7 +15,7 @@ import { GmshMesherSession } from "./mesherSession";
 
 export type GmshWorkerReq =
   | WorkerRequest<"init", null>
-  | WorkerRequest<"generateVolumeMesh", { brepBytes: Uint8Array; settings: FeaMeshSettings; faceTagMap: Record<number, string> }>
+  | WorkerRequest<"generateVolumeMesh", { brepBytes: Uint8Array; settings: FeaMeshSettings; faceTagMap: Record<number, string>; backupOnly?: boolean }>
   | WorkerRequest<"meshQuadraticTrunnionHalf",{brepBytes:Uint8Array;request:QuadraticTrunnionRequest}>
   | WorkerRequest<"meshQuadraticTrunnion",{brepBytes:Uint8Array;request:QuadraticTrunnionRequest}>
   | WorkerRequest<"meshQuadraticShoe",{brepBytes:Uint8Array;request:QuadraticShoeRequest}>
@@ -63,7 +63,7 @@ self.onmessage = async (ev: MessageEvent<GmshWorkerReq>) => {
     if (req.type === "generateVolumeMesh") {
       const emitProgress = (progress: WorkerProgress) => self.postMessage(progress);
       const mesh = await session.generateVolumeMesh(
-        req.reqId, req.payload.brepBytes, req.payload.settings, req.payload.faceTagMap, emitProgress, req.cancelBuffer
+        req.reqId, req.payload.brepBytes, req.payload.settings, req.payload.faceTagMap, emitProgress, req.cancelBuffer, req.payload.backupOnly
       );
       postWorkerMessage(
         { reqId: req.reqId, kind: "response", ok: true, result: mesh } satisfies WorkerResponse<VolumeMeshPayload>,

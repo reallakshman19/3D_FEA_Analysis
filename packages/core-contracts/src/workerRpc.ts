@@ -41,6 +41,8 @@ export interface WorkerProgress {
   progress: number;
   stage?: string;
   detail?: string;
+  /** The step that starts now counts as stuck when no further message comes within this time. */
+  stopAfterMs?: number;
 }
 
 export interface WorkerResponse<TResult = unknown> {
