@@ -1,5 +1,5 @@
 import {bindShoePhysicalFaces} from "./shoePhysicalFaces";
-import {shoeBoreFaces,withShoeBore} from "./shoeBore";
+import {pipeBoreFaces,withPipeBore} from "./pipeBore";
 import {configureShoeField} from "./shoeMeshField";
 import {configureTrunnionField} from "./trunnionMeshField";
 import {auditBranchCapGeometry} from "./branchCapGeometry";
@@ -14,6 +14,8 @@ import {shoeShellMesh} from "./shoeShellMesh";
 import {unpaddedShoeShellMesh} from "./unpaddedShoeShellMesh";
 import {
   SHOE_BORE_FACE,
+  TRUNNION_BORE_FACE,
+  trunnionPipe,
   isCancelBufferTriggered,
   type FeaMeshSettings,
   type PhysicalGroupSet,
@@ -162,9 +164,9 @@ export class GmshMesherSession {
       if(settings.shoeProfile?.dimensions.arrangement&&volumes.length!==1)throw Error("Unpadded shoe requires one physically joined solid.");
       if(zones.some(z=>z.enabled)&&settings.formulation==="shell_5dof"&&settings.radialThermalProfile)throw Error("Radial layered thermal mesh uses the physical through-wall layer setting, not a structural mesh zone. Use Tet10 for local 3D refinement.");
       if(settings.formulation==="shell_5dof"&&settings.radialThermalProfile){if(volumes.length!==1)throw Error("Radial thermal CAD must be one annular volume.");const mesh=radialThermalMesh(gmsh,volumes[0][1],settings.radialThermalProfile,settings);report(100,"done",`Verified radial thermal visualization: ${mesh.qualityStats.elementCount} Tri3`);return withZoneAudit(mesh,zones);}
-      if(settings.formulation==="shell_5dof"&&settings.cylindricalNozzleProfile?.trunnionProjectionM){if(volumes.length!==1)throw Error("Trunnion CAD must be a single connected solid.");const mesh=trunnionShellMesh(settings.cylindricalNozzleProfile,settings);report(100,"done",`Conformal closed-trunnion shell: ${mesh.qualityStats.elementCount} Tri3`);return withZoneAudit(mesh,zones);}
+      if(settings.formulation==="shell_5dof"&&settings.cylindricalNozzleProfile?.trunnionProjectionM){if(volumes.length!==1)throw Error("Trunnion CAD must be a single connected solid.");const plain=trunnionShellMesh(settings.cylindricalNozzleProfile,settings),mesh=TRUNNION_BORE_FACE in faceTagMap?withPipeBore(plain,trunnionPipe(settings.cylindricalNozzleProfile),TRUNNION_BORE_FACE):plain;report(100,"done",`Conformal closed-trunnion shell: ${mesh.qualityStats.elementCount} Tri3`);return withZoneAudit(mesh,zones);}
       if(settings.formulation==="shell_5dof"&&settings.bearingProfile){const mesh=bearingShellMesh(settings.bearingProfile,settings);report(100,"done",`Mesh-aligned bearing shell: ${mesh.qualityStats.elementCount} Tri3`);return withZoneAudit(mesh,zones);}
-      if(settings.formulation==="shell_5dof"&&settings.shoeProfile){if(volumes.length!==1)throw Error("Shoe CAD must be one physically joined solid for parametric shell derivation.");const plain=settings.shoeProfile.dimensions.arrangement?unpaddedShoeShellMesh(settings.shoeProfile,settings):shoeShellMesh(settings.shoeProfile,settings),mesh=SHOE_BORE_FACE in faceTagMap?withShoeBore(plain,settings.shoeProfile):plain;report(100,"done",`Parametric shoe midsurfaces: ${mesh.qualityStats.elementCount} Tri3 elements`);return withZoneAudit(mesh,zones);}
+      if(settings.formulation==="shell_5dof"&&settings.shoeProfile){if(volumes.length!==1)throw Error("Shoe CAD must be one physically joined solid for parametric shell derivation.");const plain=settings.shoeProfile.dimensions.arrangement?unpaddedShoeShellMesh(settings.shoeProfile,settings):shoeShellMesh(settings.shoeProfile,settings),mesh=SHOE_BORE_FACE in faceTagMap?withPipeBore(plain,settings.shoeProfile,SHOE_BORE_FACE):plain;report(100,"done",`Parametric shoe midsurfaces: ${mesh.qualityStats.elementCount} Tri3 elements`);return withZoneAudit(mesh,zones);}
 
       if(settings.bearingConformalSolid&&settings.bearingProfile&&settings.formulation!=="shell_5dof"){if(volumes.length!==1||settings.elementOrder!==2)throw Error("Conformal band requires one authored annular solid and Tet10.");const m=conformalBandTet10(gmsh,volumes[0][1],settings.bearingProfile,settings);report(100,"done",`Conformal curved band: ${m.qualityStats.elementCount} Tet10`);return m;}
       const preFragmentFaces = unpackDimTags(gmsh.model.getEntities(2).dimTags).map(([, t]) => t);
@@ -272,7 +274,8 @@ export class GmshMesherSession {
       let nextGroupTag = 100;
       for (const { faceId, hint } of parsedEntries) {
         let surfaceTags: number[] = [];
-        if(settings.shoeProfile&&faceId===SHOE_BORE_FACE)surfaceTags=shoeBoreFaces(gmsh,boundaryFaceTags,settings.shoeProfile);
+        if(settings.shoeProfile&&faceId===SHOE_BORE_FACE)surfaceTags=pipeBoreFaces(gmsh,boundaryFaceTags,settings.shoeProfile);
+        else if(settings.cylindricalNozzleProfile&&faceId===TRUNNION_BORE_FACE)surfaceTags=pipeBoreFaces(gmsh,boundaryFaceTags,trunnionPipe(settings.cylindricalNozzleProfile));
         else if(shoeFaces?.groups.has(faceId))surfaceTags=shoeFaces.groups.get(faceId)!;
         else if (hint.toleranceM !== undefined && hint.point) {
           const matched = matchBoundaryFaceByGeometry(gmsh, boundaryFaceTags, hint.point, hint.normal, hint.toleranceM);

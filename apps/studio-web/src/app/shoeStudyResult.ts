@@ -19,6 +19,6 @@ export async function shoeStudyResult(p:ShoeMeshProfile|undefined,study:Pick<Fea
  const intact=!p||shoeSetupIntact(study,p.dimensions.heightM);
  const benchmark=p&&intact&&!s.pressure?shoeBenchmarkRows(p,s,shell?"shell":"solid",{movementUm,hotSpots,base},material)??undefined:undefined;
  const weldElementM=p&&!shell?(await import("./shoeMeshCheck")).weldElementSizeM(p,mesh):undefined;
- const endPullN=p&&s.pressure?(await import("./shoeEndPull")).shoeEndPull(p,mesh,result):undefined;
+ const endPullN=p&&s.pressure?(await import("./shoeEndPull")).pipeEndPull(p,mesh,result,["face_950001","face_950002"]):undefined;
  return {movementUm,...(endPullN===undefined?{}:{endPullN}),...(weldElementM===undefined?{}:{weldElementM}),...(rotationUrad===undefined?{}:{rotationUrad}),...(base?{base}:{}),...(intact?{}:{setupChanged:true}),key:shoeResultKey(study),method:shoeMethodLabel(p?.dimensions,shell?"Parametric shell":"Physical Tet10",Boolean(benchmark)),hotSpots,...(benchmark?{benchmark}:{})};
 }
