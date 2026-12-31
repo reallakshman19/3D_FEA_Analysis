@@ -1,4 +1,5 @@
 import {vesselSkirtDimensions,vesselSkirtError} from "./vesselSkirtSpec";
+import {buildClosedVesselNodes,defaultClosedVessel,parseClosedVessel} from "./closedVessel";
 import {buildPipeShoeNodes} from "./pvShoeBuilder";
 import {buildMultiShellNodes} from "./pvMultiShellBuilder";
 import {buildCurvedShellNodes} from "./pvCurvedShellBuilder";
@@ -37,20 +38,22 @@ export function makeDefaultPvSpec(kind: PvComponentKind): PvComponentSpec {
       kind === "vessel_skirt"?"Vessel skirt junction":kind === "pipe_shoe"?"Pipe shoe on carrier":kind === "pipe_spool" ? 'Pipe Spool NPS 6" Sch 40'
       : kind === "weld_flange" ? 'WN Flange NPS 6" 300#'
       : kind === "concentric_reducer" ? 'Reducer 6" × 4"'
+      : kind === "closed_vessel" ? "Closed vessel, 2:1 head"
       : kind === "pressure_vessel" ? "Vertical Vessel 500 ID"
       : kind === "pipe_elbow_90" ? '90° LR Elbow NPS 6"'
       : isNozShell ? "Nozzle on Shell Ø1000×12"
       : 'Nozzle Tee 8" × 4"',
     shoe:kind==="pipe_shoe"?defaultShoe():undefined,
+    vessel: kind === "closed_vessel" ? defaultClosedVessel() : undefined,
     ...(kind==="vessel_skirt"?{sectorAngleDeg:2,headWallM:J1_DIMENSIONS.headWallM,skirtInsideRadiusM:J1_DIMENSIONS.skirtInsideRadiusM,skirtWallM:J1_DIMENSIONS.skirtWallM,skirtHeightM:J1_DIMENSIONS.skirtHeightM,junctionDepthM:J1_DIMENSIONS.junctionDepthM}:{}),
-    materialId: kind === "vessel_skirt"?"mat_skirt_j1_ref":kind === "pressure_vessel" || isNozShell ? "mat_sa516_70" : kind === "nozzle_tee" ? "mat_sa312_316l" : "mat_sa106_b",
+    materialId: kind === "vessel_skirt"?"mat_skirt_j1_ref":kind === "pressure_vessel" || kind === "closed_vessel" || isNozShell ? "mat_sa516_70" : kind === "nozzle_tee" ? "mat_sa312_316l" : "mat_sa106_b",
     nps: kind === "nozzle_tee" ? '8"' : '6"',
     schedule: "Sch 40",
     smallNps: '4"',
     smallSchedule: "Sch 40",
-    innerDiameterM:kind==="vessel_skirt"?2*J1_DIMENSIONS.insideRadiusM:kind==="pipe_shoe"?.25451:isNozShell ? 0.976 : kind === "pressure_vessel" ? 0.50 : kind === "nozzle_tee" ? lookupPipeDimensionsM('8"', "Sch 40").idM : nps6.idM,
-    wallThicknessM:kind==="vessel_skirt"?J1_DIMENSIONS.shellWallM:kind==="pipe_shoe"?.00927:isNozShell ? 0.012 : kind === "pressure_vessel" ? 0.016 : kind === "nozzle_tee" ? lookupPipeDimensionsM('8"', "Sch 40").wtM : nps6.wtM,
-    lengthM:kind==="vessel_skirt"?J1_DIMENSIONS.shellLengthM:kind==="pipe_shoe"?.95:isNozShell ? 3.0 : kind === "pressure_vessel" ? 0.55 : kind === "concentric_reducer" ? 0.24 : 0.60,
+    innerDiameterM:kind==="vessel_skirt"?2*J1_DIMENSIONS.insideRadiusM:kind==="pipe_shoe"?.25451:isNozShell ? 0.976 : kind === "pressure_vessel" || kind === "closed_vessel" ? 0.50 : kind === "nozzle_tee" ? lookupPipeDimensionsM('8"', "Sch 40").idM : nps6.idM,
+    wallThicknessM:kind==="vessel_skirt"?J1_DIMENSIONS.shellWallM:kind==="pipe_shoe"?.00927:isNozShell ? 0.012 : kind === "pressure_vessel" || kind === "closed_vessel" ? 0.016 : kind === "nozzle_tee" ? lookupPipeDimensionsM('8"', "Sch 40").wtM : nps6.wtM,
+    lengthM:kind==="vessel_skirt"?J1_DIMENSIONS.shellLengthM:kind==="pipe_shoe"?.95:isNozShell ? 3.0 : kind === "closed_vessel" ? 0.30 : kind === "pressure_vessel" ? 0.55 : kind === "concentric_reducer" ? 0.24 : 0.60,
     headType: "ellipsoidal_2_1",
     nozzleOdM: isNozShell ? 0.2191 : nps4.odM,
     nozzleWallM: isNozShell ? 0.010 : nps4.wtM,
@@ -64,18 +67,22 @@ export function makeDefaultPvSpec(kind: PvComponentKind): PvComponentSpec {
     padOdM: 0,
     flangeClass: "300#",
     repadThicknessM: isNozShell ? 0 : 0.010,
-    designPressurePa: isNozShell||kind==="vessel_skirt" ? 0 : 2.5e6,
-    corrosionAllowanceM: isNozShell||kind==="vessel_skirt" ? 0 : 0.0015,
+    designPressurePa: isNozShell||kind==="vessel_skirt"||kind==="closed_vessel" ? 0 : 2.5e6,
+    corrosionAllowanceM: isNozShell||kind==="vessel_skirt"||kind==="closed_vessel" ? 0 : 0.0015,
     jointEfficiency: 0.85,
   };
 }
 
 function specToMetadata(spec: PvComponentSpec): MetadataMap {
+  const idM = spec.kind === "closed_vessel" && spec.vessel ? spec.vessel.insideDiameterM : spec.innerDiameterM;
+  const wtM = spec.kind === "closed_vessel" && spec.vessel ? spec.vessel.shellWallM : spec.wallThicknessM;
+  const lenM = spec.kind === "closed_vessel" && spec.vessel ? spec.vessel.shellLengthM : spec.lengthM;
   return {
     pvKind: spec.kind,
     ...((spec.kind==="pipe_spool"||spec.kind==="vessel_skirt")&&spec.sectorAngleDeg!==undefined?{pvSectorAngleDeg:spec.sectorAngleDeg}:{}),
     ...(spec.kind==="vessel_skirt"?{pvHeadWallM:spec.headWallM!,pvSkirtInsideRadiusM:spec.skirtInsideRadiusM!,pvSkirtWallM:spec.skirtWallM!,pvSkirtHeightM:spec.skirtHeightM!,pvJunctionDepthM:spec.junctionDepthM!}:{}),
     ...(spec.shoe?{pvShoe:JSON.stringify(spec.shoe)}:{}),
+    ...(spec.vessel?{pvVessel:JSON.stringify(spec.vessel)}:{}),
     ...(spec.additionalAttachments?.length?{pvAttachments:JSON.stringify(spec.additionalAttachments)}:{}),
     pvHostShape:spec.hostShape??"CYLINDER",
     pvHeadInsideDepthM:spec.headInsideDepthM??0,pvHeadEquivalentRadiusM:spec.headEquivalentRadiusM??0,pvPolarAngleDeg:spec.polarAngleDeg??0,pvSphereSupportCutDepthM:spec.sphereSupportCutDepthM??0,
@@ -83,9 +90,9 @@ function specToMetadata(spec: PvComponentSpec): MetadataMap {
     pvSchedule: spec.schedule,
     pvSmallNps: spec.smallNps,
     pvSmallSchedule: spec.smallSchedule,
-    pvIdM: spec.innerDiameterM,
-    pvWtM: spec.wallThicknessM,
-    pvLengthM: spec.lengthM,
+    pvIdM: idM,
+    pvWtM: wtM,
+    pvLengthM: lenM,
     pvHeadType: spec.headType,
     pvNozzleOdM: spec.nozzleOdM,
     pvNozzleWtM: spec.nozzleWallM,
@@ -113,11 +120,13 @@ export function readPvSpecFromNode(node: SolidNode): PvComponentSpec | null {
   const m = node.metadata;
   if (!m || typeof m.pvKind !== "string") return null;
   const base = makeDefaultPvSpec(m.pvKind as PvComponentKind);
+  const vessel = m.pvVessel === undefined ? undefined : parseClosedVessel(m.pvVessel);
   return {
     ...base,
     name: node.name,
     additionalAttachments:decodePvAttachments(m.pvAttachments),
     shoe:m.pvShoe===undefined?undefined:parseShoe(m.pvShoe),
+    vessel,
     hostShape:m.pvHostShape==="SPHERE"||m.pvHostShape==="HEMISPHERE"||m.pvHostShape==="ELLIPSOIDAL_HEAD"?m.pvHostShape:"CYLINDER",
     headInsideDepthM:typeof m.pvHeadInsideDepthM==="number"?m.pvHeadInsideDepthM:undefined,headEquivalentRadiusM:typeof m.pvHeadEquivalentRadiusM==="number"?m.pvHeadEquivalentRadiusM:undefined,polarAngleDeg:typeof m.pvPolarAngleDeg==="number"?m.pvPolarAngleDeg:undefined,sphereSupportCutDepthM:typeof m.pvSphereSupportCutDepthM==="number"?m.pvSphereSupportCutDepthM:undefined,
     materialId: "materialId" in node ? node.materialId : base.materialId,
@@ -127,9 +136,9 @@ export function readPvSpecFromNode(node: SolidNode): PvComponentSpec | null {
     schedule: typeof m.pvSchedule === "string" ? (m.pvSchedule as PipeScheduleName) : base.schedule,
     smallNps: typeof m.pvSmallNps === "string" ? m.pvSmallNps : base.smallNps,
     smallSchedule: typeof m.pvSmallSchedule === "string" ? (m.pvSmallSchedule as PipeScheduleName) : base.smallSchedule,
-    innerDiameterM: typeof m.pvIdM === "number" ? m.pvIdM : base.innerDiameterM,
-    wallThicknessM: typeof m.pvWtM === "number" ? m.pvWtM : base.wallThicknessM,
-    lengthM: typeof m.pvLengthM === "number" ? m.pvLengthM : base.lengthM,
+    innerDiameterM: vessel ? vessel.insideDiameterM : typeof m.pvIdM === "number" ? m.pvIdM : base.innerDiameterM,
+    wallThicknessM: vessel ? vessel.shellWallM : typeof m.pvWtM === "number" ? m.pvWtM : base.wallThicknessM,
+    lengthM: vessel ? vessel.shellLengthM : typeof m.pvLengthM === "number" ? m.pvLengthM : base.lengthM,
     headType: typeof m.pvHeadType === "string" ? (m.pvHeadType as PvComponentSpec["headType"]) : base.headType,
     nozzleOdM: typeof m.pvNozzleOdM === "number" ? m.pvNozzleOdM : base.nozzleOdM,
     nozzleWallM: typeof m.pvNozzleWtM === "number" ? m.pvNozzleWtM : base.nozzleWallM,
@@ -214,6 +223,7 @@ export function buildPvSolidNodes(
    return {rootNodeId:baseId,nodes:[node]};
   }
   if(spec.kind==="pipe_shoe")return buildPipeShoeNodes(spec,baseId,matId,transform,meta);
+  if (spec.kind === "closed_vessel") return buildClosedVesselNodes(spec, baseId, matId, transform, meta);
   if (spec.kind === "nozzle_on_shell") {
     if(spec.additionalAttachments?.length)return buildMultiShellNodes(spec,baseId,matId,transform,meta);
     if(spec.hostShape&&spec.hostShape!=="CYLINDER")return buildCurvedShellNodes(spec,baseId,matId,transform,meta);

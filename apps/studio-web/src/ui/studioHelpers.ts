@@ -271,7 +271,7 @@ export function applyPvCreateToStudy(
 ): FeaStudySpec {
   const rm = 0.5 * (spec.innerDiameterM + spec.wallThicknessM);
   const gamma = rm / Math.max(1e-5, spec.wallThicknessM);
-  const isThinShell = gamma > 15 && spec.kind !== "weld_flange";
+  const isThinShell = gamma > 15 && spec.kind !== "weld_flange" && spec.kind !== "closed_vessel";
   const isNozShell = spec.kind === "nozzle_on_shell";
   const node = doc.nodes[rootNodeId];
   const shellNozzleSettings = isNozShell

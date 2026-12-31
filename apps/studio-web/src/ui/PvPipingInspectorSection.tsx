@@ -54,7 +54,7 @@ export function PvPipingInspectorSection({
         </span>
       </div>
 
-      {spec.kind !== "pressure_vessel" && spec.kind !== "nozzle_on_shell" && spec.kind!=="pipe_shoe"&&spec.kind!=="vessel_skirt" && (
+      {spec.kind !== "pressure_vessel" && spec.kind !== "closed_vessel" && spec.kind !== "nozzle_on_shell" && spec.kind!=="pipe_shoe"&&spec.kind!=="vessel_skirt" && (
         <div className="grid grid-cols-2 gap-1.5">
           <label className="flex flex-col gap-0.5 text-[10px]">
             <span className="text-slate-400">Nominal Pipe (NPS)</span>
@@ -81,7 +81,7 @@ export function PvPipingInspectorSection({
         </div>
       )}
 
-      {spec.kind!=="pipe_shoe"&&<div className="grid grid-cols-3 gap-1.5 text-[10px]">
+      {spec.kind!=="pipe_shoe"&&spec.kind!=="closed_vessel"&&<div className="grid grid-cols-3 gap-1.5 text-[10px]">
         <label className="flex flex-col gap-0.5">
           <span className="text-slate-400">ID ({displayUnit})</span>
           <input type="number" step={step} value={toLen(spec.innerDiameterM)}
@@ -130,7 +130,7 @@ export function PvPipingInspectorSection({
         <NozzleOnShellFields spec={spec} displayUnit={displayUnit} onChange={commit} />
       )}
 
-      {spec.kind!=="pipe_shoe"&&<div className="grid grid-cols-3 gap-1.5 text-[10px]">
+      {spec.kind!=="pipe_shoe"&&spec.kind!=="closed_vessel"&&<div className="grid grid-cols-3 gap-1.5 text-[10px]">
         <div className="flex flex-col gap-0.5">
           <div className="flex items-center justify-between text-slate-400">
             <span>P<sub>des</sub></span>
