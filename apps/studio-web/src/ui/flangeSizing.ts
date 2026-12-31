@@ -206,6 +206,7 @@ export function openSizedFlange(outcome: SizingOutcome, candidate: FlangeSizingC
     boltSizeTyped: null,
     matingBlind: false,
     coverThicknessMm: null,
+    testCoverMm: null,
     meshAuto: true,
   });
   setSubMode("catalog");

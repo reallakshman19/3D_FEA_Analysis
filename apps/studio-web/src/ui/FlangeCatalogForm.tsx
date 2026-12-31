@@ -14,6 +14,7 @@ import { gasketChange, gasketChoices, isApi6b, presetFor, standardChange } from 
 import { describeMesh, isChanged, nearestCatalogChoice, SCHEDULE_LABELS, startingLocalSizes, typedMeshSizes } from "./flangeDesign";
 import { BOLT_MATERIALS, FLANGE_MATERIALS, materialLabel } from "./flangeMaterialDb";
 import { Field, Group, INPUT, NumberField, PipingLoadFields, SECONDARY } from "./flangeFormParts";
+import { FlangePressureTestForm } from "./FlangePressureTestForm";
 import { FlangeMatingFields } from "./FlangeMatingFields";
 import { LoadCaseForm } from "./FlangeLoadCases";
 import { pipeWallCheck } from "./flangePiping";
@@ -31,7 +32,7 @@ import {
 } from "./flangeRunners";
 
 /** Dimensions and bolts as the database or the design gives them. */
-const GIVEN_SIZES: Partial<CatalogFormState> = { dimensionOverridesMm: {}, boltCountTyped: null, boltSizeTyped: null, coverThicknessMm: null };
+const GIVEN_SIZES: Partial<CatalogFormState> = { dimensionOverridesMm: {}, boltCountTyped: null, boltSizeTyped: null, coverThicknessMm: null, testCoverMm: null };
 
 export interface FlangeCatalogFormProps {
   actions: FlangeUiActions | null;
@@ -195,6 +196,8 @@ export function FlangeCatalogForm({ actions, busy }: FlangeCatalogFormProps) {
       </Group>
 
       <LoadCaseForm actions={actions} busy={busy} />
+
+      <FlangePressureTestForm actions={actions} busy={busy} />
 
       <Group title={`Dimensions and bolts${d ? ` (${isChanged(f) ? "changed" : sized ? sized.drawn ? "as drawn" : "as designed" : "from the database"})` : ""}`}>
         {!sized && (

@@ -1,11 +1,12 @@
 import type { FlangeContactStudyReport, FlangeMeshConfig, FlangeTet10Mesh, FlangeUiActions, LocalMeshRefinement } from "@g3d/core-contracts";
 import { useFlangeStore } from "../state/useFlangeStore";
 import { downloadTextFile } from "./flangeDefaults";
-import type { FlangeDesign, MeshCheckResult } from "../state/flangeTypes";
+import type { FlangeDesign, MeshCheckResult, PressureTest } from "../state/flangeTypes";
 import { meshKey, resolveFlangeDesign, solveKey } from "./flangeDesign";
 import { pressureLimits } from "./flangeLimits";
 import { checkLoadCases, refreshLoadCases, runLoadCases3d } from "./flangeLoadCases";
 import { plasticitySpec } from "./flangeMaterialDb";
+import { currentTestGroups, resolvePressureTest } from "./flangePressureTest";
 
 const BOLT_MODULUS_PA = 200.0e9;
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -13,6 +14,15 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 function currentDesign(actions: FlangeUiActions): Promise<FlangeDesign> {
   const { catalogForm, presets } = useFlangeStore.getState();
   return resolveFlangeDesign(actions, catalogForm, presets);
+}
+
+/** The pressure test of this design, or what is wrong with its inputs. */
+async function pressureTestOf(actions: FlangeUiActions, design: FlangeDesign): Promise<[PressureTest | null, string | null]> {
+  try {
+    return [await resolvePressureTest(actions, useFlangeStore.getState().catalogForm, design), null];
+  } catch (err) {
+    return [null, message(err)];
+  }
 }
 
 let refreshId = 0;
@@ -27,8 +37,10 @@ export async function refreshFlangeDesign(actions: FlangeUiActions): Promise<voi
       actions.estimateMeshMemory(design.meshCfg),
     ]);
     const limits = await pressureLimits(actions, design, report);
+    const [test, problem] = await pressureTestOf(actions, design);
     if (id !== refreshId) return;
     useFlangeStore.getState().setDesign(design, report, estimate, limits);
+    useFlangeStore.getState().setPressureTest(test, problem);
     await refreshLoadCases(actions);
   } catch (err) {
     if (id === refreshId) useFlangeStore.getState().setDesignError(message(err));
@@ -114,6 +126,19 @@ export async function runAllLoadCases(actions: FlangeUiActions): Promise<void> {
   try {
     await runLoadCases3d(actions, (design, mesh) => solveOn(actions, design, mesh));
     useFlangeStore.getState().setBusy(null);
+  } catch (err) {
+    useFlangeStore.getState().setError(message(err));
+  }
+}
+
+/** Bolt-up and the test pressure in 3D. */
+export async function runPressureTest3d(actions: FlangeUiActions): Promise<void> {
+  useFlangeStore.getState().setBusy("Solving bolt-up and the pressure test...");
+  try {
+    const [test, problem] = await pressureTestOf(actions, await currentDesign(actions));
+    if (!test) throw new Error(problem ?? "Switch the pressure test on first.");
+    const mesh = await actions.generateTet10Mesh(test.design.meshCfg);
+    useFlangeStore.getState().setPressureTest3d(test.key, await solveOn(actions, test.design, mesh));
   } catch (err) {
     useFlangeStore.getState().setError(message(err));
   }
@@ -247,6 +272,7 @@ export async function buildCatalogReport(actions: FlangeUiActions): Promise<{ fi
   })).givenWeightKg;
   const s = useFlangeStore.getState();
   const contact = s.solveKey === solveKey(design) ? s.contactReport : null;
+  const [test, testProblem] = await pressureTestOf(actions, design);
   const { buildFlangeReportHtml } = await import("./flangeReport");
   return {
     fileName: `${jobName(design)}_report.html`,
@@ -254,6 +280,7 @@ export async function buildCatalogReport(actions: FlangeUiActions): Promise<{ fi
       info: s.reportInfo, design, report, contact, weightKg, date: new Date(), units: s.units,
       limits: await pressureLimits(actions, design, report),
       loadCases: await checkLoadCases(actions, s.loadCases), loadCase3d: s.loadCase3d,
+      test, testProblem, testGroups: currentTestGroups(test, s.pressureTest3d, s.units),
       mesh: contact && s.meshKey === meshKey(design) ? s.mesh : null,
       meshCheck: contact && s.meshCheck?.key === s.solveKey ? s.meshCheck : null,
     }),

@@ -4,6 +4,7 @@ import type {
   FlangeGeometrySpec,
   FlangeMeshConfig,
   FlangeSizingResult,
+  FlangeViii2416Report,
   FlangeStandard,
   FlangeType,
   FlangeViii2416Input,
@@ -110,6 +111,46 @@ export interface CatalogFormState extends PipingLoads {
   matingBlind: boolean;
   /** Thickness of the new cover without its raised face; null takes that of the standard blind flange. */
   coverThicknessMm: number | null;
+  /** Check the joint in its pressure test too. */
+  testOn: boolean;
+  testCode: PressureTestCode;
+  testGas: boolean;
+  /** The smallest test pressure of the code. */
+  testPressureAuto: boolean;
+  testPressureMpa: number;
+  testTemperatureC: number;
+  /** The loads of the piping act in the test as well. */
+  testPiping: boolean;
+  /** A blind cover closes the flange for the test. */
+  testCover: boolean;
+  testCoverMm: number | null;
+}
+
+export type PressureTestCode = "viii2" | "viii1" | "b313";
+
+/** The joint at its test pressure, checked against the limits of a test. */
+export interface PressureTest {
+  code: PressureTestCode;
+  gas: boolean;
+  temperatureC: number;
+  pressurePa: number;
+  /** Smallest test pressure of the code; null without an allowable stress. */
+  smallestPa: number | null;
+  /** Allowable stress at the test over that at the design temperature, not below 1. */
+  stressRatio: number | null;
+  /** Highest test pressure the flange standard allows; null for a flange without one. */
+  standardMaxPa: number | null;
+  /** Specified yield strength of the flange. */
+  yieldPa: number;
+  designPressurePa: number;
+  /** The cover is there for the test only. */
+  addedCover: boolean;
+  /** The joint with the loads and the limits of the test. */
+  design: FlangeDesign;
+  report: FlangeViii2416Report;
+  /** `solveKey` of the design. */
+  key: string;
+  notes: string[];
 }
 
 export interface DesignFormState extends PipingLoads {
