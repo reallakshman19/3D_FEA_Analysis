@@ -390,6 +390,28 @@ describe("Level 2: Pipe and Trunnion drawing model across all shared models", ()
     expect(reducerHtml).toContain("Small NPS");
     expect(reducerHtml).toContain("Small sch.");
 
+    // Fault fix #5: turned trunnion centre line in Across passes through (0, 0) along trunnion direction and keeps vertical pipe axis.
+    const turned = loadSharedTrunnion("trunnion-turned-45-off-centre.g3d.json").spec;
+    const acrossAxes = trunnionDrawing.outlines(turned, "across").find((o) => o.kind === "axis")!.path;
+    const roTurned = (turned.innerDiameterM / 2 + turned.wallThicknessM) * 1000;
+    expect(acrossAxes.some(([[x0, y0], [x1, y1]]) => Math.abs(x0) < 1e-6 && Math.abs(x1) < 1e-6 && y0 <= -roTurned && y1 >= roTurned)).toBe(true);
+    const turnedSeg = acrossAxes.find(([, [x1, y1]]) => Math.abs(x1 - y1) < 1e-6 && x1 > roTurned)!;
+    expect(turnedSeg[0][0] * turnedSeg[1][1] - turnedSeg[0][1] * turnedSeg[1][0]).toBeCloseTo(0, 6);
+    expect(turnedSeg[0][0]).toBeLessThan(0);
+    expect(turnedSeg[0][1]).toBeLessThan(0);
+
+    // Fault fix #6: reducer shows dashed lost band on both ends and on the cone, with both large and small reduced walls noted.
+    const redLost = pipeDrawing.outlines(reducer.spec, "main").find((o) => o.kind === "lost");
+    expect(redLost).toBeDefined();
+    expect(redLost!.path.length).toBe(2);
+    const topBand = redLost!.path[0];
+    expect(topBand.length).toBe(8);
+    expect(topBand[0][0]).toBe(0);
+    expect(topBand[3][0]).toBeCloseTo(reducer.spec.lengthM * 1000, 6);
+    expect(topBand[4][1] - topBand[3][1]).toBeCloseTo(1.5, 6);
+    expect(topBand[7][1] - topBand[0][1]).toBeCloseTo(1.5, 6);
+    expect(reducerHtml).toContain("Drawn full. The analysis uses 5.61 mm at the large end and 4.52 mm at the small end.");
+
     // Lost-wall note in PartDrawing for service trunnion.
     const svc = loadSharedTrunnion("pad10-10in-with-pad-service.g3d.json").spec;
     const svcHtml = renderToStaticMarkup(

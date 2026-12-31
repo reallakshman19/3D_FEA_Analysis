@@ -1,7 +1,8 @@
-import { reducedWall } from "@g3d/core-contracts";
+import { reducedWall, type DisplayUnit } from "@g3d/core-contracts";
 import type { Drawing, DrawingNote, Outline, PartHandle, PartSize } from "./partDrawingModel";
 import { lookupPipeDimensionsM } from "./pvPipingLibrary";
 import type { PvComponentSpec } from "./pvPipingTypes";
+import { formatLength } from "./units";
 
 const round6 = (v: number) => Number(v.toFixed(6)) + 0;
 const toM = (mm: number) => Math.round(mm * 1e9) / 1e12;
@@ -121,10 +122,25 @@ export const pipeDrawing: Drawing = {
       const tan = Math.min(L * 0.22, 40);
       const topWall: [number, number][] = [[0, ri], [tan, ri], [L - tan, r2i], [L, r2i], [L, r2o], [L - tan, r2o], [tan, ro], [0, ro]];
       const botWall: [number, number][] = topWall.map(([x, y]) => [x, -y]);
-      return [
+      const out: Outline[] = [
         { kind: "metal", path: [topWall, botWall] },
         { kind: "axis", path: [[[-20, 0], [L + 20, 0]]] },
       ];
+      if (hasLoss) {
+        const mill = spec.millTolerancePct ?? 0;
+        const usedLarge = Math.max(0, reducedWall(spec.wallThicknessM, mill, spec.corrosionAllowanceM) * 1000);
+        const usedSmall = Math.max(0, reducedWall(sm.wtM, mill, spec.corrosionAllowanceM) * 1000);
+        const lostR1 = Math.min(ro, ro - usedLarge);
+        const lostR2 = Math.min(r2o, r2o - usedSmall);
+        if (lostR1 > ri + 1e-6 || lostR2 > r2i + 1e-6) {
+          const topLost: [number, number][] = [
+            [0, ri], [tan, ri], [L - tan, r2i], [L, r2i],
+            [L, lostR2], [L - tan, lostR2], [tan, lostR1], [0, lostR1],
+          ];
+          out.push({ kind: "lost", path: [topLost, topLost.map(([x, y]) => [x, -y])] });
+        }
+      }
+      return out;
     }
 
     const out: Outline[] = [
@@ -144,6 +160,17 @@ export const pipeDrawing: Drawing = {
       return [{ x: rb * 0.45, y: rb * 0.45, text: "R = 1.5 x outside diameter", anchor: "middle" }];
     }
     return [];
+  },
+
+  usedWallNote(spec, displayUnit: DisplayUnit): string | null {
+    if (spec.kind !== "concentric_reducer") return null;
+    if (!(spec.corrosionAllowanceM > 0 || (spec.millTolerancePct ?? 0) > 0)) return null;
+    const sm = lookupPipeDimensionsM(spec.smallNps, spec.smallSchedule);
+    const mill = spec.millTolerancePct ?? 0;
+    const dec = displayUnit === "mm" ? 2 : 4;
+    const largeUsed = Math.max(0, reducedWall(spec.wallThicknessM, mill, spec.corrosionAllowanceM));
+    const smallUsed = Math.max(0, reducedWall(sm.wtM, mill, spec.corrosionAllowanceM));
+    return ` Drawn full. The analysis uses ${formatLength(largeUsed, displayUnit, dec)} at the large end and ${formatLength(smallUsed, displayUnit, dec)} at the small end.`;
   },
 
   valueAt(spec, key, x, y) {

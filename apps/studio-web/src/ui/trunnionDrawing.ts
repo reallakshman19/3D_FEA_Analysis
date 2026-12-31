@@ -244,7 +244,16 @@ export const trunnionDrawing: Drawing = {
         addAttachmentPolys(a.odM * 500, Math.max(0, a.odM * 500 - a.wallM * 1000), a.heightM * 1000, a.kind === "trunnion" && a.construction !== "HOLLOW", a.angleDeg, 0, 0, 0);
       }
       const rTip = ro + H + 25;
-      out.push({ kind: "axis", path: [[[-ro - 25, 0], [ro + 25, 0]], [[0, -ro - 20], [rTip * Math.sin(ang), rTip * Math.cos(ang)]]] });
+      const sx = Math.sin(ang);
+      const cy = Math.cos(ang);
+      const axisPaths: [number, number][][] = [
+        [[-ro - 25, 0], [ro + 25, 0]],
+        [[0, -ro - 25], [0, sx === 0 && cy > 0 ? Math.max(ro + 25, rTip) : ro + 25]],
+      ];
+      if (Math.abs(sx) > 1e-9 || cy < 0) {
+        axisPaths.push([[-(ro + 20) * sx, -(ro + 20) * cy], [rTip * sx, rTip * cy]]);
+      }
+      out.push({ kind: "axis", path: axisPaths });
       return out;
     }
     return [];

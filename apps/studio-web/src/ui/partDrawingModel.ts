@@ -48,6 +48,7 @@ export interface Drawing {
   withSize(spec: PvComponentSpec, key: SizeKey, value: number): PvComponentSpec; // no limits applied here
   error(spec: PvComponentSpec): string | null; // the existing check of the part
   notes?(spec: PvComponentSpec, view: string): DrawingNote[];
+  usedWallNote?(spec: PvComponentSpec, displayUnit: DisplayUnit): string | null;
 }
 
 const cleanNum = (v: number): number => Number(v.toFixed(9)) + 0;

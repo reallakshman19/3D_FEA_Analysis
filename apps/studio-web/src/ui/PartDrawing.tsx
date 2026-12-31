@@ -256,6 +256,7 @@ export function PartDrawing({
   const usedWallM = hasWallLoss
     ? reducedWall(wallM, shownSpec.millTolerancePct ?? 0, shownSpec.corrosionAllowanceM)
     : wallM;
+  const customWallNote = drawing.usedWallNote?.(shownSpec, displayUnit) ?? null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -408,7 +409,7 @@ export function PartDrawing({
 
       <p className="text-[10px] text-slate-400">
         Drag a blue point, or click a size and type it. Steps are {displayUnit === "in" ? "1/16 in." : "1 mm"}, a tenth of that with Shift.
-        {hasWallLoss && ` Drawn full. The analysis uses ${formatLength(usedWallM, displayUnit, displayUnit === "mm" ? 2 : 4)}.`}
+        {customWallNote ?? (hasWallLoss ? ` Drawn full. The analysis uses ${formatLength(usedWallM, displayUnit, displayUnit === "mm" ? 2 : 4)}.` : "")}
       </p>
     </div>
   );
