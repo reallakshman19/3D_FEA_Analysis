@@ -530,7 +530,7 @@ jobs:
       - run: python scripts/trunnion_reference.py --case plain10 --model shell --toe .2 --service --loads W,MC --out "${RUNNER_TEMP}/trunnion/reference" --check
       - run: python scripts/trunnion_reference.py --case pad10 --model solid --service --loads W --out "${RUNNER_TEMP}/trunnion/reference" --check
       - run: python scripts/verify_trunnion_stress.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/trunnion/app" --form shell_5dof --service --cases plain10,thin20
-      - run: python scripts/verify_trunnion_stress.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/trunnion/app" --form tet10 --service --cases plain10,pad10,thin20
+      - run: python scripts/verify_trunnion_stress.py --dist apps/studio-web/dist --out "${RUNNER_TEMP}/trunnion/app" --form tet10 --service --cases plain10,pad10,thin20,pad20
       - uses: actions/upload-artifact@v4
         if: always()
         with:

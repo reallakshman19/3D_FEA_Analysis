@@ -25,3 +25,5 @@ export function toeStation(place:TrunnionToePlace,skin:"u"|"l",f:number,rm:numbe
  const x=along?(place==="A"?-1:1)*((solid?ro:rt)+offset):0;
  return {local:[x,r*Math.cos(s),r*Math.sin(s)] as Vec3,direction:(along?[1,0,0]:[0,-Math.sin(s),Math.cos(s)]) as Vec3,radius:r,location:place+skin};
 }
+/** Angle around the pipe of the pad edge beside the trunnion. The pad extension is measured along the pad's outer surface. */
+export const padEdgeAngle=(trunnionRadiusM:number,padWidthM:number,padOuterRadiusM:number)=>Math.asin(trunnionRadiusM/padOuterRadiusM)+padWidthM/padOuterRadiusM;

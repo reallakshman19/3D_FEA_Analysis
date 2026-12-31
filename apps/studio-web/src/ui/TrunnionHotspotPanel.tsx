@@ -1,4 +1,4 @@
-import {useState} from "react";
+import {Fragment,useState} from "react";
 import {attachmentGeometryKey,type SolidNode,type FeaStudySpec,type FeaResultPayload,type Generic3dDocument,type TrunnionHotspotLoad,type TrunnionHotspotResult} from "@g3d/core-contracts";
 import {ShoeBaseMotionTable,ShoeLoadFields,completeShoeLoads,shoeLoadForm} from "./ShoeLoadFields";
 import {ShoeEndPull,ShoeServiceFields,serviceOf,shoeService} from "./ShoeServiceFields";
@@ -7,11 +7,13 @@ import {withTrunnionMesh} from "./trunnionStressMesh";
 import {hotspotSetup,trunnionLoadSetup} from "./trunnionSetup";
 import TrunnionMeshCheck from "./TrunnionMeshCheck";
 const PLACES:Record<string,string>={A:"along pipe, −x side",B:"along pipe, +x side",C:"around pipe, +z side",D:"around pipe, −z side"};
-export const toePlaceLabel=(location:string)=>`${PLACES[location[0]]}, ${location[1]==="u"?"outside":"bore"}`;
+/** Readings beyond the outer edge of the pad start with an E. */
+const atPadEdge=(location:string)=>location.length===3;
+export const toePlaceLabel=(location:string)=>`${PLACES[location.at(-2)!]}, ${location.at(-1)==="u"?"outside":"bore"}`;
 export function ToeTable({result}:{result:TrunnionHotspotResult}){
- const all=result.load==="COMBINED",top=all?result.rows.reduce<TrunnionHotspotResult["rows"][number]|null>((a,q)=>q.hotSpotMpa!==null&&(a===null||Math.abs(q.hotSpotMpa)>Math.abs(a.hotSpotMpa!))?q:a,null):null;
- return <><table className="w-full"><thead><tr><th>Point</th><th>0.4t MPa</th><th>1.0t MPa</th><th>Toe MPa</th></tr></thead><tbody>{result.rows.map(q=><tr key={q.location} className={q===top?"text-amber-200":""}><td title={toePlaceLabel(q.location)}>{q.location}{all&&<span className="text-slate-400"> {toePlaceLabel(q.location)}</span>}</td>{q.samples.map((s,i)=><td key={i} title={s?`${s.pointM.join(", ")} m; gap ${(s.surfaceGapM*1000).toFixed(3)} mm`:"Station not recovered"}>{s?.stressMpa.toFixed(all?2:5)??"Held"}</td>)}<td>{q.hotSpotMpa?.toFixed(all?2:5)??"Held"}</td></tr>)}</tbody></table>
-  {top&&<p>Largest toe stress: <b>{top.hotSpotMpa!.toFixed(1)} MPa</b>, {toePlaceLabel(top.location)}.</p>}</>;
+ const all=result.load==="COMBINED",firstEdge=result.rows.findIndex(q=>atPadEdge(q.location)),top=all?result.rows.reduce<TrunnionHotspotResult["rows"][number]|null>((a,q)=>q.hotSpotMpa!==null&&(a===null||Math.abs(q.hotSpotMpa)>Math.abs(a.hotSpotMpa!))?q:a,null):null;
+ return <><table className="w-full"><thead><tr><th>Point</th><th>0.4t MPa</th><th>1.0t MPa</th><th>Toe MPa</th></tr></thead><tbody>{result.rows.map((q,i)=><Fragment key={q.location}>{firstEdge>0&&(i===0||i===firstEdge)&&<tr><th colSpan={4} className="text-left text-sky-300 pt-1">{i?"Beyond the outer edge of the pad":"At the trunnion weld"}</th></tr>}<tr className={q===top?"text-amber-200":""}><td title={toePlaceLabel(q.location)}>{q.location}{all&&<span className="text-slate-400"> {toePlaceLabel(q.location)}</span>}</td>{q.samples.map((s,i)=><td key={i} title={s?`${s.pointM.join(", ")} m; gap ${(s.surfaceGapM*1000).toFixed(3)} mm`:"Station not recovered"}>{s?.stressMpa.toFixed(all?2:5)??"Held"}</td>)}<td>{q.hotSpotMpa?.toFixed(all?2:5)??"Held"}</td></tr></Fragment>)}</tbody></table>
+  {top&&<p>Largest toe stress: <b>{top.hotSpotMpa!.toFixed(1)} MPa</b>, {firstEdge>0?atPadEdge(top.location)?"at the pad edge, ":"at the trunnion weld, ":""}{toePlaceLabel(top.location)}.</p>}</>;
 }
 export default function TrunnionHotspotPanel({node,doc,study,result,onChange}:{node:SolidNode;doc:Generic3dDocument;study:FeaStudySpec;result?:FeaResultPayload|null;onChange:(s:FeaStudySpec)=>void}){
  const set=study.trunnionHotspot,applied=set?.load==="COMBINED"?set:undefined,height=Number(node.metadata?.pvNozzleHeightM),padded=Number(node.metadata?.pvPadUnrolledWidthM)>0;
@@ -35,6 +37,6 @@ export default function TrunnionHotspotPanel({node,doc,study,result,onChange}:{n
  {set&&<TrunnionMeshCheck node={node} study={study} onChange={onChange}/>}
  {set&&<button type="button" className="text-amber-300" onClick={()=>onChange({...study,trunnionHotspot:undefined,constraints:[],loads:[],meshSettings:withoutAutoMesh(study.meshSettings)})}>Clear hot spot study</button>}
  {solved&&<div className="space-y-1"><p>Provisional {solved.method}{solved.load==="COMBINED"?"":` · source ${solved.load}`}</p><button type="button" className="w-full rounded bg-slate-800 p-1" onClick={save}>Export trunnion signed stations (.JSON)</button><ToeTable result={solved}/>
-  {solved.load==="COMBINED"&&<p className="text-amber-300">Only stress across the toe of the trunnion weld is read{padded?". The outer edge of the pad is not read; check it separately":""}.{set?.loads?.MT?" The twist MT shears the weld and gives no stress across it, so it does not appear here either.":""}{set?.pressure&&" The hoop stress from pressure runs along the weld at A and B, so it does not appear there."}</p>}
+  {solved.load==="COMBINED"&&<p className="text-amber-300">{!padded?"Only stress across the toe of the trunnion weld is read.":solved.rows.length>8?"Stress is read across the toe of the trunnion weld and across the outer edge of the pad, where t is the pipe wall alone. The pad is modelled as fully joined to the pipe, without its weld.":"Only stress across the toe of the trunnion weld is read. The outer edge of the pad is not, and it can govern: use 3D Solid Tet10 to read it."}{set?.loads?.MT?" The twist MT shears the weld and gives no stress across it, so it does not appear here either.":""}{set?.pressure&&" The hoop stress from pressure runs along the weld at A and B, so it does not appear there."}</p>}
   <ShoeEndPull study={set} solved={solved} node={node}/>{solved.tip&&<ShoeBaseMotionTable base={solved.tip} end="Trunnion end"/>}</div>}</details>;
 }
