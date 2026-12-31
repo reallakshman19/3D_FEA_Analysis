@@ -100,7 +100,18 @@ export function PartTab({
     </div>
   );
 
-  if (mode === "3d") return toggle;
+  if (mode === "3d") {
+    return (
+      <>
+        {toggle}
+        {topNote && (
+          <p className="pointer-events-none absolute inset-x-3 top-11 z-20 mx-auto max-w-2xl rounded border border-amber-700/60 bg-slate-950/85 px-2.5 py-1 text-center text-[11px] text-amber-200">
+            {topNote}
+          </p>
+        )}
+      </>
+    );
+  }
 
   if (!node || !spec) {
     return (

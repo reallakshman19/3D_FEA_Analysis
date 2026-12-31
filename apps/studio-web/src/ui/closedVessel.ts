@@ -114,8 +114,8 @@ export function closedVesselError(input: ClosedVessel | ClosedVesselSpecLike): s
       return `${label} wall must be at least 2 mm and at most half the inside radius.`;
     }
   }
-  if (v.shellLengthM < 2 * v.shellWallM - 1e-12) {
-    return "Shell length must be at least twice the shell wall.";
+  if (v.shellLengthM < 2 * v.shellWallM - 1e-12 || v.shellLengthM > 100 + 1e-12) {
+    return "Shell length must be at least twice the shell wall and at most 100 m.";
   }
   const ro = a + v.shellWallM;
   if (v.top.kind === "open" && v.bottom.kind === "open" && v.shellLengthM < 2.2 * ro - 1e-12) {

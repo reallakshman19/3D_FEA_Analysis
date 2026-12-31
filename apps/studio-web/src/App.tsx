@@ -59,6 +59,7 @@ const DiagnosticsDrawer=lazy(()=>import("./ui/DiagnosticsDrawer").then(m=>({defa
 const LicenceNoticeModal=lazy(()=>import("./ui/LicenceNoticeModal").then(m=>({default:m.LicenceNoticeModal})));
 const ShoeTab=lazy(()=>import("./ui/ShoeTab").then(m=>({default:m.ShoeTab})));
 const TrunnionTab=lazy(()=>import("./ui/TrunnionTab").then(m=>({default:m.TrunnionTab})));
+const VesselTab=lazy(()=>import("./ui/VesselTab").then(m=>({default:m.VesselTab})));
 const FALLBACK_FLANGE_LOADER=()=>Promise.reject(new Error("Flange runtime loader was not provided."));
 export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FLANGE_LOADER }: AppProps = {}) {
   const renderCountRef = useRef(0);
@@ -310,7 +311,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
         analysisType={study.analysisType} formulation={resolveStudyFormulation(study)} simRunning={simRunning} hasMesh={Boolean(activeMesh)} diagnosticsOpen={diagnosticsOpen}
         onSwitchWorkspace={(next) => {
           setWorkspace(next);
-          if (next === "model" || next === "shoe" || next === "trunnion") { setAnimationMode("off"); viewportRef.current?.setFeaAnimationMode("off"); viewportRef.current?.clearFeaResult(); }
+          if (next === "model" || next === "shoe" || next === "trunnion" || next === "vessel") { setAnimationMode("off"); viewportRef.current?.setFeaAnimationMode("off"); viewportRef.current?.clearFeaResult(); }
           else if (next === "simulate" && activeMesh && activeResult) viewportRef.current?.setFeaResult(activeMesh, selectShellStressSurface(activeResult,feaDisplay.shellSurface), buildStaticViewportStyle(doc, feaDisplay, activeResult, activeMesh, study));
         }}
         onChangeUnit={(u: DisplayUnit) => historyManager.execute({ id: `unit_${Date.now().toString(36)}`, label: `Units ${u}`, forwardOps: [{ type: "setDocMeta", patch: { displayUnit: u } }], inverseOps: [{ type: "setDocMeta", patch: { displayUnit: doc.displayUnit } }] })}
@@ -374,6 +375,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
           {workspace === "flange" && <Suspense fallback={null}><FlangeViewport loadActions={loadFlangeActions} viewportRef={viewportRef} doc={doc} feaDisplay={feaDisplay} study={study} onShow={setFlangeViewport} /></Suspense>}
           {workspace === "shoe" && <Suspense fallback={<p className="p-3 text-xs text-slate-400">Loading shoe tab...</p>}><ShoeTab doc={doc} selectedNodeIds={selectedNodeIds} onRebuildPvSpec={handleRebuildPvSpec} onCreatePvComponent={handleCreatePvComponent} /></Suspense>}
           {workspace === "trunnion" && <Suspense fallback={<p className="p-3 text-xs text-slate-400">Loading pipe and trunnion tab...</p>}><TrunnionTab doc={doc} selectedNodeIds={selectedNodeIds} onRebuildPvSpec={handleRebuildPvSpec} onCreatePvComponent={handleCreatePvComponent} /></Suspense>}
+          {workspace === "vessel" && <Suspense fallback={<p className="p-3 text-xs text-slate-400">Loading pressure vessel tab...</p>}><VesselTab doc={doc} selectedNodeIds={selectedNodeIds} onRebuildPvSpec={handleRebuildPvSpec} onCreatePvComponent={handleCreatePvComponent} /></Suspense>}
           {(workspace === "simulate" || (workspace === "flange" && flangeViewport && !flangeViewport.meshOnly)) && (
             <FeaLegendHud
               result={workspace === "flange" ? (flangeViewport?.result ?? null) : activeResult}

@@ -1,4 +1,5 @@
-import { decodePvAttachments, parseShoe, ZERO_WRC, type PvAttachment } from "@g3d/core-contracts";
+import { decodePvAttachments, DEFAULT_MATERIAL_ID, parseShoe, ZERO_WRC, type PvAttachment } from "@g3d/core-contracts";
+import { parseClosedVessel } from "./closedVessel";
 import { findMaterialPreset } from "./materialLibrary";
 import { makeDefaultPvSpec } from "./pvPipingBuilder";
 import type { PvComponentKind, PvComponentSpec } from "./pvPipingTypes";
@@ -298,7 +299,7 @@ export function parsePartTemplate(
   }
 
   const matId = typeof v.materialId === "string" ? v.materialId : typeof rs.materialId === "string" ? rs.materialId : "";
-  if (!matId || !findMaterialPreset(matId)) {
+  if (!matId || (matId !== DEFAULT_MATERIAL_ID && !findMaterialPreset(matId))) {
     throw Error(`"${name}" uses a material that is not in this app's list. Choose a listed material first.`);
   }
 
@@ -324,6 +325,7 @@ export function parsePartTemplate(
     cleanSpec.thinWallBranch = rs.thinWallBranch;
   }
   if (rs.shoe !== undefined) cleanSpec.shoe = parseShoe(JSON.stringify(rs.shoe));
+  if (rs.vessel !== undefined) cleanSpec.vessel = parseClosedVessel(JSON.stringify(rs.vessel));
   if (rs.additionalAttachments !== undefined) {
     cleanSpec.additionalAttachments = sanitizeAttachments(rs.additionalAttachments);
   }
@@ -422,6 +424,11 @@ export function applyPartTemplate(
     materialId: t.materialId,
     name: keepName ? current.name : t.name,
   };
+  if (next.kind === "closed_vessel" && next.vessel) {
+    next.innerDiameterM = next.vessel.insideDiameterM;
+    next.wallThicknessM = next.vessel.shellWallM;
+    next.lengthM = next.vessel.shellLengthM;
+  }
   if (t.design) {
     next.designPressurePa = t.design.pressurePa;
     next.corrosionAllowanceM = t.design.corrosionAllowanceM;

@@ -2,7 +2,7 @@ import type { BooleanKind, DisplayUnit, FeaAnalysisType, FeaElementFormulation }
 import { DEMO_PRESET_META, type DemoPresetId } from "./demoModels";
 import { PV_SCENARIO_META, type PvComponentKind, type PvScenarioId } from "./pvPipingBuilder";
 
-export type WorkspaceTab = "model" | "simulate" | "flange" | "shoe" | "trunnion";
+export type WorkspaceTab = "model" | "simulate" | "flange" | "shoe" | "trunnion" | "vessel";
 export type PrimitiveCreateKind = "box" | "cylinder" | "sphere" | "cone" | "torus";
 export type ModifierCreateKind = "fillet" | "chamfer" | "shell" | "mirror" | "linearPattern";
 
@@ -87,6 +87,13 @@ export function StudioRibbon(props: StudioRibbonProps) {
             className={`rounded px-2.5 py-0.5 font-medium ${props.workspace === "trunnion" ? "bg-sky-700 text-white" : "text-slate-400 hover:text-slate-200"}`}
           >
             Pipe and Trunnion
+          </button>
+          <button
+            type="button"
+            onClick={() => props.onSwitchWorkspace("vessel")}
+            className={`rounded px-2.5 py-0.5 font-medium ${props.workspace === "vessel" ? "bg-sky-700 text-white" : "text-slate-400 hover:text-slate-200"}`}
+          >
+            Pressure Vessel
           </button>
         </div>
 
@@ -198,6 +205,15 @@ export function StudioRibbon(props: StudioRibbonProps) {
           </span>
           <span className="text-slate-400">
             Trunnions, branches, wrapped/round pads, straight pipes, reducers &amp; 90° elbows
+          </span>
+        </div>
+      ) : props.workspace === "vessel" ? (
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <span className="rounded bg-sky-950/80 px-2 py-0.5 font-medium text-sky-200">
+            2D Pressure Vessel Drawing &amp; Templates
+          </span>
+          <span className="text-slate-400">
+            Closed vessels, heads &amp; curved-shell nozzles, lugs, round pads &amp; skirt junction
           </span>
         </div>
       ) : (

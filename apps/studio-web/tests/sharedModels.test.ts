@@ -7,6 +7,7 @@ import type { PvComponentSpec } from "../src/ui/pvPipingTypes";
 import { setShoePad } from "../src/ui/shoePartsEdit";
 import { applyShoeTemplate, parseShoeTemplate } from "../src/ui/shoeTemplates";
 import { applyTrunnionTemplate, parseTrunnionTemplate } from "../src/ui/trunnionTemplates";
+import { applyVesselTemplate, parseVesselTemplate } from "../src/ui/vesselTemplates";
 
 /**
  * The models that were checked, rebuilt from their own sizes, from their templates and by editing.
@@ -18,13 +19,16 @@ import { applyTrunnionTemplate, parseTrunnionTemplate } from "../src/ui/trunnion
  * A shoe template without design data leaves pressure and corrosion as they are, so they start at zero here.
  * As soon as your template reader exists, replace the body of the matching line in `read` with it.
  */
-const read: { shoe: (t: unknown) => PvComponentSpec; trunnion: (t: unknown) => PvComponentSpec; other: (t: { spec: Partial<PvComponentSpec> }) => PvComponentSpec } = {
+const read: { shoe: (t: unknown) => PvComponentSpec; trunnion: (t: unknown) => PvComponentSpec; vessel: (t: unknown) => PvComponentSpec } = {
   shoe: (t) => applyShoeTemplate({ ...makeDefaultPvSpec("pipe_shoe"), designPressurePa: 0, corrosionAllowanceM: 0 }, parseShoeTemplate(t)),
   trunnion: (t) => {
     const parsed = parseTrunnionTemplate(t);
     return applyTrunnionTemplate({ ...makeDefaultPvSpec(parsed.spec.kind!), designPressurePa: 0, corrosionAllowanceM: 0 }, parsed);
   },
-  other: (t) => ({ ...makeDefaultPvSpec(t.spec.kind!), ...t.spec }),
+  vessel: (t) => {
+    const parsed = parseVesselTemplate(t);
+    return applyVesselTemplate({ ...makeDefaultPvSpec(parsed.spec.kind!), designPressurePa: 0, corrosionAllowanceM: 0 }, parsed);
+  },
 };
 
 const DIR = process.env.SHARED_MODELS ?? resolve(__dirname, "fixtures/shared-models");
@@ -75,7 +79,7 @@ describe("shared models", () => {
     it(`template "${t.name}" makes its model`, () => expect(built(read.trunnion(t))).toEqual(shared(pathOf(t.sharedModel)).shape));
   }
   for (const t of json("templates/vessel-templates.json").templates.filter((q: { spec?: unknown }) => q.spec)) {
-    it(`template "${t.name}" makes its model`, () => expect(built(read.other(t))).toEqual(shared(pathOf(t.sharedModel)).shape));
+    it(`template "${t.name}" makes its model`, () => expect(built(read.vessel(t))).toEqual(shared(pathOf(t.sharedModel)).shape));
   }
 
   for (const t of json("benchmark/edit_tasks.json").tasks.filter((q: { judge?: string }) => !q.judge)) {
