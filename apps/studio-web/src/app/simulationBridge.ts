@@ -115,10 +115,11 @@ export function createSimulationBridge(kernel: SolidKernelPort): SimulationActio
         if(study.shoeStudy&&(!targetNode||study.shoeStudy.geometryKey!==attachmentGeometryKey(targetNode)||study.analysisType!=="linear_static"))throw Error("Reapply shoe setup to current CAD.");
         if(study.bearingStudy&&(!targetNode||study.bearingStudy.geometryKey!==attachmentGeometryKey(targetNode)||study.analysisType!=="linear_static"))throw Error("Reapply bearing setup for current CAD.");
         if(study.shoeStudy&&targetNode){
-          const {assertShoePressure,shoeWithWall}=await import("./shoeAnalysisModel");
+          const {assertShoePressure,withPipeWall}=await import("./shoeAnalysisModel");
           assertShoeMatchesDimensions(doc,targetNode);assertShoePressure(study.shoeStudy,branchMaterial);
-          if(study.shoeStudy.wallM!==undefined){doc=shoeWithWall(doc,targetNode,study.shoeStudy.wallM);targetNode=doc.nodes[targetNodeId];}
+          if(study.shoeStudy.wallM!==undefined){doc=withPipeWall(doc,targetNode,study.shoeStudy.wallM);targetNode=doc.nodes[targetNodeId];}
         }
+        if(study.trunnionHotspot?.wallM!==undefined&&targetNode){doc=(await import("./shoeAnalysisModel")).withPipeWall(doc,targetNode,study.trunnionHotspot.wallM);targetNode=doc.nodes[targetNodeId];}
         const pvThick = typeof targetNode?.metadata?.pvWtM === "number" ? targetNode.metadata.pvWtM : undefined;
         const nozzleProfile=nozzleMeshProfile(targetNode,isGeneralShell&&Boolean(study.meshSettings.useEquivalentRigidFootprint),!isGeneralShell);
         if(nozzleProfile&&study.trunnionHotspot&&!isGeneralShell)nozzleProfile.toeRefinement=true;

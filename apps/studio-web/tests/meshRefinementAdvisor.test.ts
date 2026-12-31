@@ -1,6 +1,6 @@
 import {describe,it,expect} from "vitest";
 import {buildPvSolidNodes,makeDefaultPvSpec} from "../src/ui/pvPipingBuilder";
-import {hotspotSetup} from "../src/ui/TrunnionHotspotPanel";
+import {hotspotSetup} from "../src/ui/trunnionSetup";
 import {nozzleMeshProfile} from "../src/app/nozzleMeshProfile";
 import {trunnionShellMesh} from "../../../packages/mesher-gmsh/src/trunnionShellMesh";
 import {stationAlignedRingOffsets} from "../../../packages/mesher-gmsh/src/stationAlignedRings";

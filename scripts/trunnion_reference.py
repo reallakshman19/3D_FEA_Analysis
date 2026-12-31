@@ -6,6 +6,9 @@ there is no weld bead, and a pad edge runs at a constant distance from the toe o
 Toe stress is 1.67 x the value at 0.4 wall minus 0.67 x the value at 1.0 wall.
 Needs: pip install numpy gmsh, and CalculiX (ccx). Example:
   python scripts/trunnion_reference.py --case plain10 --model solid --toe 0.13 --out /tmp/trunnion
+With --service the pipe wall is the one left after corrosion and mill tolerance, all six loads are solved
+one by one and read at all four toe places, with the pipe ends clamped and again as pressure needs them:
+free to swell, held along and around the pipe. Pressure itself has a free end with the closed-end thrust on it.
 """
 import argparse, json, math, os, pathlib, subprocess
 import numpy as np
@@ -14,22 +17,42 @@ from shoe_parts_reference import directional, read_frd
 HERE = pathlib.Path(__file__).parent
 E, NU, COUNT = 200e9, .3, 48
 LOADS = ("FA", "ML", "MC")
+PLACE = dict(FA="C", ML="A", MC="D")
+# Service study: unit loads of the app's combined load form, as force and moment on the rigid cap at the trunnion end.
+UNIT = dict(W=(0, -1000, 0, 0, 0, 0), WL=(1000, 0, 0, 0, 0, 0), WC=(0, 0, 1000, 0, 0, 0), ML=(0, 0, 0, 0, 0, -1000), MC=(0, 0, 0, 1000, 0, 0), MT=(0, 0, 0, 0, 1000, 0))
+
+
+def pad_outline(s, radius, start, count=COUNT):
+    """Along the pipe and angle around it of the pad edge: a constant distance from the toe on the unrolled surface."""
+    out = []
+    for i in range(count):
+        q = 2 * math.pi * i / count; x, arc = start * math.cos(q), radius * math.asin(start * math.sin(q) / radius)
+        dx, ds = -start * math.sin(q), start * math.cos(q) / math.sqrt(1 - (start * math.sin(q) / radius) ** 2); n = math.hypot(dx, ds)
+        out.append((s["xc"] + x + s["pw"] * ds / n, (arc - s["pw"] * dx / n) / radius))
+    return out
 
 
 def pad_prism(g, s, radius, start):
-    points = []
-    for i in range(COUNT):
-        q = 2 * math.pi * i / COUNT; x, arc = start * math.cos(q), radius * math.asin(start * math.sin(q) / radius)
-        dx, ds = -start * math.sin(q), start * math.cos(q) / math.sqrt(1 - (start * math.sin(q) / radius) ** 2); n = math.hypot(dx, ds)
-        points.append(g.addPoint(s["xc"] + x + s["pw"] * ds / n, 0, radius * math.sin((arc - s["pw"] * dx / n) / radius)))
+    """Vertical tool that marks the pad outline on the shell's midsurface."""
+    points = [g.addPoint(x, 0, radius * math.sin(q)) for x, q in pad_outline(s, radius, start)]
     face = g.addPlaneSurface([g.addCurveLoop([g.addSpline(points + points[:1])])])
     volume = [t for d, t in g.extrude([(2, face)], 0, s["top"], 0) if d == 3]; g.remove([(2, face)]); return volume[0]
+
+
+def pad_block(g, s):
+    """The solid pad with its edge square to the pipe: every edge line points at the pipe axis. It reaches
+    well inside and outside the pad, which the pipe bore and the pad's outer cylinder then trim."""
+    edge = pad_outline(s, s["rs"], s["a"], 4 * COUNT); faces, wires = [], []
+    for r in (.5 * s["ro"], 3 * s["rs"]):
+        p = [g.addPoint(x, r * math.cos(q), r * math.sin(q)) for x, q in edge]; c = g.addBSpline(p + p[:1]); faces.append(g.addSurfaceFilling(g.addCurveLoop([c]))); wires.append(g.addWire([c]))
+    side = [t for d, t in g.addThruSections(wires, makeSolid=False, makeRuled=True) if d == 2]
+    return g.addVolume([g.addSurfaceLoop(faces + side, sewing=True)])
 
 
 def build_solid(g, s):
     parts = [(3, g.addCylinder(0, 0, 0, s["l"], 0, 0, s["ro"]))]
     if s["pt"]:
-        pad, _ = g.intersect([(3, g.addCylinder(s["xc"] - .45 * s["l"], 0, 0, .9 * s["l"], 0, 0, s["rs"]))], [(3, pad_prism(g, s, s["rs"], s["a"]))]); parts += pad
+        pad, _ = g.intersect([(3, g.addCylinder(s["xc"] - .45 * s["l"], 0, 0, .9 * s["l"], 0, 0, s["rs"]))], [(3, pad_block(g, s))]); parts += pad
     tube, _ = g.cut([(3, g.addCylinder(s["xc"], 0, 0, 0, s["top"], 0, s["a"]))], [(3, g.addCylinder(s["xc"], 0, 0, 0, s["top"] + .01, 0, s["a"] - s["at"]))])
     body, _ = g.fuse(parts[:1], parts[1:] + tube); body, _ = g.cut(body, [(3, g.addCylinder(-.01, 0, 0, s["l"] + .02, 0, 0, s["ri"]))])
     g.synchronize(); assert len(body) == 1, body
@@ -47,14 +70,14 @@ def build_shell(gmsh, g, s):
     g.synchronize()
 
 
-def mesh(gmsh, s, solid, toe):
-    """Half a wall along the toe and `toe` walls around the three reading points, where the stress is steep."""
+def mesh(gmsh, s, solid, toe, both=False):
+    """Half a wall along the toe and `toe` walls around the reading points (`both`: also at +x), where the stress is steep."""
     f, tp = gmsh.model.mesh.field, s["tp"]; edge, skin = (s["a"], s["rs"]) if solid else (s["rt"], s["r"])
     d, r, size = f"Fabs(Sqrt((x-{s['xc']})^2+z^2)-{edge})", "Sqrt(y^2+z^2)", max(toe, .45) * tp
     def value(text): k = f.add("MathEval"); f.setString(k, "F", str(text)); return k
     grown = f.add("Max"); f.setNumbers(grown, "FieldsList", [value(f"{size}+0.28*({d}-{1.4*tp}+Fabs({d}-{1.4*tp}))+0.168*Fabs({r}-{skin})+0.25*(Fabs(y)-y)"), value(size)])
     fields, reach, deep = [grown, value(.035)], math.asin(s["a"] / skin) + .6 * tp / skin, skin - (tp / 2 if solid else 0)
-    for x, a in ((s["xc"] - s["a"] - .6 * tp, 0.), (s["xc"], reach), (s["xc"], -reach)):
+    for x, a in ((s["xc"] - s["a"] - .6 * tp, 0.), (s["xc"], reach), (s["xc"], -reach)) + (((s["xc"] + s["a"] + .6 * tp, 0.),) if both else ()):
         k = f.add("Ball"); fields.append(k)
         for name, v in dict(XCenter=x, YCenter=deep * math.cos(a), ZCenter=deep * math.sin(a), Radius=1.15 * tp, Thickness=3 * tp, VIn=toe * tp, VOut=.035).items(): f.setNumber(k, name, v)
     least = f.add("Min"); f.setNumbers(least, "FieldsList", fields); f.setAsBackgroundMesh(least)
@@ -90,13 +113,34 @@ def deck(s, solid, xyz, el, load):
     return "\n".join(o + ["*STEP", "*STATIC", "*CLOAD", f"{node},{axis},{size}", "*NODE FILE,OUTPUT=3D", "U", "*EL FILE,OUTPUT=3D", "S", "*END STEP"]) + "\n"
 
 
-def toe_stress(frd, s, solid, tri, load):
+def service_deck(s, solid, xyz, el, tri, load, guided, pressure):
+    """The deck for one unit load, or for pressure (load None), which also gives the end stretch at node n+3."""
+    text, n = deck(s, solid, xyz, el, "FA"), len(xyz); r = np.hypot(xyz[:, 1], xyz[:, 2]); rows = lambda v: "\n".join(",".join(str(i) for i in v[k:k + 10]) for k in range(0, len(v), 10))
+    if guided:
+        lo, hi = ([i + 1 for i in np.where(np.abs(xyz[:, 0] - x) < 1e-7)[0]] for x in (0, s["l"])); eq = f"*NSET,NSET=LO\n{rows(lo)}\n*NSET,NSET=HI\n{rows(hi)}\n"
+        for i in lo + hi:
+            a = math.atan2(xyz[i - 1, 2], xyz[i - 1, 1]); t = sorted([(3, math.cos(a)), (2, -math.sin(a))], key=lambda v: -abs(v[1])); eq += "*EQUATION\n2\n" + ",".join(f"{i},{d},{c:.12g}" for d, c in t) + "\n"
+        if load is None: eq += "".join(f"*EQUATION\n2\n{i},1,1.,{n+3},1,-1.\n" for i in hi)
+        text = text.replace("*ELEMENT", f"{n+3},{s['l']},0,0\n*ELEMENT", 1).replace("*BOUNDARY\n", eq + "*BOUNDARY\n", 1).replace(f"ENDS,1,{3 if solid else 6}", "LO,1,1" if load is None else f"LO,1,1\nHI,1,1\n{n+3},1,1")
+    if load: return text.replace(f"{n+1},2,1000.0", "\n".join(f"{n+1+k//3},{k%3+1},{v}" for k, v in enumerate(UNIT[load]) if v))
+    if solid:
+        bore = {tuple(sorted(int(i) for i in f[:3])) for f in tri if np.all(np.abs(r[f[:3]] - s["ri"]) < 1e-7)}; faces = ((0, 1, 2), (0, 3, 1), (1, 3, 2), (2, 3, 0))
+        found = [(e + 1, k + 1) for e, t in enumerate(el) for k, f in enumerate(faces) if tuple(sorted(int(t[i]) for i in f)) in bore]; assert len(found) == len(bore) > 0
+        push = "\n".join(f"{e},P{k},{pressure:.8g}" for e, k in found)
+    else:
+        # CalculiX loads the skin behind the element normal; scaled to the push on the real inside radius.
+        q = xyz[el[:, :3]]; m = q.mean(1); c = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]); sign = np.sign(c[:, 1] * m[:, 1] + c[:, 2] * m[:, 2]); on = np.all(np.abs(r[el[:, :3]] - s["r"]) < 1e-6, axis=1)
+        push = "\n".join(f"{e+1},P,{sign[e] * pressure * s['ri'] / (s['r'] - sign[e] * s['t'] / 2):.8g}" for e in np.where(on)[0])
+    return text.replace(f"{n+1},2,1000.0", f"{n+3},1,{pressure * math.pi * s['ri'] ** 2:.8g}\n*DLOAD\n{push}").replace("*NODE FILE", f"*NSET,NSET=PULL\n{n+3}\n*NODE PRINT,NSET=PULL\nU\n*NODE FILE")
+
+
+def toe_stress(frd, s, solid, tri, load, places=None):
     ids, x, sig = read_frd(frd); r, th = np.hypot(x[:, 1], x[:, 2]), np.arctan2(x[:, 2], x[:, 1]); tp, out = s["tp"], {}; skin = s["rs"] if solid else s["r"]
     if solid: at = {int(i): k for k, i in enumerate(ids)}; f = np.array([[at[int(i) + 1] for i in q] for q in tri]); f = f[np.ptp(th[f], axis=1) < math.pi]
-    for face in "ul":
+    for place, face in [(q, f) for q in places or [PLACE[load]] for f in "ul"]:
         rad = (s["rs"] if face == "u" else s["ri"]) if solid else s["r"] + (tp / 2 if face == "u" else -tp / 2); v = []
         for far in (.4, 1.):
-            px, pa = (s["xc"] - s["a"] - far * tp, 0.) if load == "ML" else (s["xc"], (1 if load == "FA" else -1) * (math.asin(s["a"] / skin) + far * tp / skin))
+            px, pa = (s["xc"] + (-1 if place == "A" else 1) * (s["a"] + far * tp), 0.) if place in "AB" else (s["xc"], (1 if place == "C" else -1) * (math.asin(s["a"] / skin) + far * tp / skin))
             if solid:
                 k = f[np.all(np.abs(r[f[:, :3]] - rad) < 2e-6, axis=1)]; q = np.stack([x[k][:, :3, 0], th[k][:, :3] * rad], -1); d = np.array([px, pa * rad]) - q[:, 0]; u, w = q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]
                 det = u[:, 0] * w[:, 1] - u[:, 1] * w[:, 0]; b, c = (d[:, 0] * w[:, 1] - d[:, 1] * w[:, 0]) / det, (u[:, 0] * d[:, 1] - u[:, 1] * d[:, 0]) / det; z = np.stack([1 - b - c, b, c], -1); j = int(np.argmax(z.min(1))); assert z[j].min() > -1e-3
@@ -104,8 +148,26 @@ def toe_stress(frd, s, solid, tri, load):
             else:
                 near = np.where(np.abs(r - rad) < tp * .02)[0]; dx, da = x[near, 0] - px, (th[near] - pa) * rad; o = np.argsort(np.hypot(dx, da))[:14]
                 t = np.linalg.lstsq(np.stack([np.ones(14), dx[o], da[o], dx[o] ** 2, da[o] ** 2, dx[o] * da[o]], -1), sig[near[o]], rcond=None)[0][0]
-            v.append(directional(t, pa, "axial" if load == "ML" else "hoop"))
-        out[face] = 1.67 * v[0] - .67 * v[1]
+            v.append(directional(t, pa, "axial" if place in "AB" else "hoop"))
+        out[(place if places else "") + face] = 1.67 * v[0] - .67 * v[1]
+    return out
+
+
+def run_ccx(args, name, text):
+    path = args.out / f"{name}.inp"; path.write_text(text)
+    p = subprocess.run([args.ccx, "-i", path.stem], cwd=args.out, env=dict(os.environ, OMP_NUM_THREADS="2"), text=True, capture_output=True, timeout=1200)
+    assert "Job finished" in p.stdout, p.stdout[-600:]
+    return path.with_suffix(".frd")
+
+
+def service(args, s, solid, xyz, el, tri, pressure):
+    """MPa per kN or kN.m, and MPa and end stretch for the pressure."""
+    out = dict(clamped={}, guided={})
+    for mode, load in [("guided", None)] + [(m, k) for m in out for k in (args.loads.split(",") if args.loads else UNIT)]:
+        frd = run_ccx(args, f"{args.case}-{args.model}-{mode}-{load or 'P'}", service_deck(s, solid, xyz, el, tri, load, mode == "guided", pressure))
+        value = {k: round(float(v), 4) for k, v in toe_stress(frd, s, solid, tri, load, "ABCD").items()}; frd.unlink()
+        if load: out[mode][load] = value
+        else: out["pressure"] = value; out["stretchUm"] = round(1e6 * float(next(l.split() for l in frd.with_suffix(".dat").read_text().splitlines() if l.split()[:1] == [str(len(xyz) + 3)])[1]), 3)
     return out
 
 
@@ -113,16 +175,22 @@ def main():
     import gmsh
     a = argparse.ArgumentParser(); a.add_argument("--case", required=True); a.add_argument("--model", choices=["solid", "shell"], required=True); a.add_argument("--toe", type=float, default=.13, help="element size at the reading points in walls")
     a.add_argument("--out", type=pathlib.Path, required=True); a.add_argument("--ccx", default="ccx"); a.add_argument("--check", action="store_true", help="fail unless within 2%% of the committed values")
+    a.add_argument("--service", action="store_true", help="reduced wall, pressure and all six loads"); a.add_argument("--loads", default="", help="with --service: only these unit loads, for example W,ML")
     args = a.parse_args(); args.out.mkdir(parents=True, exist_ok=True); case = json.loads((HERE / "trunnion_reference.json").read_text())["cases"][args.case]; solid = args.model == "solid"
-    s = {k: v / 1000 for k, v in case["sizeMm"].items()}; s["a"] = s.pop("aod") / 2; s["ro"] = s["od"] / 2; s["ri"] = s["ro"] - s["t"]; s["r"] = s["ro"] - s["t"] / 2; s["rt"] = s["a"] - s["at"] / 2; s["rs"] = s["ro"] + s["pt"]; s["tp"] = s["t"] + s["pt"]; s["top"] = s["ro"] + s["h"]; s["xc"] = s["l"] / 2
+    s = {k: v / 1000 for k, v in case["sizeMm"].items()}; design = case.get("service", {}).get("design")
+    if args.service: s["t"] = s["t"] * (1 - design["millPct"] / 100) - design["corrosionMm"] / 1000
+    s["a"] = s.pop("aod") / 2; s["ro"] = s["od"] / 2; s["ri"] = s["ro"] - s["t"]; s["r"] = s["ro"] - s["t"] / 2; s["rt"] = s["a"] - s["at"] / 2; s["rs"] = s["ro"] + s["pt"]; s["tp"] = s["t"] + s["pt"]; s["top"] = s["ro"] + s["h"]; s["xc"] = s["l"] / 2
     gmsh.initialize(); gmsh.option.setNumber("General.Terminal", 0); g = gmsh.model.occ
     build_solid(g, s) if solid else build_shell(gmsh, g, s)
-    xyz, el, tri = mesh(gmsh, s, solid, args.toe); gmsh.finalize(); bad, out = [], {}; known = case.get(args.model, {}).get("toeMpa")
+    xyz, el, tri = mesh(gmsh, s, solid, args.toe, args.service); gmsh.finalize(); bad, out = [], {}; known = case.get(args.model, {}).get("toeMpa")
+    if args.service:
+        out = service(args, s, solid, xyz, el, tri, design["pressureMpa"] * 1e6); known = case["service"].get(args.model) if args.check else None
+        for group, load, got in [("pressure", None, out["pressure"])] + [(m, k, v) for m in ("clamped", "guided") for k, v in out[m].items()] if known else []:
+            old = known[group][load] if load else known[group]; top = max(map(abs, old.values())); bad += [f"{group} {load} {k}: {v} against {old[k]}" for k, v in got.items() if abs(v - old[k]) > .02 * max(abs(old[k]), top / 2)]
+        print(json.dumps(dict(case=args.case, model=args.model, elements=len(el), service=out), indent=1)); assert not bad, bad
+        return
     for load in LOADS:
-        path = args.out / f"{args.case}-{args.model}-{load}.inp"; path.write_text(deck(s, solid, xyz, el, load))
-        p = subprocess.run([args.ccx, "-i", path.stem], cwd=args.out, env=dict(os.environ, OMP_NUM_THREADS="2"), text=True, capture_output=True, timeout=1200)
-        assert "Job finished" in p.stdout, p.stdout[-600:]
-        out[load] = toe_stress(path.with_suffix(".frd"), s, solid, tri, load); path.with_suffix(".frd").unlink()
+        frd = run_ccx(args, f"{args.case}-{args.model}-{load}", deck(s, solid, xyz, el, load)); out[load] = toe_stress(frd, s, solid, tri, load); frd.unlink()
         if known: bad += [f"{load}{k}: {v:.4f} against {known[load][k]}" for k, v in out[load].items() if abs(v / known[load][k] - 1) > .02]
     print(json.dumps(dict(case=args.case, model=args.model, elements=len(el), toeMpa=out), indent=1)); assert not (args.check and bad), bad
 

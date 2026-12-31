@@ -11,11 +11,11 @@ const CASES:Array<[ShoeLoadCase,"W"|"WL"|"WC"|"ML"|"MC"|"MT"]>=[["toward","W"],[
 export const SHOE_FORCE_ID="shoe_source_force",SHOE_MOMENT_ID="shoe_source_moment",SHOE_SUPPORT_IDS=["shoe_end_clamps","shoe_base_rigid"];
 const clean=(v:number)=>Math.abs(v)<1e-9?0:v;
 /** `noneAllowed` is for pressure alone. */
-export function parseShoeLoads(v:Partial<ShoeLoads>,shoeHeightM:number,noneAllowed=false):ShoeLoads{
+export function parseShoeLoads(v:Partial<ShoeLoads>,shoeHeightM:number,noneAllowed=false,part="shoe"):ShoeLoads{
  const l:ShoeLoads={W:0,WL:0,WC:0,ML:0,MC:0,MT:0,heightM:shoeHeightM,...v};
- if(!Object.values(l).every(x=>typeof x==="number"&&Number.isFinite(x)))throw Error("Enter a number for every shoe load; use 0 where there is none.");
+ if(!Object.values(l).every(x=>typeof x==="number"&&Number.isFinite(x)))throw Error(`Enter a number for every ${part} load; use 0 where there is none.`);
  if(!(l.heightM>0))throw Error("The height where the force acts must be above the pipe surface.");
- if(!noneAllowed&&!CASES.some(([,k])=>l[k]!==0))throw Error("Enter at least one shoe force or moment.");
+ if(!noneAllowed&&!CASES.some(([,k])=>l[k]!==0))throw Error(`Enter at least one ${part} force or moment.`);
  return l;
 }
 /** What the rigid base receives: the moments include any offset between the force and the base. */

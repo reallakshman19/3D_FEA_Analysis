@@ -1,8 +1,7 @@
-import {SHOE_BORE_FACE,SHOE_FORCE_ID,SHOE_MOMENT_ID,SHOE_PRESSURE_ID,attachmentGeometryKey,composeTransformMat4,parseShoeLoads,shoeBaseLoads,shoeDesign,shoeEndStretch,shoeLoadVectors,shoeSingleCase,transformPointMat4,normalizeVec3,subVec3,parseShoe,shoePlates,type FeaConstraint,type FeaLoad,type ShoeLoads,type ShoePressure,type ShoeWeldStation,type SolidNode,type FeaStudySpec,type Vec3} from "@g3d/core-contracts";
-/** What the FE model takes from the shoe's design data. Nothing here means the drawn wall and no pressure. */
-export interface ShoeServiceChoice{reducedWall?:boolean;pressure?:{endThrust:boolean;material:{youngsModulusPa:number;poissonsRatio:number}}}
+import {pressedPipe,type ServiceChoice} from "./pipeEnds";
+import {SHOE_BORE_FACE,SHOE_FORCE_ID,SHOE_MOMENT_ID,attachmentGeometryKey,composeTransformMat4,parseShoeLoads,shoeBaseLoads,shoeDesign,shoeLoadVectors,shoeSingleCase,transformPointMat4,normalizeVec3,subVec3,parseShoe,shoePlates,type FeaConstraint,type FeaLoad,type ShoeLoads,type ShoePressure,type ShoeWeldStation,type SolidNode,type FeaStudySpec,type Vec3} from "@g3d/core-contracts";
 /** Both pipe ends held, the shoe base rigid, and the given forces, moments and pressure on it. */
-export function shoeSetup(node:SolidNode,given:Partial<ShoeLoads>,stationPlan?:ShoeWeldStation[],service:ShoeServiceChoice={}):Pick<FeaStudySpec,"shoeStudy"|"loads"|"constraints">{
+export function shoeSetup(node:SolidNode,given:Partial<ShoeLoads>,stationPlan?:ShoeWeldStation[],service:ServiceChoice={}):Pick<FeaStudySpec,"shoeStudy"|"loads"|"constraints">{
  const m=node.metadata;if(m?.pvKind!=="pipe_shoe")throw Error("Select a physical pipe shoe.");
  const d=parseShoe(m.pvShoe),design=shoeDesign(m),ro=Number(m.pvIdM)/2+design.nominalM,t=service.reducedWall?design.wallM:design.nominalM,ri=ro-t,L=Number(m.pvLengthM);
  if(!(t>0))throw Error("Corrosion allowance and mill tolerance use up the whole pipe wall.");
@@ -18,15 +17,10 @@ export function shoeSetup(node:SolidNode,given:Partial<ShoeLoads>,stationPlan?:S
  const constraints:FeaConstraint[]=[],all:FeaLoad[]=[...(size>0?[{id:SHOE_FORCE_ID,kind:"force" as const,targets:[base],vectorN:force}]:[]),...(moment.some(x=>x!==0)?[{id:SHOE_MOMENT_ID,kind:"wrench" as const,targets:[base],forceN:[0,0,0] as Vec3,momentNm:moment}]:[])];
  let pressure:ShoePressure|undefined;
  if(service.pressure){
-  const {endThrust,material:{youngsModulusPa,poissonsRatio}}=service.pressure,pressurePa=design.pressurePa;
-  const stretchM=endThrust?shoeEndStretch(ri,t,L,pressurePa,youngsModulusPa,poissonsRatio):0,origin=p([0,0,0]);
   // The mesher proves the bore by its area. Straight edges of coarse elements cut inside the round
   // bore, so the later check only has to tell the bore from the outside surface.
-  pressure={pressurePa,endThrust,stretchM,youngsModulusPa,poissonsRatio};
-  all.push({id:SHOE_PRESSURE_ID,kind:"pressure",pressurePa,targets:[face(SHOE_BORE_FACE,[L/2,-ri,0],[0,1,0],`|cylinder:${ri},${ri+t/2}|axis:${axis.join(",")}|origin:${origin.join(",")}`,.9*t)]});
-  // Half the stretch at each end leaves the shoe, in the middle, where it is.
-  constraints.push({id:"shoe_end_guides",kind:"cylindrical",targets:[left,right],axisOrigin:origin,axisDir:axis,fixAxial:false,fixTangential:true,fixRadial:false},
-   {id:"shoe_end_start",kind:"prescribed",targets:[left],direction:axis,valueM:-stretchM/2},{id:"shoe_end_far",kind:"prescribed",targets:[right],direction:axis,valueM:stretchM/2});
+  const pressed=pressedPipe("shoe",{left,right,bore:x=>face(SHOE_BORE_FACE,[L/2,-ri,0],[0,1,0],x,.9*t),origin:p([0,0,0]),axis,innerRadiusM:ri,wallM:t,lengthM:L},design.pressurePa,service.pressure);
+  pressure=pressed.pressure;all.push(pressed.load);constraints.push(...pressed.constraints);
  }else constraints.push({id:"shoe_end_clamps",kind:"fixed",targets:[left,right]});
  constraints.push({id:"shoe_base_rigid",kind:"rigid_ring",targets:[base]});
  return {shoeStudy:{geometryKey:attachmentGeometryKey(node),direction,forceN,unitDirection,loads,...(stationPlan?.length?{stationPlan}:{}),...(t===design.nominalM?{}:{wallM:t}),...(pressure?{pressure}:{})},constraints,loads:all};

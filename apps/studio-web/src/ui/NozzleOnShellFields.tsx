@@ -1,8 +1,9 @@
-import {wrcSourceStationM} from "@g3d/core-contracts";
+import {reducedWall,wrcSourceStationM} from "@g3d/core-contracts";
 import {MultiAttachmentFields} from "./MultiAttachmentFields";
 import type { DisplayUnit, ShellNozzleAttachmentKind } from "@g3d/core-contracts";
 import type { PvComponentSpec } from "./pvPipingBuilder";
-import { displayToMeters, metersToDisplay } from "./units";
+import { displayToMeters, formatLength, metersToDisplay } from "./units";
+import {NumberField} from "./NumberField";
 
 export interface NozzleOnShellFieldsProps {
   spec: PvComponentSpec;
@@ -69,7 +70,7 @@ export function NozzleOnShellFields({ spec, displayUnit, onChange }: NozzleOnShe
       </div>
 
       {!curved&&<label className="block text-[10px] text-slate-400">WRC source station ({displayUnit})<input aria-label={`WRC source station (${displayUnit})`} type="number" value={toLen(wrcSourceStationM(spec.lengthM,spec.attachmentStationM??spec.lengthM/2))} onChange={e=>{const x=displayToMeters(Number(e.target.value),displayUnit);if(x>0&&x<spec.lengthM)onChange({...spec,attachmentStationM:wrcSourceStationM(spec.lengthM,x)});}} className="w-full rounded bg-slate-900 p-1"/><span>From CAD +X end; synchronizes the CAD station above. Polar frame is reversed.</span></label>}
-      {attKind==="trunnion"&&<label>Trunnion construction<select aria-label="Trunnion construction" value={spec.trunnionConstruction??"SOLID"} onChange={e=>onChange({...spec,trunnionConstruction:e.target.value as "SOLID"|"HOLLOW"})}><option value="SOLID">Solid</option><option value="HOLLOW">Hollow, carrier wall intact</option></select></label>}
+      {attKind==="trunnion"&&<label>Trunnion construction <select aria-label="Trunnion construction" className="rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[11px] text-sky-200" value={spec.trunnionConstruction??"SOLID"} onChange={e=>onChange({...spec,trunnionConstruction:e.target.value as "SOLID"|"HOLLOW"})}><option value="SOLID">Solid</option><option value="HOLLOW">Hollow, carrier wall intact</option></select></label>}
       <div className="grid grid-cols-3 gap-1.5">
         <label className="flex flex-col gap-0.5">
           <span className="text-slate-400">{curved?"Azimuth (° around crown axis)":"Angle (° around X)"}</span>
@@ -172,6 +173,9 @@ export function NozzleOnShellFields({ spec, displayUnit, onChange }: NozzleOnShe
           />
         </label>
       </div>
+      {!curved&&attKind==="trunnion"&&spec.trunnionConstruction==="HOLLOW"&&(()=>{const mill=spec.millTolerancePct,left=reducedWall(spec.wallThicknessM,mill??0,spec.corrosionAllowanceM);return <div className="space-y-1">
+        <NumberField label="Mill tolerance (%)" placeholder="Not entered" value={mill} onChange={v=>{if(v===undefined||v>=0&&v<100)onChange({...spec,millTolerancePct:v});}}/>
+        <p role={left>0?undefined:"alert"} className={left>0?"text-slate-400":"text-red-300"}>{left>0?`Pipe wall left: ${formatLength(left,displayUnit)} of ${formatLength(spec.wallThicknessM,displayUnit)}. Under Simulate, tick the boxes to use this wall and the design pressure in the FE model.`:"Corrosion allowance and mill tolerance use up the whole pipe wall."}</p></div>;})()}
       {!curved&&<MultiAttachmentFields spec={spec} displayUnit={displayUnit} onChange={onChange}/>}
     </div>
   );

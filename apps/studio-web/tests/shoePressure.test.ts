@@ -1,10 +1,10 @@
 import {describe,it,expect} from "vitest";
-import {attachmentGeometryKey,createDefaultDocument,defaultShoe,shoeDesign,shoeEndStretch,shoeSetupIntact,type FeaResultPayload,type FeaStudySpec,type ShoeDimensions,type SolidNode,type VolumeMeshPayload} from "@g3d/core-contracts";
+import {SHOE_BORE_FACE,attachmentGeometryKey,createDefaultDocument,defaultShoe,shoeDesign,shoeEndStretch,shoeSetupIntact,type FeaResultPayload,type FeaStudySpec,type ShoeDimensions,type SolidNode,type VolumeMeshPayload} from "@g3d/core-contracts";
 import {unpaddedShoeShellMesh} from "../../../packages/mesher-gmsh/src/unpaddedShoeShellMesh";
-import {withShoeBore} from "../../../packages/mesher-gmsh/src/shoeBore";
+import {withPipeBore} from "../../../packages/mesher-gmsh/src/pipeBore";
 import {buildRustGeneralShellConfig} from "../../../packages/solver-fea/src/rustConfigAdapter";
-import {assertShoePressure,shoeWithWall} from "../src/app/shoeAnalysisModel";
-import {shoeEndPull} from "../src/app/shoeEndPull";
+import {assertShoePressure,withPipeWall} from "../src/app/shoeAnalysisModel";
+import {pipeEndPull} from "../src/app/shoeEndPull";
 import {assertShoeMatchesDimensions} from "../src/ui/shoeGeometryMatch";
 import {shoeMeshProfile} from "../src/app/shoeMeshProfile";
 import {assertShoeLoadRoute} from "../src/app/shoeRoute";
@@ -30,9 +30,9 @@ describe("Shoe pressure and reduced wall",()=>{
   expect(s.loads.map(l=>l.id)).toEqual(["shoe_source_force"]);expect(s.shoeStudy).not.toHaveProperty("wallM");expect(s.shoeStudy).not.toHaveProperty("pressure");
  });
  it("thins the pipe from the bore only and leaves the user's model alone",()=>{
-  const doc=build(two),before=JSON.stringify(doc),fe=shoeWithWall(doc,doc.nodes.shoe,WALL),a=shoeMeshProfile(doc.nodes.shoe)!,b=shoeMeshProfile(fe.nodes.shoe)!;
+  const doc=build(two),before=JSON.stringify(doc),fe=withPipeWall(doc,doc.nodes.shoe,WALL),a=shoeMeshProfile(doc.nodes.shoe)!,b=shoeMeshProfile(fe.nodes.shoe)!;
   expect(JSON.stringify(doc)).toBe(before);expect(b.hostThicknessM).toBeCloseTo(WALL,12);expect(b.innerRadiusM+b.hostThicknessM).toBeCloseTo(a.innerRadiusM+a.hostThicknessM,12);expect(b.dimensions).toEqual(a.dimensions);
-  expect(()=>assertShoeMatchesDimensions(fe,fe.nodes.shoe)).not.toThrow();expect(()=>shoeWithWall(doc,doc.nodes.shoe,.02)).toThrow(/not above the drawn wall/);expect(()=>shoeWithWall(doc,doc.nodes.shoe,0)).toThrow(/above zero/);
+  expect(()=>assertShoeMatchesDimensions(fe,fe.nodes.shoe)).not.toThrow();expect(()=>withPipeWall(doc,doc.nodes.shoe,.02)).toThrow(/not above the drawn wall/);expect(()=>withPipeWall(doc,doc.nodes.shoe,0)).toThrow(/above zero/);
   const bore=(d:typeof doc)=>{const n=d.nodes.shoe_bore;return n.type==="primitive"&&n.op.kind==="cylinder"?n.op.radiusTop:NaN;};expect(bore(fe)-bore(doc)).toBeCloseTo(.00927-WALL,12);
  });
  it("refuses a wall that is used up, a missing pressure and a changed material",()=>{
@@ -50,8 +50,8 @@ describe("Shoe pressure and reduced wall",()=>{
  });
  it("pushes on the real inside radius, evenly, and lets the shell ends swell",()=>{
   const doc=build(two);(doc.materials as Record<string,unknown>)[(doc.nodes.shoe as {materialId:string}).materialId]={engineering:{...steel,densityKgM3:7850,yieldStrengthPa:250e6}};
-  const s=study(doc.nodes.shoe,shoeSetup(doc.nodes.shoe,{},undefined,closed)),fe=shoeWithWall(doc,doc.nodes.shoe,WALL),p=shoeMeshProfile(fe.nodes.shoe)!;
-  const plain=unpaddedShoeShellMesh(p,coarse),mesh=withShoeBore(plain,p),config=buildRustGeneralShellConfig(fe,s,mesh);
+  const s=study(doc.nodes.shoe,shoeSetup(doc.nodes.shoe,{},undefined,closed)),fe=withPipeWall(doc,doc.nodes.shoe,WALL),p=shoeMeshProfile(fe.nodes.shoe)!;
+  const plain=unpaddedShoeShellMesh(p,coarse),mesh=withPipeBore(plain,p,SHOE_BORE_FACE),config=buildRustGeneralShellConfig(fe,s,mesh);
   const load=config.loads[0] as {kind:string;surface_tris:number[];pressure_pa:number;along_normal:boolean;reference_coords:number[]},c=load.reference_coords,net=[0,0,0];let push=0;
   expect(load).toMatchObject({kind:"pressure",pressure_pa:5e6,along_normal:true});
   for(let i=0;i<load.surface_tris.length;i+=3){
@@ -64,7 +64,7 @@ describe("Shoe pressure and reduced wall",()=>{
  });
  it("measures the pull at the pipe ends from the solved stress",()=>{
   const p=shoeMeshProfile(node())!,mesh:VolumeMeshPayload=unpaddedShoeShellMesh(p,coarse),n=mesh.boundaryTriIndices.length/3,t=new Float32Array(6*n);for(let e=0;e<n;e++)t[6*e]=40e6;
-  const pull=shoeEndPull(p,mesh,{shellElementSurfaceTensors:{top:t,bottom:t}} as unknown as FeaResultPayload)!;expect(pull/(40e6*2*Math.PI*(p.innerRadiusM+p.hostThicknessM/2)*p.hostThicknessM)).toBeCloseTo(1,2);
+  const pull=pipeEndPull(p,mesh,{shellElementSurfaceTensors:{top:t,bottom:t}} as unknown as FeaResultPayload,["face_950001","face_950002"])!;expect(pull/(40e6*2*Math.PI*(p.innerRadiusM+p.hostThicknessM/2)*p.hostThicknessM)).toBeCloseTo(1,2);
  });
  it("claims no CalculiX comparison with pressure, and says what was in the model",async()=>{
   const n=node(),s=study(n,shoeSetup(n,{W:1000},undefined,closed)),p=shoeMeshProfile(n)!,mesh=unpaddedShoeShellMesh(p,coarse),zero=new Float32Array(mesh.nodeCoordsF64.length),t=new Float32Array(2*mesh.boundaryTriIndices.length);
