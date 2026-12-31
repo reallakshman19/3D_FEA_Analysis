@@ -1,0 +1,2708 @@
+{
+ "schema": "bench-evidence/1",
+ "commit": "319fab2",
+ "note": "`app`: what the app gave for the shared file. `reference`: independent results. A value with main=false is small next to the others and is shown but not judged.",
+ "models": {
+  "2W1G-pad-custom-welds-unit-load": {
+   "folder": "shoe",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 9950490.0,
+    "size x mm": 950.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 2.030413,
+    "largest von Mises MPa": 1.742348,
+    "shoe toward um": 1.944603,
+    "shoe along um": -0.0001617402,
+    "shoe across um": -0.001500502,
+    "shoe tiltAlong urad": -0.0004647676,
+    "shoe tiltAcross urad": -0.006614775,
+    "shoe twist urad": 0.00194721,
+    "largest weld stress MPa": 0.8563634
+   }
+  },
+  "2W1G-pad-service": {
+   "folder": "shoe",
+   "compared": "compared with CalculiX",
+   "stations": [
+    "P1-end-axial--1:top",
+    "P1-end-axial--1:bottom",
+    "P1-end-axial-1:top",
+    "P1-end-axial-1:bottom",
+    "P1-side-hoop--1@75:top",
+    "P1-side-hoop--1@75:bottom",
+    "P2-end-axial--1:top",
+    "P2-end-axial--1:bottom",
+    "P2-end-axial-1:top",
+    "P2-end-axial-1:bottom",
+    "P2-side-hoop-1@75:top",
+    "P2-side-hoop-1@75:bottom",
+    "PAD-end-axial--1:top",
+    "PAD-end-axial--1:bottom",
+    "PAD-side-hoop--1:top",
+    "PAD-side-hoop--1:bottom",
+    "PAD-end-axial-1:top",
+    "PAD-end-axial-1:bottom",
+    "PAD-side-hoop-1:top",
+    "PAD-side-hoop-1:bottom"
+   ],
+   "plates": [
+    {
+     "id": "web-1",
+     "kind": "web",
+     "xM": 0,
+     "zM": -0.06,
+     "lengthM": 0.3,
+     "thicknessM": 0.01
+    },
+    {
+     "id": "web-2",
+     "kind": "web",
+     "xM": 0,
+     "zM": 0.06,
+     "lengthM": 0.3,
+     "thicknessM": 0.01
+    },
+    {
+     "id": "gusset-3",
+     "kind": "gusset",
+     "xM": 0,
+     "zM": 0,
+     "lengthM": 0.12,
+     "thicknessM": 0.01
+    }
+   ],
+   "samePct": 1,
+   "app": {
+    "volume mm3": 7546477.0,
+    "size x mm": 950.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 234.2112,
+    "largest von Mises MPa": 178.847,
+    "shoe toward um": 92.31994,
+    "shoe along um": 14.42085,
+    "shoe across um": 0.05812068,
+    "shoe tiltAlong urad": 58.90957,
+    "shoe tiltAcross urad": 0.6798708,
+    "shoe twist urad": -0.01467002,
+    "largest weld stress MPa": 201.1071,
+    "weld P1-end-axial--1:top MPa": -9.010422,
+    "weld P1-end-axial--1:bottom MPa": 45.23489,
+    "weld P1-end-axial-1:top MPa": -16.51603,
+    "weld P1-end-axial-1:bottom MPa": 47.41148,
+    "weld P1-side-hoop--1@75:top MPa": -3.627015,
+    "weld P1-side-hoop--1@75:bottom MPa": 90.27918,
+    "weld P2-end-axial--1:top MPa": -8.711675,
+    "weld P2-end-axial--1:bottom MPa": 45.22934,
+    "weld P2-end-axial-1:top MPa": -16.72381,
+    "weld P2-end-axial-1:bottom MPa": 47.49869,
+    "weld P2-side-hoop-1@75:top MPa": -2.248192,
+    "weld P2-side-hoop-1@75:bottom MPa": 92.42083,
+    "weld PAD-end-axial--1:top MPa": 55.56637,
+    "weld PAD-end-axial--1:bottom MPa": 40.06042,
+    "weld PAD-side-hoop--1:top MPa": 170.8148,
+    "weld PAD-side-hoop--1:bottom MPa": 40.48276,
+    "weld PAD-end-axial-1:top MPa": 45.88748,
+    "weld PAD-end-axial-1:bottom MPa": 38.15576,
+    "weld PAD-side-hoop-1:top MPa": 171.075,
+    "weld PAD-side-hoop-1:bottom MPa": 40.26442,
+    "pull at the pipe ends N": 273272.6
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "weld P1-end-axial--1:top MPa": {
+      "value": -9.31569,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld P1-end-axial--1:bottom MPa": {
+      "value": 44.14571,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld P1-end-axial-1:top MPa": {
+      "value": -16.84873,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld P1-end-axial-1:bottom MPa": {
+      "value": 46.54136,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld P1-side-hoop--1@75:top MPa": {
+      "value": -4.238,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld P1-side-hoop--1@75:bottom MPa": {
+      "value": 89.5787,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld P2-end-axial--1:top MPa": {
+      "value": -9.25821,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld P2-end-axial--1:bottom MPa": {
+      "value": 44.27857,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld P2-end-axial-1:top MPa": {
+      "value": -17.45243,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld P2-end-axial-1:bottom MPa": {
+      "value": 46.22761,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld P2-side-hoop-1@75:top MPa": {
+      "value": -4.18416,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld P2-side-hoop-1@75:bottom MPa": {
+      "value": 89.97175,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld PAD-end-axial--1:top MPa": {
+      "value": 52.67562,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld PAD-end-axial--1:bottom MPa": {
+      "value": 39.07197,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld PAD-side-hoop--1:top MPa": {
+      "value": 171.35427,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld PAD-side-hoop--1:bottom MPa": {
+      "value": 38.8872,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld PAD-end-axial-1:top MPa": {
+      "value": 42.96752,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld PAD-end-axial-1:bottom MPa": {
+      "value": 37.17137,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld PAD-side-hoop-1:top MPa": {
+      "value": 171.51617,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld PAD-side-hoop-1:bottom MPa": {
+      "value": 39.19857,
+      "main": false,
+      "limitPct": 6
+     },
+     "shoe toward um": {
+      "value": 90.67183,
+      "main": true,
+      "limitPct": 6
+     },
+     "shoe along um": {
+      "value": 14.41958,
+      "main": true,
+      "limitPct": 6
+     },
+     "shoe tiltAlong urad": {
+      "value": 58.91534,
+      "main": true,
+      "limitPct": 6
+     }
+    }
+   }
+  },
+  "2W1G-pad-unit-load": {
+   "folder": "shoe",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 9951200.0,
+    "size x mm": 950.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 2.030633,
+    "largest von Mises MPa": 1.724411,
+    "shoe toward um": 1.94476,
+    "shoe along um": -0.0002487965,
+    "shoe across um": -0.0009976034,
+    "shoe tiltAlong urad": -0.001066356,
+    "shoe tiltAcross urad": -0.005316571,
+    "shoe twist urad": 0.0002403153,
+    "largest weld stress MPa": 0.64738,
+    "compared: Movement": 1.94476,
+    "compared: web-1 end, start end, outside": -0.3897087,
+    "compared: web-1 end, start end, inside": 0.08811925,
+    "compared: web-1 end, far end, outside": -0.3884725,
+    "compared: web-1 end, far end, inside": 0.08775618,
+    "compared: web-1 side, 75 mm from centre, -z, outside": -0.5255942,
+    "compared: web-1 side, 75 mm from centre, -z, inside": 0.4909819,
+    "compared: web-2 end, start end, outside": -0.3879672,
+    "compared: web-2 end, start end, inside": 0.08777207,
+    "compared: web-2 end, far end, outside": -0.3891889,
+    "compared: web-2 end, far end, inside": 0.0879563,
+    "compared: web-2 side, 75 mm from centre, +z, outside": -0.5211993,
+    "compared: web-2 side, 75 mm from centre, +z, inside": 0.4826921,
+    "compared: pad end, middle, start end, outside": -0.4178578,
+    "compared: pad side, middle, -z, inside": -0.1426696,
+    "compared: pad end, middle, far end, outside": -0.418386,
+    "compared: pad side, middle, +z, inside": -0.1445416
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "compared: Movement": {
+      "value": 1.9469,
+      "main": true,
+      "limitPct": 5
+     },
+     "compared: web-1 end, start end, outside": {
+      "value": -0.3753,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-1 end, start end, inside": {
+      "value": 0.0839,
+      "main": false,
+      "limitPct": 7
+     },
+     "compared: web-1 end, far end, outside": {
+      "value": -0.3735,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-1 end, far end, inside": {
+      "value": 0.0876,
+      "main": false,
+      "limitPct": 7
+     },
+     "compared: web-1 side, 75 mm from centre, -z, outside": {
+      "value": -0.5112,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-1 side, 75 mm from centre, -z, inside": {
+      "value": 0.4867,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-2 end, start end, outside": {
+      "value": -0.3767,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-2 end, start end, inside": {
+      "value": 0.0842,
+      "main": false,
+      "limitPct": 7
+     },
+     "compared: web-2 end, far end, outside": {
+      "value": -0.374,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-2 end, far end, inside": {
+      "value": 0.0863,
+      "main": false,
+      "limitPct": 7
+     },
+     "compared: web-2 side, 75 mm from centre, +z, outside": {
+      "value": -0.5165,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-2 side, 75 mm from centre, +z, inside": {
+      "value": 0.4811,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: pad end, middle, start end, outside": {
+      "value": -0.4152,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: pad side, middle, -z, inside": {
+      "value": -0.1538,
+      "main": false,
+      "limitPct": 7
+     },
+     "compared: pad end, middle, far end, outside": {
+      "value": -0.4153,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: pad side, middle, +z, inside": {
+      "value": -0.1523,
+      "main": false,
+      "limitPct": 7
+     }
+    }
+   }
+  },
+  "2W1G-pad-weld-beads-unit-load": {
+   "folder": "shoe",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 10021040.0,
+    "size x mm": 950.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 1.974412,
+    "largest von Mises MPa": 1.385441,
+    "shoe toward um": 1.88792,
+    "shoe along um": 0.0001797243,
+    "shoe across um": 0.0005022771,
+    "shoe tiltAlong urad": 0.001016993,
+    "shoe tiltAcross urad": 0.001931514,
+    "shoe twist urad": 0.00121335,
+    "largest weld stress MPa": 0.7207353
+   }
+  },
+  "2W1G-service": {
+   "folder": "shoe",
+   "compared": "compared with CalculiX",
+   "stations": [
+    "P1-end-axial--1:top",
+    "P1-end-axial--1:bottom",
+    "P1-end-axial-1:top",
+    "P1-end-axial-1:bottom",
+    "P1-side-hoop--1@75:top",
+    "P1-side-hoop--1@75:bottom",
+    "P2-end-axial--1:top",
+    "P2-end-axial--1:bottom",
+    "P2-end-axial-1:top",
+    "P2-end-axial-1:bottom",
+    "P2-side-hoop-1@75:top",
+    "P2-side-hoop-1@75:bottom"
+   ],
+   "plates": [
+    {
+     "id": "web-1",
+     "kind": "web",
+     "xM": 0,
+     "zM": -0.06,
+     "lengthM": 0.3,
+     "thicknessM": 0.01
+    },
+    {
+     "id": "web-2",
+     "kind": "web",
+     "xM": 0,
+     "zM": 0.06,
+     "lengthM": 0.3,
+     "thicknessM": 0.01
+    },
+    {
+     "id": "gusset-3",
+     "kind": "gusset",
+     "xM": 0,
+     "zM": 0,
+     "lengthM": 0.12,
+     "thicknessM": 0.01
+    }
+   ],
+   "samePct": 1,
+   "app": {
+    "volume mm3": 6492281.0,
+    "size x mm": 950.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 133.6697,
+    "largest von Mises MPa": 151.0674,
+    "shoe toward um": 21.23318,
+    "shoe along um": 32.3378,
+    "shoe across um": -0.3269536,
+    "shoe tiltAlong urad": 137.8879,
+    "shoe tiltAcross urad": -1.719771,
+    "shoe twist urad": -0.001040206,
+    "largest weld stress MPa": 135.7486,
+    "weld P1-end-axial--1:top MPa": 58.73711,
+    "weld P1-end-axial--1:bottom MPa": 52.9871,
+    "weld P1-end-axial-1:top MPa": 22.8871,
+    "weld P1-end-axial-1:bottom MPa": 67.53353,
+    "weld P1-side-hoop--1@75:top MPa": 78.40481,
+    "weld P1-side-hoop--1@75:bottom MPa": 128.8968,
+    "weld P2-end-axial--1:top MPa": 58.79657,
+    "weld P2-end-axial--1:bottom MPa": 52.95049,
+    "weld P2-end-axial-1:top MPa": 22.88791,
+    "weld P2-end-axial-1:bottom MPa": 67.52677,
+    "weld P2-side-hoop-1@75:top MPa": 78.94451,
+    "weld P2-side-hoop-1@75:bottom MPa": 128.4907,
+    "pull at the pipe ends N": 268109.0
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "weld P1-end-axial--1:top MPa": {
+      "value": 58.28853,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld P1-end-axial--1:bottom MPa": {
+      "value": 52.19447,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld P1-end-axial-1:top MPa": {
+      "value": 21.50218,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld P1-end-axial-1:bottom MPa": {
+      "value": 66.80162,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld P1-side-hoop--1@75:top MPa": {
+      "value": 78.03833,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld P1-side-hoop--1@75:bottom MPa": {
+      "value": 128.63307,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld P2-end-axial--1:top MPa": {
+      "value": 58.26392,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld P2-end-axial--1:bottom MPa": {
+      "value": 52.1974,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld P2-end-axial-1:top MPa": {
+      "value": 22.33939,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld P2-end-axial-1:bottom MPa": {
+      "value": 67.09624,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld P2-side-hoop-1@75:top MPa": {
+      "value": 77.96655,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld P2-side-hoop-1@75:bottom MPa": {
+      "value": 128.57234,
+      "main": true,
+      "limitPct": 6
+     },
+     "shoe toward um": {
+      "value": 20.46585,
+      "main": true,
+      "limitPct": 6
+     },
+     "shoe along um": {
+      "value": 32.30516,
+      "main": true,
+      "limitPct": 6
+     },
+     "shoe tiltAlong urad": {
+      "value": 137.763,
+      "main": true,
+      "limitPct": 6
+     }
+    }
+   }
+  },
+  "2W1G-unit-load": {
+   "folder": "shoe",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 8916116.0,
+    "size x mm": 950.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 3.06981,
+    "largest von Mises MPa": 4.829619,
+    "shoe toward um": 2.997566,
+    "shoe along um": -0.000303579,
+    "shoe across um": -0.01074129,
+    "shoe tiltAlong urad": -0.001217212,
+    "shoe tiltAcross urad": -0.05471688,
+    "shoe twist urad": -5.95577e-05,
+    "largest weld stress MPa": 1.426574,
+    "compared: Movement": 2.997566,
+    "compared: web-1 end, start end, outside": -1.105546,
+    "compared: web-1 end, start end, inside": 0.3801947,
+    "compared: web-1 end, far end, outside": -1.103472,
+    "compared: web-1 end, far end, inside": 0.3810994,
+    "compared: web-1 side, 75 mm from centre, -z, outside": -1.027749,
+    "compared: web-1 side, 75 mm from centre, -z, inside": 0.8500708,
+    "compared: web-2 end, start end, outside": -1.105757,
+    "compared: web-2 end, start end, inside": 0.3845849,
+    "compared: web-2 end, far end, outside": -1.105333,
+    "compared: web-2 end, far end, inside": 0.3810297,
+    "compared: web-2 side, 75 mm from centre, +z, outside": -1.023246,
+    "compared: web-2 side, 75 mm from centre, +z, inside": 0.8482294
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "compared: Movement": {
+      "value": 2.99605,
+      "main": true,
+      "limitPct": 5
+     },
+     "compared: web-1 end, start end, outside": {
+      "value": -1.0947,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-1 end, start end, inside": {
+      "value": 0.3748,
+      "main": false,
+      "limitPct": 7
+     },
+     "compared: web-1 end, far end, outside": {
+      "value": -1.094,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-1 end, far end, inside": {
+      "value": 0.3931,
+      "main": false,
+      "limitPct": 7
+     },
+     "compared: web-1 side, 75 mm from centre, -z, outside": {
+      "value": -1.0107,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-1 side, 75 mm from centre, -z, inside": {
+      "value": 0.8602,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-2 end, start end, outside": {
+      "value": -1.0915,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-2 end, start end, inside": {
+      "value": 0.3914,
+      "main": false,
+      "limitPct": 7
+     },
+     "compared: web-2 end, far end, outside": {
+      "value": -1.1,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-2 end, far end, inside": {
+      "value": 0.384,
+      "main": false,
+      "limitPct": 7
+     },
+     "compared: web-2 side, 75 mm from centre, +z, outside": {
+      "value": -1.014,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-2 side, 75 mm from centre, +z, inside": {
+      "value": 0.8619,
+      "main": true,
+      "limitPct": 7
+     }
+    }
+   }
+  },
+  "4W1G-pad-unit-load": {
+   "folder": "shoe",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 11074730.0,
+    "size x mm": 950.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 1.932328,
+    "largest von Mises MPa": 1.545907,
+    "shoe toward um": 1.900023,
+    "shoe along um": -0.000186064,
+    "shoe across um": -0.001190014,
+    "shoe tiltAlong urad": -0.0007046255,
+    "shoe tiltAcross urad": -0.007026523,
+    "shoe twist urad": -0.000257651,
+    "largest weld stress MPa": 0.6299182,
+    "compared: Movement": 1.900023,
+    "compared: web-1 end, start end, outside": -0.3776165,
+    "compared: web-1 end, start end, inside": 0.1017937,
+    "compared: web-1 end, far end, outside": -0.3773665,
+    "compared: web-1 end, far end, inside": 0.1007462,
+    "compared: web-1 side, 75 mm from centre, -z, outside": -0.5378271,
+    "compared: web-1 side, 75 mm from centre, -z, inside": 0.5291661,
+    "compared: web-2 end, start end, outside": -0.3751312,
+    "compared: web-2 end, far end, outside": -0.3734329,
+    "compared: web-3 end, start end, outside": -0.3723942,
+    "compared: web-3 end, far end, outside": -0.3717418,
+    "compared: web-4 end, start end, outside": -0.3782958,
+    "compared: web-4 end, start end, inside": 0.09874088,
+    "compared: web-4 end, far end, outside": -0.3765062,
+    "compared: web-4 end, far end, inside": 0.09871812,
+    "compared: web-4 side, 75 mm from centre, +z, outside": -0.5371633,
+    "compared: web-4 side, 75 mm from centre, +z, inside": 0.5259572,
+    "compared: pad end, middle, start end, outside": -0.4865556,
+    "compared: pad side, middle, -z, inside": -0.120331,
+    "compared: pad end, middle, far end, outside": -0.4876817,
+    "compared: pad side, middle, +z, inside": -0.1229113
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "compared: Movement": {
+      "value": 1.90397,
+      "main": true,
+      "limitPct": 5
+     },
+     "compared: web-1 end, start end, outside": {
+      "value": -0.3681,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-1 end, start end, inside": {
+      "value": 0.1013,
+      "main": false,
+      "limitPct": 7
+     },
+     "compared: web-1 end, far end, outside": {
+      "value": -0.367,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-1 end, far end, inside": {
+      "value": 0.0967,
+      "main": false,
+      "limitPct": 7
+     },
+     "compared: web-1 side, 75 mm from centre, -z, outside": {
+      "value": -0.5257,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-1 side, 75 mm from centre, -z, inside": {
+      "value": 0.528,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-2 end, start end, outside": {
+      "value": -0.3678,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-2 end, far end, outside": {
+      "value": -0.3693,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-3 end, start end, outside": {
+      "value": -0.3695,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-3 end, far end, outside": {
+      "value": -0.3685,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-4 end, start end, outside": {
+      "value": -0.3688,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-4 end, start end, inside": {
+      "value": 0.0983,
+      "main": false,
+      "limitPct": 7
+     },
+     "compared: web-4 end, far end, outside": {
+      "value": -0.369,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-4 end, far end, inside": {
+      "value": 0.0978,
+      "main": false,
+      "limitPct": 7
+     },
+     "compared: web-4 side, 75 mm from centre, +z, outside": {
+      "value": -0.5239,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: web-4 side, 75 mm from centre, +z, inside": {
+      "value": 0.5284,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: pad end, middle, start end, outside": {
+      "value": -0.4833,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: pad side, middle, -z, inside": {
+      "value": -0.1305,
+      "main": false,
+      "limitPct": 7
+     },
+     "compared: pad end, middle, far end, outside": {
+      "value": -0.4836,
+      "main": true,
+      "limitPct": 7
+     },
+     "compared: pad side, middle, +z, inside": {
+      "value": -0.1317,
+      "main": false,
+      "limitPct": 7
+     }
+    }
+   }
+  },
+  "A-unit-load": {
+   "folder": "shoe",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 7996900.0,
+    "size x mm": 950.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 7.125214,
+    "largest von Mises MPa": 10.5861,
+    "shoe toward um": 7.124288,
+    "shoe along um": -0.0009975025,
+    "shoe across um": -0.009148748,
+    "shoe tiltAlong urad": -0.004994196,
+    "shoe tiltAcross urad": -0.03411408,
+    "shoe twist urad": -0.001640373,
+    "largest weld stress MPa": 3.550423
+   }
+  },
+  "B-unit-load": {
+   "folder": "shoe",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 8273954.0,
+    "size x mm": 950.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 7.034827,
+    "largest von Mises MPa": 7.198937,
+    "shoe toward um": 4.653776,
+    "shoe along um": 0.4561968,
+    "shoe across um": 3.089145,
+    "shoe tiltAlong urad": 1.018384,
+    "shoe tiltAcross urad": 26.0083,
+    "shoe twist urad": -13.90215,
+    "largest weld stress MPa": 3.107834
+   }
+  },
+  "E-pad-unit-load": {
+   "folder": "shoe",
+   "compared": "movement toward the pipe compared with CalculiX, stress not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 9540374.0,
+    "size x mm": 950.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 2.377658,
+    "largest von Mises MPa": 3.459201,
+    "shoe toward um": 2.377183,
+    "shoe along um": 0.0002855303,
+    "shoe across um": 0.0004134666,
+    "shoe tiltAlong urad": 0.001504865,
+    "shoe tiltAcross urad": 0.004029744,
+    "shoe twist urad": -0.001850841,
+    "largest weld stress MPa": 0.8711439
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "shoe toward um": {
+      "value": 2.378,
+      "main": true,
+      "limitPct": 5
+     }
+    }
+   }
+  },
+  "E-unit-load": {
+   "folder": "shoe",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 8473936.0,
+    "size x mm": 950.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 3.814158,
+    "largest von Mises MPa": 8.983745,
+    "shoe toward um": 3.810721,
+    "shoe along um": 0.0008604482,
+    "shoe across um": -0.009708076,
+    "shoe tiltAlong urad": 0.003974171,
+    "shoe tiltAcross urad": -0.04682836,
+    "shoe twist urad": -0.001721906,
+    "largest weld stress MPa": 1.968365
+   }
+  },
+  "I-unit-load": {
+   "folder": "shoe",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 8222633.0,
+    "size x mm": 950.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 5.466456,
+    "largest von Mises MPa": 12.50751,
+    "shoe toward um": 5.464026,
+    "shoe along um": -0.0003733851,
+    "shoe across um": -0.008533594,
+    "shoe tiltAlong urad": -0.001063993,
+    "shoe tiltAcross urad": -0.0403112,
+    "shoe twist urad": 0.006888782,
+    "largest weld stress MPa": 2.73666
+   }
+  },
+  "J-unit-load": {
+   "folder": "shoe",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 10060720.0,
+    "size x mm": 950.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 2.950348,
+    "largest von Mises MPa": 3.43784,
+    "shoe toward um": 2.913575,
+    "shoe along um": 0.0003810603,
+    "shoe across um": -0.00691711,
+    "shoe tiltAlong urad": 0.001564284,
+    "shoe tiltAcross urad": -0.03615942,
+    "shoe twist urad": -0.001127715,
+    "largest weld stress MPa": 1.299959
+   }
+  },
+  "starter-1-4in-1web": {
+   "folder": "shoe",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 1554832.0,
+    "size x mm": 700.0,
+    "size y mm": 214.3,
+    "size z mm": 114.3,
+    "largest movement um": 8.913427,
+    "largest von Mises MPa": 23.28905,
+    "shoe toward um": 8.913038,
+    "shoe along um": -0.0004585144,
+    "shoe across um": 0.006545253,
+    "shoe tiltAlong urad": -0.002802314,
+    "shoe tiltAcross urad": 0.03465278,
+    "shoe twist urad": 0.06606214,
+    "largest weld stress MPa": 6.324871
+   }
+  },
+  "starter-2-8in-2webs-1gusset": {
+   "folder": "shoe",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 8109761.0,
+    "size x mm": 1200.0,
+    "size y mm": 319.1,
+    "size z mm": 219.1,
+    "largest movement um": 2.697491,
+    "largest von Mises MPa": 4.485434,
+    "shoe toward um": 2.465386,
+    "shoe along um": 0.0003901856,
+    "shoe across um": -0.002248257,
+    "shoe tiltAlong urad": 0.003203682,
+    "shoe tiltAcross urad": -0.03050394,
+    "shoe twist urad": 0.0002156025,
+    "largest weld stress MPa": 1.32628
+   }
+  },
+  "starter-3-12in-SS-pad": {
+   "folder": "shoe",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 15296270.0,
+    "size x mm": 1200.0,
+    "size y mm": 473.9,
+    "size z mm": 323.9,
+    "largest movement um": 1.956452,
+    "largest von Mises MPa": 1.469136,
+    "shoe toward um": 1.827511,
+    "shoe along um": 1.959868e-05,
+    "shoe across um": -0.001690026,
+    "shoe tiltAlong urad": 4.41335e-05,
+    "shoe tiltAcross urad": -0.01317069,
+    "shoe twist urad": 0.0001210784,
+    "largest weld stress MPa": 0.5230209
+   }
+  },
+  "starter-4-20in-3webs-pad": {
+   "folder": "shoe",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 42454640.0,
+    "size x mm": 1500.0,
+    "size y mm": 658.0,
+    "size z mm": 508.0,
+    "largest movement um": 1.0799,
+    "largest von Mises MPa": 0.6081212,
+    "shoe toward um": 0.9373471,
+    "shoe along um": -6.715187e-05,
+    "shoe across um": -0.0004407022,
+    "shoe tiltAlong urad": -0.000293496,
+    "shoe tiltAcross urad": -0.003945942,
+    "shoe twist urad": 3.857079e-05,
+    "largest weld stress MPa": 0.237355
+   }
+  },
+  "big36-36in-plain-single-load": {
+   "folder": "pipe-and-trunnion",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 115506000.0,
+    "size x mm": 3000.0,
+    "size y mm": 1214.0,
+    "size z mm": 914.0,
+    "largest movement um": 4.784104,
+    "largest von Mises MPa": 2.032437,
+    "weld Cu MPa": 1.263417,
+    "weld Cl MPa": -1.029506
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "weld Cu MPa": {
+      "value": 1.2852,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Cl MPa": {
+      "value": -1.0706,
+      "main": true,
+      "limitPct": 6
+     }
+    }
+   }
+  },
+  "equal-tee": {
+   "folder": "pipe-and-trunnion",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 10868790.0,
+    "size x mm": 1200.0,
+    "size y mm": 523.05,
+    "size z mm": 273.05,
+    "largest movement um": 23.89058,
+    "largest von Mises MPa": 7.562357
+   }
+  },
+  "ex-9in-thick-wall-with-pad-service": {
+   "folder": "pipe-and-trunnion",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 23000040.0,
+    "size x mm": 1460.0,
+    "size y mm": 528.7,
+    "size z mm": 251.5132,
+    "largest movement um": 93.4003,
+    "largest von Mises MPa": 135.2912,
+    "weld Au MPa": 14.46196,
+    "weld Al MPa": 16.48393,
+    "weld Bu MPa": 0.01235699,
+    "weld Bl MPa": 26.92986,
+    "weld Cu MPa": 12.14858,
+    "weld Cl MPa": 68.805,
+    "weld Du MPa": 26.44259,
+    "weld Dl MPa": 55.35811,
+    "pad edge EAu MPa": 37.78607,
+    "pad edge EAl MPa": 23.50022,
+    "pad edge EBu MPa": 29.24613,
+    "pad edge EBl MPa": 23.52589,
+    "pad edge ECu MPa": 101.5102,
+    "pad edge ECl MPa": 24.07854,
+    "pad edge EDu MPa": 107.6398,
+    "pad edge EDl MPa": 22.90269,
+    "pull at the pipe ends N": 409851.4
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "weld Au MPa": {
+      "value": 14.36396,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Al MPa": {
+      "value": 16.47415,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Bu MPa": {
+      "value": -0.26424,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Bl MPa": {
+      "value": 26.79036,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Cu MPa": {
+      "value": 11.85039,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Cl MPa": {
+      "value": 69.24886,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Du MPa": {
+      "value": 26.20795,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Dl MPa": {
+      "value": 55.84732,
+      "main": true,
+      "limitPct": 6
+     },
+     "pad edge EAu MPa": {
+      "value": 37.47668,
+      "main": false,
+      "limitPct": 10
+     },
+     "pad edge EAl MPa": {
+      "value": 22.93679,
+      "main": false,
+      "limitPct": 10
+     },
+     "pad edge EBu MPa": {
+      "value": 28.42419,
+      "main": false,
+      "limitPct": 10
+     },
+     "pad edge EBl MPa": {
+      "value": 22.66553,
+      "main": false,
+      "limitPct": 10
+     },
+     "pad edge ECu MPa": {
+      "value": 99.94617,
+      "main": true,
+      "limitPct": 10
+     },
+     "pad edge ECl MPa": {
+      "value": 24.5528,
+      "main": false,
+      "limitPct": 10
+     },
+     "pad edge EDu MPa": {
+      "value": 103.53578,
+      "main": true,
+      "limitPct": 10
+     },
+     "pad edge EDl MPa": {
+      "value": 23.89668,
+      "main": false,
+      "limitPct": 10
+     }
+    }
+   }
+  },
+  "ex-9in-thick-wall-with-pad-single-load": {
+   "folder": "pipe-and-trunnion",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 28249090.0,
+    "size x mm": 1460.0,
+    "size y mm": 528.7,
+    "size z mm": 251.5132,
+    "largest movement um": 1.519635,
+    "largest von Mises MPa": 0.3807587,
+    "weld Cu MPa": 0.1069425,
+    "weld Cl MPa": -0.04478971
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "weld Cu MPa": {
+      "value": 0.1063,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Cl MPa": {
+      "value": -0.0465,
+      "main": false,
+      "limitPct": 6
+     }
+    }
+   }
+  },
+  "p24-24in-thin-with-pad-service": {
+   "folder": "pipe-and-trunnion",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 35648580.0,
+    "size x mm": 2400.0,
+    "size y mm": 910.0,
+    "size z mm": 610.0,
+    "largest movement um": 554.8364,
+    "largest von Mises MPa": 304.4871,
+    "weld Au MPa": 31.71252,
+    "weld Al MPa": 13.19968,
+    "weld Bu MPa": 30.36569,
+    "weld Bl MPa": 13.83595,
+    "weld Cu MPa": -75.90781,
+    "weld Cl MPa": 172.8366,
+    "weld Du MPa": -48.54077,
+    "weld Dl MPa": 149.4165,
+    "pad edge EAu MPa": 75.36353,
+    "pad edge EAl MPa": 62.40698,
+    "pad edge EBu MPa": 74.91671,
+    "pad edge EBl MPa": 61.39054,
+    "pad edge ECu MPa": 219.2887,
+    "pad edge ECl MPa": 48.28316,
+    "pad edge EDu MPa": 261.5655,
+    "pad edge EDl MPa": 19.63628,
+    "pull at the pipe ends N": 928274.9
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "weld Au MPa": {
+      "value": 34.0371,
+      "main": false,
+      "limitPct": 10
+     },
+     "weld Al MPa": {
+      "value": 11.5077,
+      "main": false,
+      "limitPct": 10
+     },
+     "weld Bu MPa": {
+      "value": 35.0373,
+      "main": false,
+      "limitPct": 10
+     },
+     "weld Bl MPa": {
+      "value": 10.5001,
+      "main": false,
+      "limitPct": 10
+     },
+     "weld Cu MPa": {
+      "value": -90.7999,
+      "main": false,
+      "limitPct": 10
+     },
+     "weld Cl MPa": {
+      "value": 182.5385,
+      "main": true,
+      "limitPct": 10
+     },
+     "weld Du MPa": {
+      "value": -63.9331,
+      "main": false,
+      "limitPct": 10
+     },
+     "weld Dl MPa": {
+      "value": 159.4806,
+      "main": true,
+      "limitPct": 10
+     },
+     "pad edge EAu MPa": {
+      "value": 67.3917,
+      "main": false,
+      "limitPct": 25
+     },
+     "pad edge EAl MPa": {
+      "value": 65.5799,
+      "main": false,
+      "limitPct": 25
+     },
+     "pad edge EBu MPa": {
+      "value": 69.2105,
+      "main": false,
+      "limitPct": 25
+     },
+     "pad edge EBl MPa": {
+      "value": 65.6089,
+      "main": false,
+      "limitPct": 25
+     },
+     "pad edge ECu MPa": {
+      "value": 221.4186,
+      "main": true,
+      "limitPct": 25
+     },
+     "pad edge ECl MPa": {
+      "value": 54.5367,
+      "main": false,
+      "limitPct": 25
+     },
+     "pad edge EDu MPa": {
+      "value": 246.108,
+      "main": true,
+      "limitPct": 25
+     },
+     "pad edge EDl MPa": {
+      "value": 28.3659,
+      "main": false,
+      "limitPct": 25
+     }
+    }
+   }
+  },
+  "p36-36in-with-pad-single-load": {
+   "folder": "pipe-and-trunnion",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 120027200.0,
+    "size x mm": 3000.0,
+    "size y mm": 1214.0,
+    "size z mm": 914.0,
+    "largest movement um": 3.276029,
+    "largest von Mises MPa": 0.9385541,
+    "weld Cu MPa": 0.5239363,
+    "weld Cl MPa": -0.425217
+   }
+  },
+  "p6-6in-with-pad-service": {
+   "folder": "pipe-and-trunnion",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 2136143.0,
+    "size x mm": 800.0,
+    "size y mm": 318.3,
+    "size z mm": 168.3,
+    "largest movement um": 600.1089,
+    "largest von Mises MPa": 381.6967,
+    "weld Au MPa": 70.19063,
+    "weld Al MPa": -45.1345,
+    "weld Bu MPa": -84.93317,
+    "weld Bl MPa": 61.30524,
+    "weld Cu MPa": -175.1901,
+    "weld Cl MPa": 202.1934,
+    "weld Du MPa": 33.98247,
+    "weld Dl MPa": 6.037652,
+    "pad edge EAu MPa": 69.81015,
+    "pad edge EAl MPa": 27.59476,
+    "pad edge EBu MPa": -87.13568,
+    "pad edge EBl MPa": 26.492,
+    "pad edge ECu MPa": -155.6362,
+    "pad edge ECl MPa": 230.7406,
+    "pad edge EDu MPa": 219.8272,
+    "pad edge EDl MPa": -101.4658,
+    "pull at the pipe ends N": 59101.59
+   }
+  },
+  "pad10-10in-with-pad-service": {
+   "folder": "pipe-and-trunnion",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 7586908.0,
+    "size x mm": 1200.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 253.7287,
+    "largest von Mises MPa": 245.9872,
+    "weld Au MPa": 31.68188,
+    "weld Al MPa": 1.616295,
+    "weld Bu MPa": -7.333136,
+    "weld Bl MPa": 25.33181,
+    "weld Cu MPa": -85.96055,
+    "weld Cl MPa": 155.7289,
+    "weld Du MPa": -21.65032,
+    "weld Dl MPa": 98.51062,
+    "pad edge EAu MPa": 66.89058,
+    "pad edge EAl MPa": 50.23193,
+    "pad edge EBu MPa": 21.66026,
+    "pad edge EBl MPa": 47.24446,
+    "pad edge ECu MPa": 118.6345,
+    "pad edge ECl MPa": 78.59359,
+    "pad edge EDu MPa": 210.0372,
+    "pad edge EDl MPa": 1.054077,
+    "pull at the pipe ends N": 267564.1
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "weld Au MPa": {
+      "value": 32.37877,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Al MPa": {
+      "value": 1.79866,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Bu MPa": {
+      "value": -7.76532,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Bl MPa": {
+      "value": 25.24685,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Cu MPa": {
+      "value": -85.81584,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Cl MPa": {
+      "value": 155.501,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Du MPa": {
+      "value": -21.79208,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Dl MPa": {
+      "value": 97.94048,
+      "main": true,
+      "limitPct": 6
+     },
+     "pad edge EAu MPa": {
+      "value": 65.83173,
+      "main": false,
+      "limitPct": 10
+     },
+     "pad edge EAl MPa": {
+      "value": 49.18245,
+      "main": false,
+      "limitPct": 10
+     },
+     "pad edge EBu MPa": {
+      "value": 19.68741,
+      "main": false,
+      "limitPct": 10
+     },
+     "pad edge EBl MPa": {
+      "value": 47.69381,
+      "main": false,
+      "limitPct": 10
+     },
+     "pad edge ECu MPa": {
+      "value": 118.68985,
+      "main": true,
+      "limitPct": 10
+     },
+     "pad edge ECl MPa": {
+      "value": 75.577,
+      "main": false,
+      "limitPct": 10
+     },
+     "pad edge EDu MPa": {
+      "value": 210.97793,
+      "main": true,
+      "limitPct": 10
+     },
+     "pad edge EDl MPa": {
+      "value": -3.61466,
+      "main": false,
+      "limitPct": 10
+     }
+    }
+   }
+  },
+  "pad10-10in-with-pad-single-load": {
+   "folder": "pipe-and-trunnion",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 10546470.0,
+    "size x mm": 1200.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 3.348262,
+    "largest von Mises MPa": 2.78407,
+    "weld Cu MPa": 1.204313,
+    "weld Cl MPa": -0.9721188
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "weld Cu MPa": {
+      "value": 1.2115,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Cl MPa": {
+      "value": -0.9741,
+      "main": true,
+      "limitPct": 6
+     }
+    }
+   }
+  },
+  "pad20-20in-with-pad-service": {
+   "folder": "pipe-and-trunnion",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 23162890.0,
+    "size x mm": 2000.0,
+    "size y mm": 758.0,
+    "size z mm": 508.0,
+    "largest movement um": 407.0454,
+    "largest von Mises MPa": 233.9457,
+    "weld Au MPa": 35.95515,
+    "weld Al MPa": 3.60239,
+    "weld Bu MPa": 4.267874,
+    "weld Bl MPa": 23.15982,
+    "weld Cu MPa": -99.0122,
+    "weld Cl MPa": 175.2701,
+    "weld Du MPa": -40.17354,
+    "weld Dl MPa": 122.0473,
+    "pad edge EAu MPa": 73.95314,
+    "pad edge EAl MPa": 54.22083,
+    "pad edge EBu MPa": 38.94886,
+    "pad edge EBl MPa": 51.59037,
+    "pad edge ECu MPa": 114.0618,
+    "pad edge ECl MPa": 100.3004,
+    "pad edge EDu MPa": 208.2093,
+    "pad edge EDl MPa": 19.86444,
+    "pull at the pipe ends N": 598239.2
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "weld Au MPa": {
+      "value": 36.6771,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Al MPa": {
+      "value": 2.92837,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Bu MPa": {
+      "value": 4.35276,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Bl MPa": {
+      "value": 22.6426,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Cu MPa": {
+      "value": -102.255,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Cl MPa": {
+      "value": 176.34136,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Du MPa": {
+      "value": -42.04835,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Dl MPa": {
+      "value": 121.97788,
+      "main": true,
+      "limitPct": 6
+     },
+     "pad edge EAu MPa": {
+      "value": 70.43724,
+      "main": false,
+      "limitPct": 10
+     },
+     "pad edge EAl MPa": {
+      "value": 53.71299,
+      "main": false,
+      "limitPct": 10
+     },
+     "pad edge EBu MPa": {
+      "value": 35.9593,
+      "main": false,
+      "limitPct": 10
+     },
+     "pad edge EBl MPa": {
+      "value": 51.86691,
+      "main": false,
+      "limitPct": 10
+     },
+     "pad edge ECu MPa": {
+      "value": 106.96954,
+      "main": true,
+      "limitPct": 10
+     },
+     "pad edge ECl MPa": {
+      "value": 103.36215,
+      "main": false,
+      "limitPct": 10
+     },
+     "pad edge EDu MPa": {
+      "value": 209.22193,
+      "main": true,
+      "limitPct": 10
+     },
+     "pad edge EDl MPa": {
+      "value": 15.44465,
+      "main": false,
+      "limitPct": 10
+     }
+    }
+   }
+  },
+  "pad20-20in-with-pad-single-load": {
+   "folder": "pipe-and-trunnion",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 32459380.0,
+    "size x mm": 2000.0,
+    "size y mm": 758.0,
+    "size z mm": 508.0,
+    "largest movement um": 6.197229,
+    "largest von Mises MPa": 2.763712,
+    "weld Cu MPa": 1.440703,
+    "weld Cl MPa": -1.189187
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "weld Cu MPa": {
+      "value": 1.4406,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Cl MPa": {
+      "value": -1.1839,
+      "main": true,
+      "limitPct": 6
+     }
+    }
+   }
+  },
+  "pipe-concentric-reducer-geometry": {
+   "folder": "pipe-and-trunnion",
+   "compared": "shape only"
+  },
+  "pipe-elbow-90-geometry": {
+   "folder": "pipe-and-trunnion",
+   "compared": "shape only"
+  },
+  "pipe-spool-geometry": {
+   "folder": "pipe-and-trunnion",
+   "compared": "shape only"
+  },
+  "plain10-10in-plain-service": {
+   "folder": "pipe-and-trunnion",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 7010563.0,
+    "size x mm": 1200.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 475.785,
+    "largest von Mises MPa": 256.4769,
+    "weld Au MPa": 119.4039,
+    "weld Al MPa": -1.602279,
+    "weld Bu MPa": -28.96753,
+    "weld Bl MPa": 83.83497,
+    "weld Cu MPa": -123.453,
+    "weld Cl MPa": 295.1469,
+    "weld Du MPa": 203.5373,
+    "weld Dl MPa": 23.15113,
+    "pull at the pipe ends N": 266702.1
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "weld Au MPa": {
+      "value": 121.6897,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Al MPa": {
+      "value": -4.84591,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Bu MPa": {
+      "value": -30.26222,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Bl MPa": {
+      "value": 85.15713,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Cu MPa": {
+      "value": -121.43184,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Cl MPa": {
+      "value": 294.18507,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Du MPa": {
+      "value": 204.20518,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Dl MPa": {
+      "value": 20.10672,
+      "main": false,
+      "limitPct": 6
+     }
+    }
+   }
+  },
+  "plain10-10in-plain-single-load": {
+   "folder": "pipe-and-trunnion",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 10078900.0,
+    "size x mm": 1200.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 4.630442,
+    "largest von Mises MPa": 5.345038,
+    "weld Cu MPa": 3.214434,
+    "weld Cl MPa": -2.457837
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "weld Cu MPa": {
+      "value": 3.2246,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Cl MPa": {
+      "value": -2.4806,
+      "main": true,
+      "limitPct": 6
+     }
+    }
+   }
+  },
+  "plain8-8in-plain-single-load": {
+   "folder": "pipe-and-trunnion",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 5785438.0,
+    "size x mm": 1000.0,
+    "size y mm": 369.1,
+    "size z mm": 219.1,
+    "largest movement um": 6.189905,
+    "largest von Mises MPa": 7.236135,
+    "weld Cu MPa": 5.127627,
+    "weld Cl MPa": -3.904283
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "weld Cu MPa": {
+      "value": 5.0415,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Cl MPa": {
+      "value": -3.8777,
+      "main": true,
+      "limitPct": 6
+     }
+    }
+   }
+  },
+  "solid-trunnion": {
+   "folder": "pipe-and-trunnion",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 13862150.0,
+    "size x mm": 1200.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 53.42524,
+    "largest von Mises MPa": 24.70446
+   }
+  },
+  "thin-wall-branch": {
+   "folder": "pipe-and-trunnion",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "surface mm2": 1057483.0,
+    "size x mm": 1200.0,
+    "size y mm": 468.4151,
+    "size z mm": 263.7818,
+    "largest movement um": 325.8032,
+    "largest von Mises MPa": 111.3916
+   }
+  },
+  "thin20-20in-thin-plain-service": {
+   "folder": "pipe-and-trunnion",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 22598210.0,
+    "size x mm": 2000.0,
+    "size y mm": 758.0,
+    "size z mm": 508.0,
+    "largest movement um": 446.4857,
+    "largest von Mises MPa": 223.0777,
+    "weld Au MPa": 93.8823,
+    "weld Al MPa": 26.16089,
+    "weld Bu MPa": 11.5736,
+    "weld Bl MPa": 75.44832,
+    "weld Cu MPa": -44.13981,
+    "weld Cl MPa": 256.1533,
+    "weld Du MPa": 163.5085,
+    "weld Dl MPa": 75.27488,
+    "pull at the pipe ends N": 577569.6
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "weld Au MPa": {
+      "value": 95.62032,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Al MPa": {
+      "value": 23.65055,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Bu MPa": {
+      "value": 10.43735,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Bl MPa": {
+      "value": 75.99362,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Cu MPa": {
+      "value": -50.21265,
+      "main": false,
+      "limitPct": 6
+     },
+     "weld Cl MPa": {
+      "value": 261.45846,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Du MPa": {
+      "value": 168.85452,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Dl MPa": {
+      "value": 71.01363,
+      "main": false,
+      "limitPct": 6
+     }
+    }
+   }
+  },
+  "thin20-20in-thin-plain-single-load": {
+   "folder": "pipe-and-trunnion",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 32398660.0,
+    "size x mm": 2000.0,
+    "size y mm": 758.0,
+    "size z mm": 508.0,
+    "largest movement um": 6.752658,
+    "largest von Mises MPa": 5.052504,
+    "weld Cu MPa": 3.030273,
+    "weld Cl MPa": -2.473318
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "weld Cu MPa": {
+      "value": 3.0375,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Cl MPa": {
+      "value": -2.5241,
+      "main": true,
+      "limitPct": 6
+     }
+    }
+   }
+  },
+  "trunnion-round-pad": {
+   "folder": "pipe-and-trunnion",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 10596660.0,
+    "size x mm": 1200.0,
+    "size y mm": 473.05,
+    "size z mm": 273.05,
+    "largest movement um": 31.08558,
+    "largest von Mises MPa": 10.4973
+   }
+  },
+  "trunnion-turned-45-off-centre": {
+   "folder": "pipe-and-trunnion",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 9992656.0,
+    "size x mm": 1200.0,
+    "size y mm": 433.9871,
+    "size z mm": 433.9871,
+    "largest movement um": 55.55573,
+    "largest von Mises MPa": 21.94475
+   }
+  },
+  "two-opposite-trunnions": {
+   "folder": "pipe-and-trunnion",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 10831490.0,
+    "size x mm": 1200.0,
+    "size y mm": 673.05,
+    "size z mm": 273.05,
+    "largest movement um": 7.407715,
+    "largest von Mises MPa": 3.319395
+   }
+  },
+  "wide12-12in-with-wide-trunnion-single-load": {
+   "folder": "pipe-and-trunnion",
+   "compared": "compared with CalculiX",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 14584250.0,
+    "size x mm": 1400.0,
+    "size y mm": 523.8998,
+    "size z mm": 323.9,
+    "largest movement um": 4.258618,
+    "largest von Mises MPa": 4.373985,
+    "weld Cu MPa": 2.648781,
+    "weld Cl MPa": -2.046595
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "weld Cu MPa": {
+      "value": 2.6701,
+      "main": true,
+      "limitPct": 6
+     },
+     "weld Cl MPa": {
+      "value": -2.0721,
+      "main": true,
+      "limitPct": 6
+     }
+    }
+   }
+  },
+  "closed-vessel-2to1-head": {
+   "folder": "pressure-vessel",
+   "compared": "compared with CalculiX",
+   "vesselSizes": {
+    "head": "ellipsoidal_2_1",
+    "insideRadiusM": 0.25,
+    "wallM": 0.016,
+    "halfShellLengthM": 0.3
+   },
+   "samePct": 1,
+   "app": {
+    "volume mm3": 12311820.0,
+    "size x mm": 532.0,
+    "size y mm": 441.0,
+    "size z mm": 532.0,
+    "largest movement um": 120.9393,
+    "largest von Mises MPa": 46.88078,
+    "shell-middle-inside along MPa": 15.26937,
+    "shell-middle-inside hoop MPa": 32.19202,
+    "joint-inside along MPa": 25.76552,
+    "joint-inside hoop MPa": 7.428121,
+    "head-30-inside along MPa": 36.57775,
+    "head-30-inside hoop MPa": -2.238911,
+    "head-45-inside along MPa": 23.90104,
+    "head-45-inside hoop MPa": 1.774102,
+    "head-60-inside along MPa": 19.40903,
+    "head-60-inside hoop MPa": 10.70553,
+    "head-centre-inside along MPa": 21.12372,
+    "head-centre-inside hoop MPa": 21.12372,
+    "shell-middle-outside along MPa": 15.03115,
+    "shell-middle-outside hoop MPa": 30.1316,
+    "joint-outside along MPa": 6.206718,
+    "joint-outside hoop MPa": 1.617332,
+    "head-30-outside along MPa": 2.424853,
+    "head-30-outside hoop MPa": -8.153568,
+    "head-45-outside along MPa": 22.60274,
+    "head-45-outside hoop MPa": 10.41614,
+    "head-60-outside along MPa": 34.91399,
+    "head-60-outside hoop MPa": 27.30738,
+    "head-centre-outside along MPa": 39.53045,
+    "head-centre-outside hoop MPa": 39.53045
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "shell-middle-inside along MPa": {
+      "value": 15.26,
+      "main": false,
+      "limitPct": 5
+     },
+     "shell-middle-inside hoop MPa": {
+      "value": 32.198,
+      "main": true,
+      "limitPct": 5
+     },
+     "joint-inside along MPa": {
+      "value": 25.55,
+      "main": true,
+      "limitPct": 5
+     },
+     "joint-inside hoop MPa": {
+      "value": 7.129,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-30-inside along MPa": {
+      "value": 36.608,
+      "main": true,
+      "limitPct": 5
+     },
+     "head-30-inside hoop MPa": {
+      "value": -2.366,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-45-inside along MPa": {
+      "value": 23.817,
+      "main": true,
+      "limitPct": 5
+     },
+     "head-45-inside hoop MPa": {
+      "value": 1.752,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-60-inside along MPa": {
+      "value": 19.385,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-60-inside hoop MPa": {
+      "value": 10.718,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-centre-inside along MPa": {
+      "value": 21.131,
+      "main": true,
+      "limitPct": 5
+     },
+     "head-centre-inside hoop MPa": {
+      "value": 21.131,
+      "main": true,
+      "limitPct": 5
+     },
+     "shell-middle-outside along MPa": {
+      "value": 15.025,
+      "main": false,
+      "limitPct": 5
+     },
+     "shell-middle-outside hoop MPa": {
+      "value": 30.137,
+      "main": true,
+      "limitPct": 5
+     },
+     "joint-outside along MPa": {
+      "value": 5.97,
+      "main": false,
+      "limitPct": 5
+     },
+     "joint-outside hoop MPa": {
+      "value": 1.464,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-30-outside along MPa": {
+      "value": 2.662,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-30-outside hoop MPa": {
+      "value": -8.181,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-45-outside along MPa": {
+      "value": 22.698,
+      "main": true,
+      "limitPct": 5
+     },
+     "head-45-outside hoop MPa": {
+      "value": 10.446,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-60-outside along MPa": {
+      "value": 34.894,
+      "main": true,
+      "limitPct": 5
+     },
+     "head-60-outside hoop MPa": {
+      "value": 27.296,
+      "main": true,
+      "limitPct": 5
+     },
+     "head-centre-outside along MPa": {
+      "value": 39.488,
+      "main": true,
+      "limitPct": 5
+     },
+     "head-centre-outside hoop MPa": {
+      "value": 39.488,
+      "main": true,
+      "limitPct": 5
+     }
+    }
+   }
+  },
+  "closed-vessel-flat-head": {
+   "folder": "pressure-vessel",
+   "compared": "compared with CalculiX",
+   "vesselSizes": {
+    "head": "flat",
+    "insideRadiusM": 0.25,
+    "wallM": 0.016,
+    "halfShellLengthM": 0.3
+   },
+   "samePct": 1,
+   "app": {
+    "volume mm3": 16668250.0,
+    "size x mm": 532.0,
+    "size y mm": 340.0,
+    "size z mm": 532.0,
+    "largest movement um": 301.43,
+    "largest von Mises MPa": 118.269,
+    "shell-middle-inside along MPa": 15.85729,
+    "shell-middle-inside hoop MPa": 32.39888,
+    "head-centre-inside along MPa": -64.31597,
+    "head-centre-inside hoop MPa": -64.31597,
+    "shell-middle-outside along MPa": 14.46049,
+    "shell-middle-outside hoop MPa": 29.98837,
+    "head-centre-outside along MPa": 72.67025,
+    "head-centre-outside hoop MPa": 72.67025
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "shell-middle-inside along MPa": {
+      "value": 15.812,
+      "main": false,
+      "limitPct": 5
+     },
+     "shell-middle-inside hoop MPa": {
+      "value": 32.394,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-centre-inside along MPa": {
+      "value": -65.784,
+      "main": true,
+      "limitPct": 5
+     },
+     "head-centre-inside hoop MPa": {
+      "value": -65.784,
+      "main": true,
+      "limitPct": 5
+     },
+     "shell-middle-outside along MPa": {
+      "value": 14.488,
+      "main": false,
+      "limitPct": 5
+     },
+     "shell-middle-outside hoop MPa": {
+      "value": 30.004,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-centre-outside along MPa": {
+      "value": 73.873,
+      "main": true,
+      "limitPct": 5
+     },
+     "head-centre-outside hoop MPa": {
+      "value": 73.873,
+      "main": true,
+      "limitPct": 5
+     }
+    }
+   }
+  },
+  "closed-vessel-hemispherical-head": {
+   "folder": "pressure-vessel",
+   "compared": "compared with CalculiX",
+   "vesselSizes": {
+    "head": "hemispherical",
+    "insideRadiusM": 0.25,
+    "wallM": 0.016,
+    "halfShellLengthM": 0.3
+   },
+   "samePct": 1,
+   "app": {
+    "volume mm3": 14472650.0,
+    "size x mm": 532.0,
+    "size y mm": 566.0,
+    "size z mm": 532.0,
+    "largest movement um": 36.52514,
+    "largest von Mises MPa": 30.01363,
+    "shell-middle-inside along MPa": 15.17231,
+    "shell-middle-inside hoop MPa": 32.24455,
+    "joint-inside along MPa": 15.41034,
+    "joint-inside hoop MPa": 23.9678,
+    "head-30-inside along MPa": 16.11619,
+    "head-30-inside hoop MPa": 15.2791,
+    "head-45-inside along MPa": 15.44516,
+    "head-45-inside hoop MPa": 15.45445,
+    "head-60-inside along MPa": 15.60919,
+    "head-60-inside hoop MPa": 15.66885,
+    "head-centre-inside along MPa": 15.68648,
+    "head-centre-inside hoop MPa": 15.68648,
+    "shell-middle-outside along MPa": 15.12542,
+    "shell-middle-outside hoop MPa": 30.23513,
+    "joint-outside along MPa": 14.9327,
+    "joint-outside hoop MPa": 22.47459,
+    "head-30-outside along MPa": 14.16623,
+    "head-30-outside hoop MPa": 14.07962,
+    "head-45-outside along MPa": 14.8837,
+    "head-45-outside hoop MPa": 14.66865,
+    "head-60-outside along MPa": 14.74862,
+    "head-60-outside hoop MPa": 14.71563,
+    "head-centre-outside along MPa": 14.64475,
+    "head-centre-outside hoop MPa": 14.64475
+   },
+   "reference": {
+    "source": "CalculiX",
+    "values": {
+     "shell-middle-inside along MPa": {
+      "value": 15.165,
+      "main": false,
+      "limitPct": 5
+     },
+     "shell-middle-inside hoop MPa": {
+      "value": 32.249,
+      "main": true,
+      "limitPct": 5
+     },
+     "joint-inside along MPa": {
+      "value": 15.395,
+      "main": false,
+      "limitPct": 5
+     },
+     "joint-inside hoop MPa": {
+      "value": 23.957,
+      "main": true,
+      "limitPct": 5
+     },
+     "head-30-inside along MPa": {
+      "value": 16.107,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-30-inside hoop MPa": {
+      "value": 15.278,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-45-inside along MPa": {
+      "value": 15.445,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-45-inside hoop MPa": {
+      "value": 15.454,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-60-inside along MPa": {
+      "value": 15.607,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-60-inside hoop MPa": {
+      "value": 15.666,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-centre-inside along MPa": {
+      "value": 15.688,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-centre-inside hoop MPa": {
+      "value": 15.688,
+      "main": false,
+      "limitPct": 5
+     },
+     "shell-middle-outside along MPa": {
+      "value": 15.118,
+      "main": false,
+      "limitPct": 5
+     },
+     "shell-middle-outside hoop MPa": {
+      "value": 30.238,
+      "main": true,
+      "limitPct": 5
+     },
+     "joint-outside along MPa": {
+      "value": 14.921,
+      "main": false,
+      "limitPct": 5
+     },
+     "joint-outside hoop MPa": {
+      "value": 22.466,
+      "main": true,
+      "limitPct": 5
+     },
+     "head-30-outside along MPa": {
+      "value": 14.173,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-30-outside hoop MPa": {
+      "value": 14.082,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-45-outside along MPa": {
+      "value": 14.878,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-45-outside hoop MPa": {
+      "value": 14.665,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-60-outside along MPa": {
+      "value": 14.745,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-60-outside hoop MPa": {
+      "value": 14.712,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-centre-outside along MPa": {
+      "value": 14.649,
+      "main": false,
+      "limitPct": 5
+     },
+     "head-centre-outside hoop MPa": {
+      "value": 14.649,
+      "main": false,
+      "limitPct": 5
+     }
+    }
+   }
+  },
+  "hot-pipe-spool": {
+   "folder": "pressure-vessel",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 3225770.0,
+    "size x mm": 168.3,
+    "size y mm": 600.0,
+    "size z mm": 168.3,
+    "largest movement um": 1766.229,
+    "largest von Mises MPa": 1350.564
+   }
+  },
+  "lug-on-cylinder": {
+   "folder": "pressure-vessel",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 118558900.0,
+    "size x mm": 3000.0,
+    "size y mm": 1180.0,
+    "size z mm": 1000.0,
+    "largest movement um": 123.0177,
+    "largest von Mises MPa": 29.23469
+   }
+  },
+  "nozzle-on-2to1-head": {
+   "folder": "pressure-vessel",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 68881370.0,
+    "size x mm": 2032.0,
+    "size y mm": 696.0,
+    "size z mm": 2032.0,
+    "largest movement um": 63.96582,
+    "largest von Mises MPa": 17.11802
+   }
+  },
+  "nozzle-on-cylinder-with-pad": {
+   "folder": "pressure-vessel",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 113645800.0,
+    "size x mm": 3000.0,
+    "size y mm": 1200.0,
+    "size z mm": 1000.0,
+    "largest movement um": 49.22505,
+    "largest von Mises MPa": 12.26335
+   }
+  },
+  "nozzle-on-cylinder-wrc537-ex1": {
+   "folder": "pressure-vessel",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "surface mm2": 9236845.0,
+    "size x mm": 3000.0,
+    "size y mm": 988.0,
+    "size z mm": 984.4241,
+    "largest movement um": 216.7564,
+    "largest von Mises MPa": 97.47775
+   }
+  },
+  "nozzle-on-hemispherical-head": {
+   "folder": "pressure-vessel",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 33164300.0,
+    "size x mm": 1228.0,
+    "size y mm": 783.5842,
+    "size z mm": 1228.0,
+    "largest movement um": 24.45413,
+    "largest von Mises MPa": 10.99893
+   }
+  },
+  "nozzle-on-sphere": {
+   "folder": "pressure-vessel",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 233520200.0,
+    "size x mm": 2039.462,
+    "size y mm": 2020.0,
+    "size z mm": 2040.0,
+    "largest movement um": 14.5885,
+    "largest von Mises MPa": 6.978993
+   }
+  },
+  "nozzle-tee-with-pad": {
+   "folder": "pressure-vessel",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 3689384.0,
+    "size x mm": 359.1,
+    "size y mm": 600.0,
+    "size z mm": 219.1,
+    "largest movement um": 0.4590482,
+    "largest von Mises MPa": 1.259867
+   }
+  },
+  "skirt-fin-T2-K1-shell": {
+   "folder": "pressure-vessel",
+   "compared": "compared with the exact formula",
+   "samePct": 1,
+   "app": {
+    "surface mm2": 20407980.0,
+    "size x mm": 1999.988,
+    "size y mm": 3250.0,
+    "size z mm": 1999.981,
+    "skirt factor F": 0.1781226
+   },
+   "reference": {
+    "source": "the exact formula",
+    "values": {
+     "skirt factor F": {
+      "value": 0.17781021,
+      "main": true,
+      "limitPct": 1
+     }
+    }
+   }
+  },
+  "skirt-junction-J1": {
+   "folder": "pressure-vessel",
+   "compared": "compared with the WRC skirt program (axisymmetric, eight node elements)",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 3076230.0,
+    "size x mm": 36.16139,
+    "size y mm": 4076.599,
+    "size z mm": 1036.0,
+    "largest movement um": 1091.91,
+    "largest von Mises MPa": 19.42482,
+    "skirt top C": 78.218,
+    "skirt factor F": 0.172317,
+    "skirt growth mm": 0.35328,
+    "skirt heat W": 10719.02,
+    "skirt bending at 0 mm MPa": 21.554,
+    "skirt M+B at 0 mm MPa": 17.965,
+    "skirt bending at 9 mm MPa": 17.556,
+    "skirt M+B at 9 mm MPa": 17.938,
+    "skirt bending at 18 mm MPa": 15.648,
+    "skirt M+B at 18 mm MPa": 15.758,
+    "skirt bending at 36 mm MPa": 12.109,
+    "skirt M+B at 36 mm MPa": 12.176,
+    "skirt bending at 72 mm MPa": 5.852,
+    "skirt M+B at 72 mm MPa": 8.233
+   },
+   "reference": {
+    "source": "the WRC skirt program (axisymmetric, eight node elements)",
+    "values": {
+     "skirt top C": {
+      "value": 78.2084,
+      "main": true,
+      "limitPct": 3
+     },
+     "skirt factor F": {
+      "value": 0.172259,
+      "main": true,
+      "limitPct": 3
+     },
+     "skirt growth mm": {
+      "value": 0.35316,
+      "main": true,
+      "limitPct": 3
+     },
+     "skirt heat W": {
+      "value": 10707.31,
+      "main": true,
+      "limitPct": 3
+     },
+     "skirt bending at 0 mm MPa": {
+      "value": 20.813,
+      "main": false,
+      "limitPct": 5
+     },
+     "skirt M+B at 0 mm MPa": {
+      "value": 14.36,
+      "main": false,
+      "limitPct": 5
+     },
+     "skirt bending at 9 mm MPa": {
+      "value": 17.554,
+      "main": true,
+      "limitPct": 5
+     },
+     "skirt M+B at 9 mm MPa": {
+      "value": 17.749,
+      "main": true,
+      "limitPct": 5
+     },
+     "skirt bending at 18 mm MPa": {
+      "value": 15.603,
+      "main": true,
+      "limitPct": 5
+     },
+     "skirt M+B at 18 mm MPa": {
+      "value": 15.732,
+      "main": true,
+      "limitPct": 5
+     },
+     "skirt bending at 36 mm MPa": {
+      "value": 12.017,
+      "main": true,
+      "limitPct": 5
+     },
+     "skirt M+B at 36 mm MPa": {
+      "value": 12.094,
+      "main": true,
+      "limitPct": 5
+     },
+     "skirt bending at 72 mm MPa": {
+      "value": 5.849,
+      "main": true,
+      "limitPct": 5
+     },
+     "skirt M+B at 72 mm MPa": {
+      "value": 8.208,
+      "main": true,
+      "limitPct": 5
+     }
+    }
+   }
+  },
+  "skirt-thick-T3-slice": {
+   "folder": "pressure-vessel",
+   "compared": "compared with the exact formula for a thick cylinder",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 2611356.0,
+    "size x mm": 34.8623,
+    "size y mm": 1000.0,
+    "size z mm": 100.3805,
+    "largest movement um": 568.7218,
+    "largest von Mises MPa": 212.862,
+    "cylinder hoop inner MPa": -210.555,
+    "cylinder hoop outer MPa": 133.125,
+    "cylinder axial inner MPa": -211.001,
+    "cylinder axial outer MPa": 133.024,
+    "cylinder radial compressive peak MPa": -29.89
+   },
+   "reference": {
+    "source": "the exact formula for a thick cylinder",
+    "values": {
+     "cylinder hoop inner MPa": {
+      "value": -209.824,
+      "main": true,
+      "limitPct": 2
+     },
+     "cylinder hoop outer MPa": {
+      "value": 133.033,
+      "main": true,
+      "limitPct": 2
+     },
+     "cylinder axial inner MPa": {
+      "value": -209.824,
+      "main": true,
+      "limitPct": 2
+     },
+     "cylinder axial outer MPa": {
+      "value": 133.033,
+      "main": true,
+      "limitPct": 2
+     },
+     "cylinder radial compressive peak MPa": {
+      "value": -28.946,
+      "main": true,
+      "limitPct": 5
+     }
+    }
+   }
+  },
+  "three-attachments-on-cylinder": {
+   "folder": "pressure-vessel",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 189507700.0,
+    "size x mm": 3000.0,
+    "size y mm": 1270.0,
+    "size z mm": 1150.0,
+    "largest movement um": 31.68309,
+    "largest von Mises MPa": 11.97119
+   }
+  },
+  "trunnion-on-2to1-head": {
+   "folder": "pressure-vessel",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "volume mm3": 72016100.0,
+    "size x mm": 2032.0,
+    "size y mm": 696.0,
+    "size z mm": 2032.0,
+    "largest movement um": 67.22183,
+    "largest von Mises MPa": 16.81234
+   }
+  },
+  "vertical-vessel-2to1-head": {
+   "folder": "pressure-vessel",
+   "compared": "not compared",
+   "samePct": 1,
+   "app": {
+    "surface mm2": 1442016.0,
+    "size x mm": 518.6967,
+    "size y mm": 930.7154,
+    "size z mm": 518.6822,
+    "largest movement um": 265.1187,
+    "largest von Mises MPa": 99.46718
+   }
+  },
+  "vessel-ellipsoidal-2-1-head-geometry": {
+   "folder": "pressure-vessel",
+   "compared": "shape only"
+  },
+  "vessel-flat-head-geometry": {
+   "folder": "pressure-vessel",
+   "compared": "shape only"
+  },
+  "vessel-hemispherical-head-geometry": {
+   "folder": "pressure-vessel",
+   "compared": "shape only"
+  },
+  "weld-neck-flange-geometry": {
+   "folder": "pressure-vessel",
+   "compared": "shape only"
+  }
+ }
+}

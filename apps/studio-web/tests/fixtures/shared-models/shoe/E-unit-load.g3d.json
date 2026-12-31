@@ -1,0 +1,472 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "e-unit-load",
+  "name": "Shoe 1 web, 2 gussets: W 1000 N",
+  "createdIso": "2026-12-31T09:34:06.254Z",
+  "modifiedIso": "2026-12-31T09:34:06.254Z",
+  "displayUnit": "mm",
+  "upAxisExportDefault": "Z_UP",
+  "workplanes": {
+    "wp_world_xz": {
+      "id": "wp_world_xz",
+      "name": "Ground Plane (XZ)",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "xAxis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "wp_world_xy": {
+      "id": "wp_world_xy",
+      "name": "Front Plane (XY)",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "xAxis": [
+        1,
+        0,
+        0
+      ]
+    }
+  },
+  "materials": {
+    "mat_default_neutral": {
+      "id": "mat_default_neutral",
+      "name": "6061-T6 Aluminum",
+      "baseColorHex": "#9aa5b1",
+      "metallic": 0.35,
+      "roughness": 0.45,
+      "opacity": 1,
+      "engineering": {
+        "youngsModulusPa": 68900000000,
+        "poissonsRatio": 0.33,
+        "densityKgM3": 2700,
+        "yieldStrengthPa": 276000000,
+        "thermalConductivityWmK": 167,
+        "thermalExpansionCoeff": 0.0000231
+      }
+    },
+    "mat_sa106_b": {
+      "id": "mat_sa106_b",
+      "name": "SA-106 Gr B (Seamless Pipe)",
+      "baseColorHex": "#71717a",
+      "metallic": 0.82,
+      "roughness": 0.4,
+      "opacity": 1,
+      "engineering": {
+        "youngsModulusPa": 200000000000,
+        "poissonsRatio": 0.3,
+        "densityKgM3": 7850,
+        "yieldStrengthPa": 240000000,
+        "thermalConductivityWmK": 50,
+        "thermalExpansionCoeff": 0.0000119
+      }
+    }
+  },
+  "nodes": {
+    "body_carrier": {
+      "id": "body_carrier",
+      "name": "Carrier outer",
+      "type": "primitive",
+      "visible": true,
+      "transform": {
+        "position": [
+          0.475,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          -0.7071067811865475,
+          0.7071067811865476
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa106_b",
+      "op": {
+        "kind": "cylinder",
+        "radiusTop": 0.136525,
+        "radiusBottom": 0.136525,
+        "height": 0.95,
+        "segments": 48
+      },
+      "modifiers": []
+    },
+    "body_bore": {
+      "id": "body_bore",
+      "name": "Carrier bore",
+      "type": "primitive",
+      "visible": true,
+      "transform": {
+        "position": [
+          0.475,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          -0.7071067811865475,
+          0.7071067811865476
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa106_b",
+      "op": {
+        "kind": "cylinder",
+        "radiusTop": 0.127255,
+        "radiusBottom": 0.127255,
+        "height": 0.99,
+        "segments": 48
+      },
+      "modifiers": []
+    },
+    "body_web-1": {
+      "id": "body_web-1",
+      "name": "web-1",
+      "type": "primitive",
+      "visible": true,
+      "transform": {
+        "position": [
+          0.475,
+          0.1682625,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa106_b",
+      "op": {
+        "kind": "box",
+        "size": [
+          0.3,
+          0.336525,
+          0.01
+        ],
+        "centered": true
+      },
+      "modifiers": []
+    },
+    "body_gusset-2": {
+      "id": "body_gusset-2",
+      "name": "gusset-2",
+      "type": "primitive",
+      "visible": true,
+      "transform": {
+        "position": [
+          0.32499999999999996,
+          0.1682625,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa106_b",
+      "op": {
+        "kind": "box",
+        "size": [
+          0.01,
+          0.336525,
+          0.12
+        ],
+        "centered": true
+      },
+      "modifiers": []
+    },
+    "body_gusset-3": {
+      "id": "body_gusset-3",
+      "name": "gusset-3",
+      "type": "primitive",
+      "visible": true,
+      "transform": {
+        "position": [
+          0.625,
+          0.1682625,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa106_b",
+      "op": {
+        "kind": "box",
+        "size": [
+          0.01,
+          0.336525,
+          0.12
+        ],
+        "centered": true
+      },
+      "modifiers": []
+    },
+    "body_union": {
+      "id": "body_union",
+      "name": "Joined carrier and unpadded plates (no weld bead)",
+      "type": "boolean",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa106_b",
+      "booleanOp": "union",
+      "operandIds": [
+        "body_carrier",
+        "body_web-1",
+        "body_gusset-2",
+        "body_gusset-3"
+      ],
+      "modifiers": []
+    },
+    "body": {
+      "id": "body",
+      "name": "Shoe 1 web, 2 gussets",
+      "type": "boolean",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa106_b",
+      "booleanOp": "subtract",
+      "operandIds": [
+        "body_union",
+        "body_bore"
+      ],
+      "modifiers": [],
+      "metadata": {
+        "pvKind": "pipe_shoe",
+        "pvShoe": "{\"webLengthM\":0.3,\"webThicknessM\":0.01,\"gussetSpanM\":0.12,\"gussetThicknessM\":0.01,\"gussetSpacingM\":0.3,\"heightM\":0.2,\"padLengthM\":0.4,\"padArcWidthM\":0.3,\"padThicknessM\":0.00927,\"weldLegM\":0.006,\"arrangement\":\"E\"}",
+        "pvHostShape": "CYLINDER",
+        "pvHeadInsideDepthM": 0,
+        "pvHeadEquivalentRadiusM": 0,
+        "pvPolarAngleDeg": 0,
+        "pvSphereSupportCutDepthM": 0,
+        "pvNps": "6\"",
+        "pvSchedule": "Sch 40",
+        "pvSmallNps": "4\"",
+        "pvSmallSchedule": "Sch 40",
+        "pvIdM": 0.25451,
+        "pvWtM": 0.00927,
+        "pvLengthM": 0.95,
+        "pvHeadType": "ellipsoidal_2_1",
+        "pvNozzleOdM": 0.1143,
+        "pvNozzleWtM": 0.006019999999999999,
+        "pvNozzleHeightM": 0.14,
+        "pvAttachmentKind": "nozzle",
+        "pvTrunnionConstruction": "SOLID",
+        "pvStationM": 0.3,
+        "pvAngleDeg": 0,
+        "pvLugWidthM": 0.1,
+        "pvLugLengthM": 0.2,
+        "pvPadOdM": 0,
+        "pvFlangeClass": "300#",
+        "pvRepadThickM": 0.01,
+        "pvDesignPressurePa": 0,
+        "pvCaM": 0,
+        "pvSourceBasis": "",
+        "pvJointEff": 0.85
+      }
+    }
+  },
+  "rootNodeIds": [
+    "body"
+  ],
+  "activeCamera": {
+    "position": [
+      4,
+      3,
+      4
+    ],
+    "target": [
+      0,
+      0,
+      0
+    ],
+    "projection": "perspective"
+  },
+  "studies": {
+    "study_1": {
+      "id": "study_1",
+      "name": "Shoe 1 web, 2 gussets: W 1000 N",
+      "analysisType": "linear_static",
+      "targetNodeIds": [
+        "body"
+      ],
+      "meshSettings": {
+        "preset": "custom",
+        "elementOrder": 2,
+        "curvatureRefinement": true,
+        "formulation": "tet10",
+        "minElementSizeM": 0.006,
+        "maxElementSizeM": 0.04,
+        "localJunctionElementSizeM": 0.0105,
+        "autoMesh": {
+          "preset": "custom",
+          "minElementSizeM": 0.006,
+          "maxElementSizeM": 0.04,
+          "localJunctionElementSizeM": 0.0105
+        }
+      },
+      "constraints": [
+        {
+          "id": "shoe_end_clamps",
+          "kind": "fixed",
+          "targets": [
+            {
+              "nodeId": "body",
+              "kind": "face",
+              "entityId": 950001,
+              "signature": "pt:0,0,0.13189|n:-1,0,0|tol:0.0013905"
+            },
+            {
+              "nodeId": "body",
+              "kind": "face",
+              "entityId": 950002,
+              "signature": "pt:0.95,0,0.13189|n:1,0,0|tol:0.0013905"
+            }
+          ]
+        },
+        {
+          "id": "shoe_base_rigid",
+          "kind": "rigid_ring",
+          "targets": [
+            {
+              "nodeId": "body",
+              "kind": "face",
+              "entityId": 950003,
+              "signature": "pt:0.475,0.336525,0|n:0,1,0|tol:0.0013905"
+            }
+          ]
+        }
+      ],
+      "loads": [
+        {
+          "id": "shoe_source_force",
+          "kind": "force",
+          "targets": [
+            {
+              "nodeId": "body",
+              "kind": "face",
+              "entityId": 950003,
+              "signature": "pt:0.475,0.336525,0|n:0,1,0|tol:0.0013905"
+            }
+          ],
+          "vectorN": [
+            0,
+            -1000,
+            0
+          ]
+        }
+      ],
+      "modalSettings": {
+        "numModes": 6,
+        "shiftOmegaSq": 0
+      },
+      "thermalSettings": {
+        "referenceTempC": 20,
+        "boundaries": []
+      },
+      "shoeStudy": {
+        "geometryKey": "[{\"position\":[0,0,0],\"rotation\":[0,0,0,1],\"scale\":[1,1,1]},[[\"pvAngleDeg\",0],[\"pvAttachmentKind\",\"nozzle\"],[\"pvCaM\",0],[\"pvDesignPressurePa\",0],[\"pvFlangeClass\",\"300#\"],[\"pvHeadEquivalentRadiusM\",0],[\"pvHeadInsideDepthM\",0],[\"pvHeadType\",\"ellipsoidal_2_1\"],[\"pvHostShape\",\"CYLINDER\"],[\"pvIdM\",0.25451],[\"pvJointEff\",0.85],[\"pvKind\",\"pipe_shoe\"],[\"pvLengthM\",0.95],[\"pvLugLengthM\",0.2],[\"pvLugWidthM\",0.1],[\"pvNozzleHeightM\",0.14],[\"pvNozzleOdM\",0.1143],[\"pvNozzleWtM\",0.006019999999999999],[\"pvNps\",\"6\\\"\"],[\"pvPadOdM\",0],[\"pvPolarAngleDeg\",0],[\"pvRepadThickM\",0.01],[\"pvSchedule\",\"Sch 40\"],[\"pvShoe\",\"{\\\"webLengthM\\\":0.3,\\\"webThicknessM\\\":0.01,\\\"gussetSpanM\\\":0.12,\\\"gussetThicknessM\\\":0.01,\\\"gussetSpacingM\\\":0.3,\\\"heightM\\\":0.2,\\\"padLengthM\\\":0.4,\\\"padArcWidthM\\\":0.3,\\\"padThicknessM\\\":0.00927,\\\"weldLegM\\\":0.006,\\\"arrangement\\\":\\\"E\\\"}\"],[\"pvSmallNps\",\"4\\\"\"],[\"pvSmallSchedule\",\"Sch 40\"],[\"pvSourceBasis\",\"\"],[\"pvSphereSupportCutDepthM\",0],[\"pvStationM\",0.3],[\"pvTrunnionConstruction\",\"SOLID\"],[\"pvWtM\",0.00927]]]",
+        "direction": "toward",
+        "forceN": 1000,
+        "unitDirection": [
+          0,
+          -1,
+          0
+        ],
+        "loads": {
+          "W": 1000,
+          "WL": 0,
+          "WC": 0,
+          "ML": 0,
+          "MC": 0,
+          "MT": 0,
+          "heightM": 0.2
+        }
+      }
+    }
+  }
+}

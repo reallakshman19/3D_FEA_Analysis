@@ -1,4 +1,5 @@
 import {
+  DEFAULT_MATERIAL_ID,
   IDENTITY_TRANSFORM,selectShellStressSurface,normalizeAnalysisStudy,
   type DeltaOp,
   type FeaAnalysisType,
@@ -7,6 +8,7 @@ import {
   type FeaStudySpec,
   type Generic3dDocument,
   type MaterialSpec,
+  type MeshBufferPayload,
   type ModalResultPayload,
   type ModifierOp,
   type PrimitiveOp,
@@ -18,10 +20,13 @@ import {
 import { withShoeMesh, withoutAutoMesh } from "./shoeStressMesh";
 import { withTrunnionMesh } from "./trunnionStressMesh";
 import { feaSkinRange,type FeaScalarFieldKind,type ViewportFeaStyle } from "@g3d/viewport-gpu";
+import { readBenchmarkProject } from "./benchmarkProjectIo";
+import { importCadBytes } from "./cadImporter";
 import type { FeaDisplayControls } from "./FeaLegendHud";
 import { findMaterialPreset,studyTargetMaterial,nominalYieldPa } from "./materialLibrary";
 import { extractShellNozzleSettingsFromNode } from "./pvNozzleBuilder";
 import { buildPvSolidNodes, type PvComponentSpec } from "./pvPipingBuilder";
+import type { SketchCommitPayload } from "./SketchEditorModal";
 import type { ModifierCreateKind, PrimitiveCreateKind } from "./StudioRibbon";
 
 export function makeDefaultPrimitiveOp(kind: PrimitiveCreateKind): PrimitiveOp {
@@ -298,4 +303,102 @@ export function assignStudyMaterialCommand(doc:Generic3dDocument,study:FeaStudyS
  const forwardOps:DeltaOp[]=[...(existing?[]:[{type:"setMaterial" as const,material}]),...targets.map(node=>({type:"setNode" as const,node:{...node,materialId:material.id}}))];
  const inverseOps:DeltaOp[]=targets.map(node=>({type:"setNode",node}));
  return {id:`smat_${Date.now().toString(36)}`,label:`Material ${material.name}`,forwardOps,inverseOps};
+}
+
+/** Builds the undoable command to commit a 2D sketch primitive into the document. */
+export function buildCommitSketchCommand(p: SketchCommitPayload) {
+  const id = `sk_${p.mode}_${Date.now().toString(36)}`;
+  const node: SolidNode = {
+    id,
+    type: "primitive",
+    name: p.name,
+    visible: true,
+    transform: IDENTITY_TRANSFORM,
+    materialId: DEFAULT_MATERIAL_ID,
+    op: p.mode === "extrude"
+      ? { kind: "extrude", workplaneId: p.workplaneId, outerLoop2d: p.points, depth: p.depthM }
+      : { kind: "revolve", workplaneId: p.workplaneId, profile2d: p.points, angleDeg: p.revolveAngleDeg, segments: 48 },
+    modifiers: [],
+  };
+  return {
+    nodeId: id,
+    command: {
+      id: `cmd_${id}`,
+      label: `Sketch ${p.mode}`,
+      forwardOps: [{ type: "setNode" as const, node, appendToRoot: true }],
+      inverseOps: [{ type: "deleteNode" as const, nodeId: id }],
+    },
+  };
+}
+
+/** Builds the undoable command to create a default raw primitive node in the document. */
+export function buildCreatePrimitiveCommand(doc: Generic3dDocument, kind: PrimitiveCreateKind) {
+  const idx = Object.keys(doc.nodes).length;
+  const id = `${kind}_${Date.now().toString(36)}`;
+  const node: SolidNode = {
+    id,
+    type: "primitive",
+    name: `${kind[0].toUpperCase() + kind.slice(1)} ${idx + 1}`,
+    visible: true,
+    transform: { ...IDENTITY_TRANSFORM, position: [idx * 0.75, 0.25, 0] },
+    materialId: DEFAULT_MATERIAL_ID,
+    op: makeDefaultPrimitiveOp(kind),
+    modifiers: [],
+  };
+  return {
+    nodeId: id,
+    command: {
+      id: `cmd_${id}`,
+      label: `Create ${kind}`,
+      forwardOps: [{ type: "setNode" as const, node, appendToRoot: true }],
+      inverseOps: [{ type: "deleteNode" as const, nodeId: id }],
+    },
+  };
+}
+
+/** Builds the undoable command to assign a preset or document material to a single node. */
+export function assignNodeMaterialCommand(doc: Generic3dDocument, nodeId: string, matId: string) {
+  const node = doc.nodes[nodeId];
+  if (!node || !("materialId" in node)) return null;
+  const preset = findMaterialPreset(matId);
+  return {
+    id: `mat_${Date.now().toString(36)}`,
+    label: "Assign Material",
+    forwardOps: [
+      ...(preset && !(matId in doc.materials) ? [{ type: "setMaterial" as const, material: preset }] : []),
+      { type: "setNode" as const, node: { ...node, materialId: matId } },
+    ],
+    inverseOps: [{ type: "setNode" as const, node }],
+  };
+}
+
+export type ImportedFileOutcome =
+  | { kind: "project"; filename: string; document: Generic3dDocument; study: FeaStudySpec }
+  | {
+      kind: "cad";
+      nodeId: string;
+      summary: string;
+      displayMesh?: MeshBufferPayload;
+      command: { id: string; label: string; forwardOps: DeltaOp[]; inverseOps: DeltaOp[] };
+    };
+
+/** Reads either a .g3d.json project/benchmark file or a raw CAD/mesh file into a typed outcome. */
+export async function parseImportedFile(file: File): Promise<ImportedFileOutcome> {
+  if (file.name.toLowerCase().endsWith(".g3d.json")) {
+    const p = readBenchmarkProject(await file.text());
+    return { kind: "project", filename: file.name, document: p.document, study: p.study };
+  }
+  const art = importCadBytes(file.name, new Uint8Array(await file.arrayBuffer()));
+  return {
+    kind: "cad",
+    nodeId: art.node.id,
+    summary: art.summary,
+    displayMesh: art.displayMesh,
+    command: {
+      id: `imp_${art.node.id}`,
+      label: `Import ${file.name}`,
+      forwardOps: [{ type: "setNode", node: art.node, appendToRoot: true }],
+      inverseOps: [{ type: "deleteNode", nodeId: art.node.id }],
+    },
+  };
 }

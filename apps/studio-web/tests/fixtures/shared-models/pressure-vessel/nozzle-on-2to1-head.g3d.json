@@ -1,0 +1,415 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "nozzle-on-2to1-head",
+  "name": "Nozzle at the centre of a 2:1 head, six loads",
+  "createdIso": "2026-12-31T09:57:40.957Z",
+  "modifiedIso": "2026-12-31T09:57:40.957Z",
+  "displayUnit": "mm",
+  "upAxisExportDefault": "Z_UP",
+  "workplanes": {
+    "wp_world_xz": {
+      "id": "wp_world_xz",
+      "name": "Ground Plane (XZ)",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "xAxis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "wp_world_xy": {
+      "id": "wp_world_xy",
+      "name": "Front Plane (XY)",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "xAxis": [
+        1,
+        0,
+        0
+      ]
+    }
+  },
+  "materials": {
+    "mat_default_neutral": {
+      "id": "mat_default_neutral",
+      "name": "6061-T6 Aluminum",
+      "baseColorHex": "#9aa5b1",
+      "metallic": 0.35,
+      "roughness": 0.45,
+      "opacity": 1,
+      "engineering": {
+        "youngsModulusPa": 68900000000,
+        "poissonsRatio": 0.33,
+        "densityKgM3": 2700,
+        "yieldStrengthPa": 276000000,
+        "thermalConductivityWmK": 167,
+        "thermalExpansionCoeff": 0.0000231
+      }
+    },
+    "mat_sa516_70": {
+      "id": "mat_sa516_70",
+      "name": "SA-516 Gr 70 (PV Plate)",
+      "baseColorHex": "#64748b",
+      "metallic": 0.82,
+      "roughness": 0.38,
+      "opacity": 1,
+      "engineering": {
+        "youngsModulusPa": 200000000000,
+        "poissonsRatio": 0.3,
+        "densityKgM3": 7850,
+        "yieldStrengthPa": 260000000,
+        "thermalConductivityWmK": 51,
+        "thermalExpansionCoeff": 0.0000117
+      }
+    }
+  },
+  "nodes": {
+    "body_curved_out": {
+      "id": "body_curved_out",
+      "name": "Curved host exterior",
+      "type": "primitive",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa516_70",
+      "op": {
+        "kind": "axisymmetric_cap",
+        "equatorialRadiusM": 1.016,
+        "depthM": 0.516
+      },
+      "modifiers": []
+    },
+    "body_curved_in": {
+      "id": "body_curved_in",
+      "name": "Curved host bore",
+      "type": "primitive",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa516_70",
+      "op": {
+        "kind": "axisymmetric_cap",
+        "equatorialRadiusM": 1,
+        "depthM": 0.5
+      },
+      "modifiers": []
+    },
+    "body_curved_att": {
+      "id": "body_curved_att",
+      "name": "Attachment exterior",
+      "type": "primitive",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0.582,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa516_70",
+      "op": {
+        "kind": "cylinder",
+        "radiusTop": 0.10955,
+        "radiusBottom": 0.10955,
+        "height": 0.22799999999999998,
+        "segments": 36
+      },
+      "modifiers": []
+    },
+    "body_curved_bore": {
+      "id": "body_curved_bore",
+      "name": "Attachment bore",
+      "type": "primitive",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0.582,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa516_70",
+      "op": {
+        "kind": "cylinder",
+        "radiusTop": 0.09955,
+        "radiusBottom": 0.09955,
+        "height": 0.26799999999999996,
+        "segments": 36
+      },
+      "modifiers": []
+    },
+    "body_curved_join": {
+      "id": "body_curved_join",
+      "name": "Curved host and attachment",
+      "type": "boolean",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa516_70",
+      "booleanOp": "union",
+      "operandIds": [
+        "body_curved_out",
+        "body_curved_att"
+      ],
+      "modifiers": []
+    },
+    "body": {
+      "id": "body",
+      "name": "Nozzle on 2:1 head",
+      "type": "boolean",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa516_70",
+      "booleanOp": "subtract",
+      "operandIds": [
+        "body_curved_join",
+        "body_curved_in",
+        "body_curved_bore"
+      ],
+      "modifiers": [],
+      "metadata": {
+        "pvKind": "nozzle_on_shell",
+        "pvHostShape": "ELLIPSOIDAL_HEAD",
+        "pvHeadInsideDepthM": 0.5,
+        "pvHeadEquivalentRadiusM": 1.8,
+        "pvPolarAngleDeg": 0,
+        "pvSphereSupportCutDepthM": 0,
+        "pvNps": "6\"",
+        "pvSchedule": "Sch 40",
+        "pvSmallNps": "4\"",
+        "pvSmallSchedule": "Sch 40",
+        "pvIdM": 2,
+        "pvWtM": 0.016,
+        "pvLengthM": 3,
+        "pvHeadType": "ellipsoidal_2_1",
+        "pvNozzleOdM": 0.2191,
+        "pvNozzleWtM": 0.01,
+        "pvNozzleHeightM": 0.18,
+        "pvAttachmentKind": "nozzle",
+        "pvTrunnionConstruction": "SOLID",
+        "pvStationM": 1.5,
+        "pvAngleDeg": 0,
+        "pvLugWidthM": 0.1,
+        "pvLugLengthM": 0.2,
+        "pvPadOdM": 0,
+        "pvFlangeClass": "300#",
+        "pvRepadThickM": 0,
+        "pvDesignPressurePa": 0,
+        "pvCaM": 0,
+        "pvSourceBasis": "",
+        "pvJointEff": 0.85
+      }
+    }
+  },
+  "rootNodeIds": [
+    "body"
+  ],
+  "activeCamera": {
+    "position": [
+      4,
+      3,
+      4
+    ],
+    "target": [
+      0,
+      0,
+      0
+    ],
+    "projection": "perspective"
+  },
+  "studies": {
+    "study_1": {
+      "id": "study_1",
+      "name": "Nozzle at the centre of a 2:1 head, six loads",
+      "analysisType": "linear_static",
+      "targetNodeIds": [
+        "body"
+      ],
+      "meshSettings": {
+        "preset": "standard",
+        "elementOrder": 2,
+        "curvatureRefinement": true,
+        "formulation": "tet10"
+      },
+      "constraints": [
+        {
+          "id": "curved_proxy_support_rim",
+          "kind": "fixed",
+          "targets": [
+            {
+              "nodeId": "body",
+              "kind": "face",
+              "entityId": 910001,
+              "signature": "pt:1.008,0,0|n:0,-1,0|tol:0.0025"
+            }
+          ]
+        }
+      ],
+      "loads": [
+        {
+          "id": "curved_proxy_wrench",
+          "kind": "wrench",
+          "targets": [
+            {
+              "nodeId": "body",
+              "kind": "face",
+              "entityId": 910003,
+              "signature": "pt:0.10454999999999999,0.696,0|n:0,1,0|tol:0.0025|attachmentTip:0,0.696,0"
+            }
+          ],
+          "forceN": [
+            800,
+            2000,
+            500
+          ],
+          "momentNm": [
+            -494,
+            200,
+            450.4
+          ]
+        }
+      ],
+      "modalSettings": {
+        "numModes": 6,
+        "shiftOmegaSq": 0
+      },
+      "thermalSettings": {
+        "referenceTempC": 20,
+        "boundaries": []
+      },
+      "shellNozzleSettings": {
+        "hostShape": "ELLIPSOIDAL_HEAD",
+        "headEquivalentRadiusM": 1.8,
+        "trunnionConstruction": "SOLID",
+        "attachmentKind": "nozzle",
+        "shellOdM": 2.032,
+        "shellThicknessM": 0.016,
+        "corrosionAllowanceM": 0,
+        "cylinderLengthM": 3,
+        "attachmentStationM": 1.5,
+        "attachmentAngleDeg": 0,
+        "attachmentOdM": 0.2191,
+        "attachmentWallM": 0.01,
+        "lugLengthAlongM": 0.2,
+        "lugWidthAroundM": 0.1,
+        "padOdM": 0,
+        "padThicknessM": 0,
+        "wrcLoads": {
+          "P": -2000,
+          "Vl": 800,
+          "Vc": 500,
+          "Mc": 300,
+          "Ml": 400,
+          "Mt": 200
+        },
+        "coordinate": "LINEAR_GAMMA",
+        "runConvergence": true,
+        "designPressurePa": 0
+      }
+    }
+  }
+}

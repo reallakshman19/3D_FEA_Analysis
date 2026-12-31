@@ -1,0 +1,601 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "pad20-20in-with-pad-service",
+  "name": "Trunnion 20in with pad: support loads, pressure and corroded wall",
+  "createdIso": "2026-12-31T09:33:29.628Z",
+  "modifiedIso": "2026-12-31T09:33:29.628Z",
+  "displayUnit": "mm",
+  "upAxisExportDefault": "Z_UP",
+  "workplanes": {
+    "wp_world_xz": {
+      "id": "wp_world_xz",
+      "name": "Ground Plane (XZ)",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "xAxis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "wp_world_xy": {
+      "id": "wp_world_xy",
+      "name": "Front Plane (XY)",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "xAxis": [
+        1,
+        0,
+        0
+      ]
+    }
+  },
+  "materials": {
+    "mat_default_neutral": {
+      "id": "mat_default_neutral",
+      "name": "6061-T6 Aluminum",
+      "baseColorHex": "#9aa5b1",
+      "metallic": 0.35,
+      "roughness": 0.45,
+      "opacity": 1,
+      "engineering": {
+        "youngsModulusPa": 68900000000,
+        "poissonsRatio": 0.33,
+        "densityKgM3": 2700,
+        "yieldStrengthPa": 276000000,
+        "thermalConductivityWmK": 167,
+        "thermalExpansionCoeff": 0.0000231
+      }
+    },
+    "mat_sa516_70": {
+      "id": "mat_sa516_70",
+      "name": "SA-516 Gr 70 (PV Plate)",
+      "baseColorHex": "#64748b",
+      "metallic": 0.82,
+      "roughness": 0.38,
+      "opacity": 1,
+      "engineering": {
+        "youngsModulusPa": 200000000000,
+        "poissonsRatio": 0.3,
+        "densityKgM3": 7850,
+        "yieldStrengthPa": 260000000,
+        "thermalConductivityWmK": 51,
+        "thermalExpansionCoeff": 0.0000117
+      }
+    }
+  },
+  "nodes": {
+    "body_h_out": {
+      "id": "body_h_out",
+      "type": "primitive",
+      "name": "Vessel Shell Outer",
+      "visible": true,
+      "transform": {
+        "position": [
+          1,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          -0.7071067811865475,
+          0.7071067811865476
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa516_70",
+      "op": {
+        "kind": "cylinder",
+        "radiusTop": 0.254,
+        "radiusBottom": 0.254,
+        "height": 2,
+        "segments": 48
+      },
+      "modifiers": []
+    },
+    "body_att": {
+      "id": "body_att",
+      "type": "primitive",
+      "name": "Hollow Trunnion",
+      "visible": true,
+      "transform": {
+        "position": [
+          1,
+          0.252,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa516_70",
+      "op": {
+        "kind": "cylinder",
+        "radiusTop": 0.10955,
+        "radiusBottom": 0.10955,
+        "height": 0.504,
+        "segments": 36
+      },
+      "modifiers": []
+    },
+    "body_tr_bore": {
+      "id": "body_tr_bore",
+      "type": "primitive",
+      "name": "Trunnion Bore Cutter",
+      "visible": true,
+      "transform": {
+        "position": [
+          1,
+          0.252,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa516_70",
+      "op": {
+        "kind": "cylinder",
+        "radiusTop": 0.10136999999999999,
+        "radiusBottom": 0.10136999999999999,
+        "height": 0.544,
+        "segments": 36
+      },
+      "modifiers": []
+    },
+    "body_tr_tube": {
+      "id": "body_tr_tube",
+      "type": "boolean",
+      "name": "Hollow Trunnion Tube",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa516_70",
+      "booleanOp": "subtract",
+      "operandIds": [
+        "body_att",
+        "body_tr_bore"
+      ],
+      "modifiers": []
+    },
+    "body_repad": {
+      "id": "body_repad",
+      "type": "primitive",
+      "name": "Unrolled-width conformal pad (section approximation)",
+      "visible": true,
+      "transform": {
+        "position": [
+          1,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa516_70",
+      "op": {
+        "kind": "wrapped_pad",
+        "hostOuterRadiusM": 0.254,
+        "attachmentRadiusM": 0.10955,
+        "widthM": 0.075,
+        "thicknessM": 0.009529999999999999,
+        "sections": 32
+      },
+      "modifiers": []
+    },
+    "body_u_out": {
+      "id": "body_u_out",
+      "type": "boolean",
+      "name": "Outer Shell Assembly",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa516_70",
+      "booleanOp": "union",
+      "operandIds": [
+        "body_h_out",
+        "body_tr_tube",
+        "body_repad"
+      ],
+      "modifiers": []
+    },
+    "body_h_bore": {
+      "id": "body_h_bore",
+      "type": "primitive",
+      "name": "Vessel Inner Bore",
+      "visible": true,
+      "transform": {
+        "position": [
+          1,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          -0.7071067811865475,
+          0.7071067811865476
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa516_70",
+      "op": {
+        "kind": "cylinder",
+        "radiusTop": 0.24447,
+        "radiusBottom": 0.24447,
+        "height": 2.04,
+        "segments": 48
+      },
+      "modifiers": []
+    },
+    "body": {
+      "id": "body",
+      "type": "boolean",
+      "name": "Trunnion",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_sa516_70",
+      "booleanOp": "subtract",
+      "operandIds": [
+        "body_u_out",
+        "body_h_bore"
+      ],
+      "modifiers": [],
+      "metadata": {
+        "pvKind": "nozzle_on_shell",
+        "pvHostShape": "CYLINDER",
+        "pvHeadInsideDepthM": 0,
+        "pvHeadEquivalentRadiusM": 0,
+        "pvPolarAngleDeg": 0,
+        "pvSphereSupportCutDepthM": 0,
+        "pvNps": "6\"",
+        "pvSchedule": "Sch 40",
+        "pvSmallNps": "4\"",
+        "pvSmallSchedule": "Sch 40",
+        "pvIdM": 0.48894,
+        "pvWtM": 0.009529999999999999,
+        "pvLengthM": 2,
+        "pvHeadType": "ellipsoidal_2_1",
+        "pvNozzleOdM": 0.2191,
+        "pvNozzleWtM": 0.00818,
+        "pvNozzleHeightM": 0.25,
+        "pvAttachmentKind": "trunnion",
+        "pvTrunnionConstruction": "HOLLOW",
+        "pvStationM": 1,
+        "pvAngleDeg": 0,
+        "pvLugWidthM": 0.1,
+        "pvLugLengthM": 0.2,
+        "pvPadOdM": 0,
+        "pvPadUnrolledWidthM": 0.075,
+        "pvPadSections": 32,
+        "pvFlangeClass": "300#",
+        "pvRepadThickM": 0.009529999999999999,
+        "pvDesignPressurePa": 3000000,
+        "pvCaM": 0.002,
+        "pvMillTolPct": 12.5,
+        "pvSourceBasis": "",
+        "pvJointEff": 0.85
+      }
+    }
+  },
+  "rootNodeIds": [
+    "body"
+  ],
+  "activeCamera": {
+    "position": [
+      4,
+      3,
+      4
+    ],
+    "target": [
+      0,
+      0,
+      0
+    ],
+    "projection": "perspective"
+  },
+  "studies": {
+    "study_1": {
+      "id": "study_1",
+      "name": "Trunnion 20in with pad: support loads, pressure and corroded wall",
+      "analysisType": "linear_static",
+      "targetNodeIds": [
+        "body"
+      ],
+      "meshSettings": {
+        "preset": "custom",
+        "elementOrder": 2,
+        "curvatureRefinement": true,
+        "formulation": "tet10",
+        "minElementSizeM": 0.0006,
+        "maxElementSizeM": 0.057,
+        "localJunctionElementSizeM": 0.0205,
+        "autoMesh": {
+          "preset": "custom",
+          "minElementSizeM": 0.0006,
+          "maxElementSizeM": 0.057,
+          "localJunctionElementSizeM": 0.0205
+        }
+      },
+      "constraints": [
+        {
+          "id": "trunnion_end_guides",
+          "kind": "cylindrical",
+          "targets": [
+            {
+              "nodeId": "body",
+              "kind": "face",
+              "entityId": 900001,
+              "signature": "pt:0,0.250830625,0|n:-1,0,0|tol:0.0012677499999999998"
+            },
+            {
+              "nodeId": "body",
+              "kind": "face",
+              "entityId": 900002,
+              "signature": "pt:2,0.250830625,0|n:1,0,0|tol:0.0012677499999999998"
+            }
+          ],
+          "axisOrigin": [
+            0,
+            0,
+            0
+          ],
+          "axisDir": [
+            1,
+            0,
+            0
+          ],
+          "fixAxial": false,
+          "fixTangential": true,
+          "fixRadial": false
+        },
+        {
+          "id": "trunnion_end_start",
+          "kind": "prescribed",
+          "targets": [
+            {
+              "nodeId": "body",
+              "kind": "face",
+              "entityId": 900001,
+              "signature": "pt:0,0.250830625,0|n:-1,0,0|tol:0.0012677499999999998"
+            }
+          ],
+          "direction": [
+            1,
+            0,
+            0
+          ],
+          "valueM": -0.00011573192902216374
+        },
+        {
+          "id": "trunnion_end_far",
+          "kind": "prescribed",
+          "targets": [
+            {
+              "nodeId": "body",
+              "kind": "face",
+              "entityId": 900002,
+              "signature": "pt:2,0.250830625,0|n:1,0,0|tol:0.0012677499999999998"
+            }
+          ],
+          "direction": [
+            1,
+            0,
+            0
+          ],
+          "valueM": 0.00011573192902216374
+        },
+        {
+          "id": "trunnion_rigid_end",
+          "kind": "rigid_ring",
+          "targets": [
+            {
+              "nodeId": "body",
+              "kind": "face",
+              "entityId": 900003,
+              "signature": "pt:1.1054599999999999,0.504,0|n:0,1,0|tol:0.0012677499999999998|attachmentTip:1,0.504,0"
+            }
+          ]
+        }
+      ],
+      "loads": [
+        {
+          "id": "trunnion_loads",
+          "kind": "wrench",
+          "targets": [
+            {
+              "nodeId": "body",
+              "kind": "face",
+              "entityId": 900003,
+              "signature": "pt:1.1054599999999999,0.504,0|n:0,1,0|tol:0.0012677499999999998|attachmentTip:1,0.504,0"
+            }
+          ],
+          "forceN": [
+            5000,
+            -12000,
+            3000
+          ],
+          "momentNm": [
+            500,
+            600,
+            -800
+          ]
+        },
+        {
+          "id": "trunnion_bore_pressure",
+          "kind": "pressure",
+          "pressurePa": 3000000,
+          "targets": [
+            {
+              "nodeId": "body",
+              "kind": "face",
+              "entityId": 900006,
+              "signature": "pt:1,-0.24766125,0|n:0,1,0|tol:0.005704874999999999|cylinder:0.24766125,0.250830625|axis:1,0,0|origin:0,0,0"
+            }
+          ]
+        }
+      ],
+      "modalSettings": {
+        "numModes": 6,
+        "shiftOmegaSq": 0
+      },
+      "thermalSettings": {
+        "referenceTempC": 20,
+        "boundaries": []
+      },
+      "trunnionHotspot": {
+        "geometryKey": "[{\"position\":[0,0,0],\"rotation\":[0,0,0,1],\"scale\":[1,1,1]},[[\"pvAngleDeg\",0],[\"pvAttachmentKind\",\"trunnion\"],[\"pvCaM\",0.002],[\"pvDesignPressurePa\",3000000],[\"pvFlangeClass\",\"300#\"],[\"pvHeadEquivalentRadiusM\",0],[\"pvHeadInsideDepthM\",0],[\"pvHeadType\",\"ellipsoidal_2_1\"],[\"pvHostShape\",\"CYLINDER\"],[\"pvIdM\",0.48894],[\"pvJointEff\",0.85],[\"pvKind\",\"nozzle_on_shell\"],[\"pvLengthM\",2],[\"pvLugLengthM\",0.2],[\"pvLugWidthM\",0.1],[\"pvMillTolPct\",12.5],[\"pvNozzleHeightM\",0.25],[\"pvNozzleOdM\",0.2191],[\"pvNozzleWtM\",0.00818],[\"pvNps\",\"6\\\"\"],[\"pvPadOdM\",0],[\"pvPadSections\",32],[\"pvPadUnrolledWidthM\",0.075],[\"pvPolarAngleDeg\",0],[\"pvRepadThickM\",0.009529999999999999],[\"pvSchedule\",\"Sch 40\"],[\"pvSmallNps\",\"4\\\"\"],[\"pvSmallSchedule\",\"Sch 40\"],[\"pvSourceBasis\",\"\"],[\"pvSphereSupportCutDepthM\",0],[\"pvStationM\",1],[\"pvTrunnionConstruction\",\"HOLLOW\"],[\"pvWtM\",0.009529999999999999]]]",
+        "actionKey": "[[{\"id\":\"trunnion_end_guides\",\"kind\":\"cylindrical\",\"targets\":[{\"nodeId\":\"body\",\"kind\":\"face\",\"entityId\":900001,\"signature\":\"pt:0,0.250830625,0|n:-1,0,0|tol:0.0012677499999999998\"},{\"nodeId\":\"body\",\"kind\":\"face\",\"entityId\":900002,\"signature\":\"pt:2,0.250830625,0|n:1,0,0|tol:0.0012677499999999998\"}],\"axisOrigin\":[0,0,0],\"axisDir\":[1,0,0],\"fixAxial\":false,\"fixTangential\":true,\"fixRadial\":false},{\"id\":\"trunnion_end_start\",\"kind\":\"prescribed\",\"targets\":[{\"nodeId\":\"body\",\"kind\":\"face\",\"entityId\":900001,\"signature\":\"pt:0,0.250830625,0|n:-1,0,0|tol:0.0012677499999999998\"}],\"direction\":[1,0,0],\"valueM\":-0.00011573192902216374},{\"id\":\"trunnion_end_far\",\"kind\":\"prescribed\",\"targets\":[{\"nodeId\":\"body\",\"kind\":\"face\",\"entityId\":900002,\"signature\":\"pt:2,0.250830625,0|n:1,0,0|tol:0.0012677499999999998\"}],\"direction\":[1,0,0],\"valueM\":0.00011573192902216374},{\"id\":\"trunnion_rigid_end\",\"kind\":\"rigid_ring\",\"targets\":[{\"nodeId\":\"body\",\"kind\":\"face\",\"entityId\":900003,\"signature\":\"pt:1.1054599999999999,0.504,0|n:0,1,0|tol:0.0012677499999999998|attachmentTip:1,0.504,0\"}]}],[{\"id\":\"trunnion_loads\",\"kind\":\"wrench\",\"targets\":[{\"nodeId\":\"body\",\"kind\":\"face\",\"entityId\":900003,\"signature\":\"pt:1.1054599999999999,0.504,0|n:0,1,0|tol:0.0012677499999999998|attachmentTip:1,0.504,0\"}],\"forceN\":[5000,-12000,3000],\"momentNm\":[500,600,-800]},{\"id\":\"trunnion_bore_pressure\",\"kind\":\"pressure\",\"pressurePa\":3000000,\"targets\":[{\"nodeId\":\"body\",\"kind\":\"face\",\"entityId\":900006,\"signature\":\"pt:1,-0.24766125,0|n:0,1,0|tol:0.005704874999999999|cylinder:0.24766125,0.250830625|axis:1,0,0|origin:0,0,0\"}]}]]",
+        "load": "COMBINED",
+        "magnitude": 13341.664064126333,
+        "elasticModulusPa": 200000000000,
+        "poissonsRatio": 0.3,
+        "loads": {
+          "W": 12000,
+          "WL": 5000,
+          "WC": 3000,
+          "ML": 800,
+          "MC": 500,
+          "MT": 600,
+          "heightM": 0.25
+        },
+        "wallM": 0.006338749999999999,
+        "pressure": {
+          "pressurePa": 3000000,
+          "endThrust": true,
+          "stretchM": 0.0002314638580443275,
+          "youngsModulusPa": 200000000000,
+          "poissonsRatio": 0.3
+        }
+      },
+      "shellNozzleSettings": {
+        "hostShape": "CYLINDER",
+        "headEquivalentRadiusM": 0,
+        "trunnionConstruction": "HOLLOW",
+        "attachmentKind": "trunnion",
+        "shellOdM": 0.508,
+        "shellThicknessM": 0.009529999999999999,
+        "corrosionAllowanceM": 0.002,
+        "cylinderLengthM": 2,
+        "attachmentStationM": 1,
+        "attachmentAngleDeg": 0,
+        "attachmentOdM": 0.2191,
+        "attachmentWallM": 0.00818,
+        "lugLengthAlongM": 0.2,
+        "lugWidthAroundM": 0.1,
+        "padOdM": 0,
+        "padThicknessM": 0.009529999999999999,
+        "wrcLoads": {
+          "P": 0,
+          "Vl": 0,
+          "Vc": 0,
+          "Mc": 0,
+          "Ml": 0,
+          "Mt": 0
+        },
+        "coordinate": "LINEAR_GAMMA",
+        "runConvergence": true,
+        "designPressurePa": 3000000
+      }
+    }
+  }
+}
