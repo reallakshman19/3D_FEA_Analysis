@@ -11,8 +11,8 @@ import { buildCatalogReport, refreshFlangeDesign, runCatalogContactSolve } from 
 import {
   blankFlange, blankPatch, boltPatch, hasHub, limitsOf, moveHandle, ownCopy, renamed, sectionHandles, sectionOf, sectionPatch, SectionHistory,
   specWith, withHub, withSize, type Section, type SectionKey,
-} from "../src/ui/flangeSection";
-import { openTemplate, saveAsTemplate, templateById } from "../src/ui/flangeTemplates";
+} from "../src/ui/flangeSectionModel";
+import { openTemplate, saveAsTemplate, templateById } from "../src/ui/flangeTemplatesModel";
 
 const initial = useFlangeStore.getState();
 const store = useFlangeStore.getState;

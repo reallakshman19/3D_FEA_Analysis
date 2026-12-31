@@ -19,7 +19,7 @@ import { FlangeMatingFields } from "./FlangeMatingFields";
 import { LoadCaseForm } from "./FlangeLoadCases";
 import { pipeWallCheck } from "./flangePiping";
 import { show, showLength } from "./flangeUnits";
-import { refreshLoadCases } from "./flangeLoadCases";
+import { refreshLoadCases } from "./flangeLoadCasesModel";
 import {
   exportCatalogCcx,
   exportCatalogGmsh,

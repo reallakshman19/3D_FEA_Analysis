@@ -10,7 +10,7 @@ import { buildCodeComparison, buildRuleVersusFea } from "../src/ui/flangeCodeCom
 import { resolveFlangeDesign } from "../src/ui/flangeDesign";
 import { pipeWallCheck } from "../src/ui/flangePiping";
 import { buildCatalogReport, refreshFlangeDesign, runCatalogContactSolve } from "../src/ui/flangeRunners";
-import { openTemplate, templateById } from "../src/ui/flangeTemplates";
+import { openTemplate, templateById } from "../src/ui/flangeTemplatesModel";
 import { workedCalculation } from "../src/ui/flangeWorkedCalc";
 
 const initial = useFlangeStore.getState();
