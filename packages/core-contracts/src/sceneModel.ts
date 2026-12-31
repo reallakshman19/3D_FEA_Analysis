@@ -188,6 +188,9 @@ export interface FeaMeshSettings {
   maxElementSizeM?: number;
   minElementSizeM?: number;
   localJunctionElementSizeM?:number;
+  /** Sizes the app chose itself. While the sizes above still match them, the app may choose again;
+   * once the user changes any, they are the user's and stay. */
+  autoMesh?:Pick<FeaMeshSettings,"preset"|"minElementSizeM"|"maxElementSizeM"|"localJunctionElementSizeM">;
   defeatureBelowM?: number;
   cylindricalNozzleProfile?: CylindricalNozzleMeshProfile;
   curvedAttachmentProfile?:CurvedAttachmentMeshProfile;

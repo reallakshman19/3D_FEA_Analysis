@@ -1,4 +1,4 @@
-import {shoePad,shoePlateBounds,shoePlates,type FeaMeshSettings,type ShoeDimensions} from "@g3d/core-contracts";
+import {parseShoe,shoePad,shoePlateBounds,shoePlates,type FeaMeshSettings,type FeaStudySpec,type ShoeDimensions,type SolidNode} from "@g3d/core-contracts";
 export type StressMesh=Pick<FeaMeshSettings,"preset"|"minElementSizeM"|"maxElementSizeM"|"localJunctionElementSizeM">;
 /** Estimated elements up to which the browser solved the checked shoes without running out of memory. */
 const MOST={tet10:28_500,shell:64_000};
@@ -21,4 +21,26 @@ export function shoeStressMesh(d:ShoeDimensions,c:{outerRadiusM:number;wallM:num
  }
  const plateLengthM=shoePlates(d).reduce((s,a)=>s+a.lengthM,0),roomM=drawn*((15_200+134*plateLengthM/drawn+(pad?11_000:0))/MOST.tet10)**(1/1.1);
  return {preset:"custom",minElementSizeM:mm(.65*t),maxElementSizeM:mm(4.3*t),localJunctionElementSizeM:mm(Math.max((pad?1.3:1.15)*t,roomM))};
+}
+const SIZES=["preset","minElementSizeM","maxElementSizeM","localJunctionElementSizeM"] as const;
+const PLAIN:StressMesh={preset:"standard",minElementSizeM:undefined,maxElementSizeM:undefined,localJunctionElementSizeM:undefined};
+export const sameMesh=(a:Partial<StressMesh>,b:Partial<StressMesh>)=>SIZES.every(k=>a[k]===b[k]);
+/** True while the mesh is one the app chose, or the untouched starting one. */
+const isAutomatic=(s:FeaMeshSettings)=>s.autoMesh?sameMesh(s,s.autoMesh):sameMesh(s,PLAIN);
+/** The stress mesh for this shoe, form and wall. Tet4 is only for quick looks, so it keeps the plain mesh. */
+export function shoeMeshFor(node:SolidNode|undefined,study:FeaStudySpec):StressMesh|null{
+ const m=node?.metadata;if(m?.pvKind!=="pipe_shoe")return null;
+ if(study.meshSettings.formulation==="tet4")return PLAIN;
+ const wallM=Number(m.pvWtM);
+ try{return shoeStressMesh(parseShoe(m.pvShoe),{outerRadiusM:Number(m.pvIdM)/2+wallM,wallM,lengthM:Number(m.pvLengthM)},study.shoeStudy?.wallM??wallM,study.meshSettings.formulation==="shell_5dof");}catch{return null;}
+}
+/** Gives a shoe its stress mesh unless the user picked another one. */
+export function withShoeMesh(node:SolidNode|undefined,study:FeaStudySpec):FeaStudySpec{
+ const mesh=isAutomatic(study.meshSettings)?shoeMeshFor(node,study):null;
+ return mesh?{...study,meshSettings:{...study.meshSettings,...mesh,autoMesh:mesh}}:study;
+}
+/** Settings for a new component: sizes chosen for the last shoe would be wrong for it. */
+export function withoutShoeMesh(s:FeaMeshSettings):FeaMeshSettings{
+ if(!s.autoMesh)return s;
+ const {autoMesh,...rest}=s;return sameMesh(s,autoMesh)?{...rest,...PLAIN}:rest;
 }

@@ -5,7 +5,7 @@ import {ShoeBenchmarkTable} from "./ShoeBenchmarkTable";
 import {ShoeBaseMotionTable,ShoeLoadFields,completeShoeLoads,shoeLoadForm} from "./ShoeLoadFields";
 import {ShoeEndPull,ShoeServiceFields,serviceOf,shoeService} from "./ShoeServiceFields";
 import {shoeSetup} from "./shoeSetup";
-import {shoeStressMesh} from "./shoeStressMesh";
+import {shoeMeshFor,withShoeMesh} from "./shoeStressMesh";
 import {attachmentGeometryKey,shoeResultKey,parseShoe,shoePad,parseShoeWeldStationPlan,type ShoeWeldStation,type SolidNode,type FeaStudySpec,type Generic3dDocument,type FeaResultPayload,type VolumeMeshPayload} from "@g3d/core-contracts";
 export function ShoeStudyPanel({doc,node,study,result,mesh,errorText,onChange}:{doc:Generic3dDocument;node:SolidNode;study:FeaStudySpec;result:FeaResultPayload|null;mesh?:VolumeMeshPayload|null;errorText?:string|null;onChange:(s:FeaStudySpec)=>void}){
  const shoe=(()=>{try{return parseShoe(node.metadata?.pvShoe)}catch{return null}})(),isUnpadded=Boolean(shoe&&!shoePad(shoe)),custom=shoe?.arrangement==="PARTS";
@@ -13,6 +13,7 @@ export function ShoeStudyPanel({doc,node,study,result,mesh,errorText,onChange}:{
  const [stationPlan,setStationPlan]=useState<ShoeWeldStation[]>(study.shoeStudy?.stationPlan??[]);
  const material="materialId" in node?doc.materials[node.materialId]?.engineering:undefined,wallM=study.shoeStudy?.wallM??Number(node.metadata?.pvWtM);
  const carrier={outerRadiusM:Number(node.metadata?.pvIdM)/2+Number(node.metadata?.pvWtM),wallM:Number(node.metadata?.pvWtM),lengthM:Number(node.metadata?.pvLengthM)};
+ const stress=study.meshSettings.formulation==="tet4"?null:shoeMeshFor(node,study);
  const [service,setService]=useState(()=>serviceOf(study.shoeStudy));
  const height=shoe?.heightM??0,[form,setForm]=useState(()=>shoeLoadForm(study.shoeStudy,attachmentGeometryKey(node),height)),[err,E]=useState("");
  const solved=result?.shoeStudyResult?.key===shoeResultKey(study)?result.shoeStudyResult:undefined,direction=study.shoeStudy?.direction;
@@ -20,8 +21,8 @@ export function ShoeStudyPanel({doc,node,study,result,mesh,errorText,onChange}:{
  <ShoeLoadFields form={form} shoeHeightM={height} onChange={setForm}/>
  <ShoeServiceFields node={node} value={service} onChange={setService}/>
  {isUnpadded&&<div className="space-y-1 rounded border border-slate-700 p-1"><label>Load source stress station coordinates (.JSON)<input type="file" aria-label="Load source stress station coordinates" accept=".json" className="block w-full" onChange={async e=>{const f=e.target.files?.[0];if(!f)return;try{setStationPlan(parseShoeWeldStationPlan(JSON.parse(await f.text())));E("");}catch(err){E(String(err));}finally{e.target.value="";}}}/></label><div>{stationPlan.length?stationPlan.length+" explicit source toe locations":"Automatic physical toe stations"}</div>{stationPlan.length>0&&<button type="button" onClick={()=>setStationPlan([])}>Clear source station plan</button>}</div>}
- <button className="w-full rounded bg-sky-800 p-1" type="button" onClick={()=>{try{const loads=completeShoeLoads(form,height);if(!loads)throw Error("Enter a number for every shoe load, and a force height above the pipe.");onChange({...study,...shoeSetup(node,loads,isUnpadded?stationPlan:undefined,shoeService(service,node,material)),analysisType:"linear_static",branchFlex:undefined,harmonicCylinder:undefined,radialThermal:undefined,meshSettings:{...study.meshSettings,useWrcPolarBenchmark:false}});E("");}catch(e){E(String(e))}}}>Apply shoe load and rigid base</button>
- {shoe&&<Suspense fallback={null}><ShoeMeshCheck study={study} wallM={wallM} stress={shoeStressMesh(shoe,carrier,wallM,study.meshSettings.formulation==="shell_5dof")} solved={solved} mesh={mesh} errorText={errorText} onChange={onChange}/></Suspense>}
+ <button className="w-full rounded bg-sky-800 p-1" type="button" onClick={()=>{try{const loads=completeShoeLoads(form,height);if(!loads)throw Error("Enter a number for every shoe load, and a force height above the pipe.");onChange(withShoeMesh(node,{...study,...shoeSetup(node,loads,isUnpadded?stationPlan:undefined,shoeService(service,node,material)),analysisType:"linear_static",branchFlex:undefined,harmonicCylinder:undefined,radialThermal:undefined,meshSettings:{...study.meshSettings,useWrcPolarBenchmark:false}}));E("");}catch(e){E(String(e))}}}>Apply shoe load and rigid base</button>
+ {stress&&<Suspense fallback={null}><ShoeMeshCheck study={study} wallM={wallM} stress={stress} solved={solved} mesh={mesh} errorText={errorText} onChange={onChange}/></Suspense>}
  {solved&&!(direction==="combined"&&study.shoeStudy?.forceN===0)&&<p>{direction==="ML"||direction==="MC"||direction==="MT"?"Moment only":`${direction==="combined"?"Movement along the resultant force":"Directional movement"}: ${solved.movementUm.toFixed(6)} µm`} ({solved.method}).</p>}
  {solved?.setupChanged&&<p role="note" className="text-amber-300">Other loads or supports were added or removed, so this result is not compared with CalculiX.</p>}
  {solved&&custom&&!solved.benchmark&&!solved.setupChanged&&direction==="combined"&&!study.shoeStudy?.pressure&&<p>The CalculiX reference holds one force or one moment at a time. To compare, solve each load by itself.</p>}
