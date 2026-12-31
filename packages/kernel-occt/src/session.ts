@@ -134,8 +134,14 @@ export class OcctKernelSession {
       if (!entry.brepBytes) throw new Error("OCCT .brep writer unavailable in current WASM build.");
       return entry.brepBytes;
     }
-    const blob = entry.shape.blobSTEP();
-    return new Uint8Array(await blob.arrayBuffer());
+    // Bodies are in metres. The STEP writer declares millimetres and does not convert.
+    const inMillimetres = entry.shape.clone().scale(1000);
+    try {
+      return new Uint8Array(await inMillimetres.blobSTEP().arrayBuffer());
+    } finally {
+      inMillimetres.delete();
+      this.sampleHeap();
+    }
   }
 
   async exportFlangeStep(spec: FlangeGeometrySpec): Promise<Uint8Array> {
