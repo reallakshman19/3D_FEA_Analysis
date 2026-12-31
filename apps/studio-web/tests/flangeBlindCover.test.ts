@@ -9,9 +9,9 @@ import { cleanTemplate, useFlangeStore } from "../src/state/useFlangeStore";
 import { buildCodeComparison } from "../src/ui/flangeCodeComparison";
 import { meshKey, newCoverMm, resolveFlangeDesign } from "../src/ui/flangeDesign";
 import { buildJointParts } from "../src/ui/flangeJointView";
-import { checkLoadCases } from "../src/ui/flangeLoadCases";
+import { checkLoadCases } from "../src/ui/flangeLoadCasesModel";
 import { buildCatalogReport, refreshFlangeDesign, runAllLoadCases, runCatalogContactSolve } from "../src/ui/flangeRunners";
-import { ownCopy } from "../src/ui/flangeSection";
+import { ownCopy } from "../src/ui/flangeSectionModel";
 import { workedCalculation } from "../src/ui/flangeWorkedCalc";
 
 const initial = useFlangeStore.getState();

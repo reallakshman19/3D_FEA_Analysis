@@ -8,7 +8,7 @@ import { INPUT, SECONDARY } from "./flangeFormParts";
 import {
   blankPatch, boltPatch, hasHub, limitsOf, moveHandle, ownCopy, renamed, sectionHandles, sectionOf, sectionPatch, SectionHistory, SIZE_LABELS,
   withHub, withSize, type Section, type SectionHandle, type SectionKey, type SectionSizes,
-} from "./flangeSection";
+} from "./flangeSectionModel";
 import { fromShown, showLength, showNumber, toShown, unitName } from "./flangeUnits";
 
 const history = new SectionHistory();

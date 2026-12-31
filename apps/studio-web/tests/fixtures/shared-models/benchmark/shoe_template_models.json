@@ -1,0 +1,17 @@
+{
+ "4\" CS, 1 web from half UB, L=200": "starter-1-4in-1web",
+ "8\" CS, 2 webs + 1 gusset, L=600": "starter-2-8in-2webs-1gusset",
+ "12\" SS, 2 webs + 1 gusset, 9.53 mm pad, L=400": "starter-3-12in-SS-pad",
+ "20\" CS, 3 webs + 1 gusset, 12 mm pad, L=500": "starter-4-20in-3webs-pad",
+ "Example: 10\" 1 web, 2 gussets": "E-unit-load",
+ "Checked: 10\" 1 web, 2 gussets, pad": "E-pad-unit-load",
+ "Checked: 10\" 2 webs, 1 gusset": "2W1G-unit-load",
+ "Checked: 10\" 2 webs, 1 gusset, pad": "2W1G-pad-unit-load",
+ "Checked: 10\" 4 webs, 1 gusset, pad": "4W1G-pad-unit-load",
+ "Example: 10\" 1 web": "A-unit-load",
+ "Example: 10\" 1 web, 1 end gusset": "B-unit-load",
+ "Example: 10\" 1 web, 1 middle gusset": "I-unit-load",
+ "Example: 10\" 4 webs, 1 middle gusset": "J-unit-load",
+ "Example: 10\" 2 webs, 1 gusset, pad, own weld shapes": "2W1G-pad-custom-welds-unit-load",
+ "Example: 10\" 2 webs, 1 gusset, pad, solid welds": "2W1G-pad-weld-beads-unit-load"
+}

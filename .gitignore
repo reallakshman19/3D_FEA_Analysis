@@ -9,6 +9,7 @@ __pycache__/
 .env.*
 benchmark-evidence/
 *.g3d.json
+!apps/studio-web/tests/fixtures/shared-models/**/*.g3d.json
 *.inp
 *.frd
 *.dat

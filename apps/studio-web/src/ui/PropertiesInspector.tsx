@@ -1,10 +1,14 @@
+import { lazy, Suspense } from "react";
 import {nominalYieldPa} from "./materialLibrary";
 import { IDENTITY_TRANSFORM, type DisplayUnit, type Generic3dDocument, type ModifierOp, type PrimitiveNode, type SolidNode, type Vec3 } from "@g3d/core-contracts";
 import { findMaterialPreset, MATERIAL_PRESETS } from "./materialLibrary";
-import { PvPipingInspectorSection } from "./PvPipingInspectorSection";
-import type { PvComponentSpec } from "./pvPipingBuilder";
+import type { PvComponentSpec } from "./pvPipingTypes";
 import { eulerDegToQuat, quatToEulerDeg } from "./pvPipingLibrary";
 import { displayToMeters, metersToDisplay } from "./units";
+
+const PvPipingInspectorSection = lazy(() =>
+  import("./PvPipingInspectorSection").then((m) => ({ default: m.PvPipingInspectorSection }))
+);
 
 export interface PropertiesInspectorProps {
   doc: Generic3dDocument;
@@ -116,13 +120,15 @@ export function PropertiesInspector({
 
       {/* Domain-Friendly PV & Piping Input Section */}
       {isPvNode && (
-        <PvPipingInspectorSection
-          doc={doc}
-          node={node}
-          material={mat ?? findMaterialPreset("materialId" in node ? node.materialId : "")}
-          displayUnit={unit}
-          onRebuildPvSpec={onRebuildPvSpec}
-        />
+        <Suspense fallback={<p className="text-[11px] text-slate-400">Loading PV &amp; Piping inputs...</p>}>
+          <PvPipingInspectorSection
+            doc={doc}
+            node={node}
+            material={mat ?? findMaterialPreset("materialId" in node ? node.materialId : "")}
+            displayUnit={unit}
+            onRebuildPvSpec={onRebuildPvSpec}
+          />
+        </Suspense>
       )}
 
       {/* Raw Parametric Dimensions (shown for non-PV primitives) */}

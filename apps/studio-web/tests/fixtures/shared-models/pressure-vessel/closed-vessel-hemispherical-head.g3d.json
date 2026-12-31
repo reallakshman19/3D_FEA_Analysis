@@ -1,0 +1,366 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "closed-vessel-hemispherical-head",
+  "name": "Closed vessel, hemispherical head, 2 MPa",
+  "createdIso": "2026-12-31T09:59:17.918Z",
+  "modifiedIso": "2026-12-31T09:59:17.918Z",
+  "displayUnit": "mm",
+  "upAxisExportDefault": "Z_UP",
+  "workplanes": {
+    "wp_world_xz": {
+      "id": "wp_world_xz",
+      "name": "Ground Plane (XZ)",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "xAxis": [
+        1,
+        0,
+        0
+      ]
+    },
+    "wp_world_xy": {
+      "id": "wp_world_xy",
+      "name": "Front Plane (XY)",
+      "origin": [
+        0,
+        0,
+        0
+      ],
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "xAxis": [
+        1,
+        0,
+        0
+      ]
+    }
+  },
+  "materials": {
+    "mat_default_neutral": {
+      "id": "mat_default_neutral",
+      "name": "6061-T6 Aluminum",
+      "baseColorHex": "#9aa5b1",
+      "metallic": 0.35,
+      "roughness": 0.45,
+      "opacity": 1,
+      "engineering": {
+        "youngsModulusPa": 68900000000,
+        "poissonsRatio": 0.33,
+        "densityKgM3": 2700,
+        "yieldStrengthPa": 276000000,
+        "thermalConductivityWmK": 167,
+        "thermalExpansionCoeff": 0.0000231
+      }
+    },
+    "mat_skirt_t3_ref": {
+      "id": "mat_skirt_t3_ref",
+      "name": "Skirt T3 elastic reference (E 200 GPa, nu 0.30, alpha 12e-6; no grade or strength claim)",
+      "baseColorHex": "#64748b",
+      "metallic": 0.8,
+      "roughness": 0.4,
+      "opacity": 1,
+      "engineering": {
+        "youngsModulusPa": 200000000000,
+        "poissonsRatio": 0.3,
+        "densityKgM3": 7850,
+        "yieldStrengthPa": 250000000,
+        "thermalConductivityWmK": 1000,
+        "thermalExpansionCoeff": 0.000012
+      }
+    }
+  },
+  "nodes": {
+    "shell_out": {
+      "id": "shell_out",
+      "name": "Shell, outside",
+      "type": "primitive",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0.15,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_skirt_t3_ref",
+      "op": {
+        "kind": "cylinder",
+        "radiusTop": 0.266,
+        "radiusBottom": 0.266,
+        "height": 0.3,
+        "segments": 48
+      },
+      "modifiers": []
+    },
+    "shell_in": {
+      "id": "shell_in",
+      "name": "Shell, inside",
+      "type": "primitive",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0.125,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_skirt_t3_ref",
+      "op": {
+        "kind": "cylinder",
+        "radiusTop": 0.25,
+        "radiusBottom": 0.25,
+        "height": 0.35,
+        "segments": 48
+      },
+      "modifiers": []
+    },
+    "head_out": {
+      "id": "head_out",
+      "name": "Head, outside",
+      "type": "primitive",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0.3,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_skirt_t3_ref",
+      "op": {
+        "kind": "axisymmetric_cap",
+        "equatorialRadiusM": 0.266,
+        "depthM": 0.266
+      },
+      "modifiers": []
+    },
+    "head_in": {
+      "id": "head_in",
+      "name": "Head, inside",
+      "type": "primitive",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0.3,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_skirt_t3_ref",
+      "op": {
+        "kind": "axisymmetric_cap",
+        "equatorialRadiusM": 0.25,
+        "depthM": 0.25
+      },
+      "modifiers": []
+    },
+    "outer": {
+      "id": "outer",
+      "name": "Vessel, outside",
+      "type": "boolean",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_skirt_t3_ref",
+      "booleanOp": "union",
+      "operandIds": [
+        "shell_out",
+        "head_out"
+      ],
+      "modifiers": []
+    },
+    "body": {
+      "id": "body",
+      "name": "Closed vessel, hemispherical head, 2 MPa",
+      "type": "boolean",
+      "visible": true,
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "materialId": "mat_skirt_t3_ref",
+      "booleanOp": "subtract",
+      "operandIds": [
+        "outer",
+        "shell_in",
+        "head_in"
+      ],
+      "modifiers": []
+    }
+  },
+  "rootNodeIds": [
+    "body"
+  ],
+  "activeCamera": {
+    "position": [
+      4,
+      3,
+      4
+    ],
+    "target": [
+      0,
+      0,
+      0
+    ],
+    "projection": "perspective"
+  },
+  "studies": {
+    "study_1": {
+      "id": "study_1",
+      "name": "Closed vessel, hemispherical head, 2 MPa",
+      "analysisType": "linear_static",
+      "targetNodeIds": [
+        "body"
+      ],
+      "meshSettings": {
+        "preset": "custom",
+        "elementOrder": 2,
+        "curvatureRefinement": true,
+        "formulation": "tet10",
+        "minElementSizeM": 0.0096,
+        "maxElementSizeM": 0.016
+      },
+      "constraints": [
+        {
+          "id": "middle_of_shell",
+          "kind": "cylindrical",
+          "targets": [
+            {
+              "nodeId": "body",
+              "kind": "face",
+              "entityId": 990001,
+              "signature": "pt:0.258,0,0|n:0,-1,0"
+            }
+          ],
+          "axisOrigin": [
+            0,
+            0,
+            0
+          ],
+          "axisDir": [
+            0,
+            1,
+            0
+          ],
+          "fixAxial": true,
+          "fixTangential": true,
+          "fixRadial": false
+        }
+      ],
+      "loads": [
+        {
+          "id": "inside_pressure",
+          "kind": "pressure",
+          "targets": [
+            {
+              "nodeId": "body",
+              "kind": "face",
+              "entityId": 990002,
+              "signature": "pt:0.1767766952966369,0.15,0.1767766952966369|n:0.7071067811865476,0,0.7071067811865476"
+            },
+            {
+              "nodeId": "body",
+              "kind": "face",
+              "entityId": 990003,
+              "signature": "pt:0.1767766952966369,0.4767766952966369,0|n:0.7071067811865475,0.7071067811865475,0"
+            }
+          ],
+          "pressurePa": 2000000
+        }
+      ],
+      "modalSettings": {
+        "numModes": 6,
+        "shiftOmegaSq": 0
+      },
+      "thermalSettings": {
+        "referenceTempC": 20,
+        "boundaries": []
+      }
+    }
+  }
+}

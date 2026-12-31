@@ -11,7 +11,7 @@ import { flangeDataSheet } from "../src/ui/flangeDataSheet";
 import { resolveFlangeDesign } from "../src/ui/flangeDesign";
 import { buildJointParts } from "../src/ui/flangeJointView";
 import { ruleUse } from "../src/ui/flangeLimits";
-import { currentLoads, refreshLoadCases } from "../src/ui/flangeLoadCases";
+import { currentLoads, refreshLoadCases } from "../src/ui/flangeLoadCasesModel";
 import { refreshFlangeDesign, runAllLoadCases, runCatalogContactSolve } from "../src/ui/flangeRunners";
 import { fromShown, show, toShown } from "../src/ui/flangeUnits";
 

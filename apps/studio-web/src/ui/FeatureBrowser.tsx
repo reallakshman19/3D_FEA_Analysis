@@ -35,7 +35,7 @@ export interface FeatureBrowserProps {
 
 function resolveNodeBadge(node: SolidNode): string {
   const pv = node.metadata?.pvKind;
-  if (pv === "pressure_vessel") return "VESSEL";
+  if (pv === "pressure_vessel" || pv === "closed_vessel") return "VESSEL";
   if (pv === "pipe_spool") return "PIPE";
   if (pv === "weld_flange") return "FLANGE";
   if (pv === "concentric_reducer") return "REDUCER";

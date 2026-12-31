@@ -3,11 +3,12 @@ import {readPvSpecFromNode} from "./pvPipingBuilder";
 import type {PvComponentSpec} from "./pvPipingTypes";
 import {buildWrcBenchmarkFaceActions} from "./pvWrcFaceActions";
 import {pressedPipe,type ServiceChoice} from "./pipeEnds";
+import {hasTrunnionToeStress} from "./trunnionStressScope";
 export type TrunnionSetup=Pick<FeaStudySpec,"trunnionHotspot"|"constraints"|"loads">;
 /** The dimensions, when this is a trunnion whose toe stresses the app can work out. */
 function trunnionSpec(node:SolidNode,E:number,nu:number):PvComponentSpec{
  const s=readPvSpecFromNode(node);
- if(!s||s.kind!=="nozzle_on_shell"||s.hostShape&&s.hostShape!=="CYLINDER"||s.attachmentKind!=="trunnion"||s.trunnionConstruction!=="HOLLOW"||s.additionalAttachments?.length||(s.repadThicknessM>0&&(!s.padUnrolledWidthM||s.padUnrolledWidthM<=s.wallThicknessM+s.repadThicknessM))||Math.abs((s.attachmentStationM??s.lengthM/2)-s.lengthM/2)>1e-8||!(E>0)||!(nu>-1&&nu<.5))throw Error("Use a centred hollow dummy trunnion, unpadded or with adequate developed pad width, and engineering material.");
+ if(!s||!hasTrunnionToeStress(s)||!(E>0)||!(nu>-1&&nu<.5))throw Error("Use a centred hollow dummy trunnion, unpadded or with adequate developed pad width, and engineering material.");
  return s;
 }
 const actionKey=(a:Pick<FeaStudySpec,"constraints"|"loads">)=>JSON.stringify([a.constraints,a.loads]);

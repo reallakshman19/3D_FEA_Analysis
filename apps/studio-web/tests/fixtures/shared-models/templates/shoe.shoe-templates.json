@@ -1,0 +1,666 @@
+{
+ "schema": "shoe-templates/1",
+ "templates": [
+  {
+   "name": "4\" CS, 1 web from half UB, L=200",
+   "note": "Only the web of the half UB is modelled, not its flange or root radius. Assumed: Sch 40 pipe, web 5.7 mm, height 100 mm, 5 mm flat-faced fillet welds all round.",
+   "materialId": "mat_sa106_b",
+   "outerDiameterM": 0.1143,
+   "wallThicknessM": 0.006019999999999999,
+   "lengthM": 0.7,
+   "schedule": "Sch 40",
+   "shoe": {
+    "webLengthM": 0.2,
+    "webThicknessM": 0.0057,
+    "gussetSpanM": 0.12,
+    "gussetThicknessM": 0.01,
+    "gussetSpacingM": 0.3,
+    "heightM": 0.1,
+    "padLengthM": 0.4,
+    "padArcWidthM": 0.3,
+    "padThicknessM": 0.00927,
+    "weldLegM": 0.005,
+    "arrangement": "PARTS",
+    "pad": false,
+    "plates": [
+     {
+      "id": "web-1",
+      "kind": "web",
+      "xM": 0,
+      "zM": 0,
+      "lengthM": 0.2,
+      "thicknessM": 0.0057
+     }
+    ],
+    "welds": {}
+   }
+  },
+  {
+   "name": "8\" CS, 2 webs + 1 gusset, L=600",
+   "note": "No base plate. Assumed: Sch 40 pipe, 10 mm plates, height 100 mm, webs 120 mm apart, 6 mm flat-faced fillet welds all round.",
+   "materialId": "mat_sa106_b",
+   "outerDiameterM": 0.2191,
+   "wallThicknessM": 0.00818,
+   "lengthM": 1.2,
+   "schedule": "Sch 40",
+   "shoe": {
+    "webLengthM": 0.6,
+    "webThicknessM": 0.01,
+    "gussetSpanM": 0.12,
+    "gussetThicknessM": 0.01,
+    "gussetSpacingM": 0.3,
+    "heightM": 0.1,
+    "padLengthM": 0.4,
+    "padArcWidthM": 0.3,
+    "padThicknessM": 0.00927,
+    "weldLegM": 0.006,
+    "arrangement": "PARTS",
+    "pad": false,
+    "plates": [
+     {
+      "id": "web-1",
+      "kind": "web",
+      "xM": 0,
+      "zM": -0.06,
+      "lengthM": 0.6,
+      "thicknessM": 0.01
+     },
+     {
+      "id": "web-2",
+      "kind": "web",
+      "xM": 0,
+      "zM": 0.06,
+      "lengthM": 0.6,
+      "thicknessM": 0.01
+     },
+     {
+      "id": "gusset-3",
+      "kind": "gusset",
+      "xM": 0,
+      "zM": 0,
+      "lengthM": 0.12,
+      "thicknessM": 0.01
+     }
+    ],
+    "welds": {}
+   }
+  },
+  {
+   "name": "12\" SS, 2 webs + 1 gusset, 9.53 mm pad, L=400",
+   "note": "No base plate; pipe, pad and plates share one material. Assumed: 316L, Sch 40 pipe, 10 mm plates, height 150 mm, webs 160 mm apart, pad 500 × 300 mm, 6 mm flat-faced fillet welds all round.",
+   "materialId": "mat_sa312_316l",
+   "outerDiameterM": 0.32389999999999997,
+   "wallThicknessM": 0.010310000000000001,
+   "lengthM": 1.2,
+   "schedule": "Sch 40",
+   "shoe": {
+    "webLengthM": 0.4,
+    "webThicknessM": 0.01,
+    "gussetSpanM": 0.16,
+    "gussetThicknessM": 0.01,
+    "gussetSpacingM": 0.3,
+    "heightM": 0.15,
+    "padLengthM": 0.5,
+    "padArcWidthM": 0.3,
+    "padThicknessM": 0.00953,
+    "weldLegM": 0.006,
+    "arrangement": "PARTS",
+    "pad": true,
+    "plates": [
+     {
+      "id": "web-1",
+      "kind": "web",
+      "xM": 0,
+      "zM": -0.08,
+      "lengthM": 0.4,
+      "thicknessM": 0.01
+     },
+     {
+      "id": "web-2",
+      "kind": "web",
+      "xM": 0,
+      "zM": 0.08,
+      "lengthM": 0.4,
+      "thicknessM": 0.01
+     },
+     {
+      "id": "gusset-3",
+      "kind": "gusset",
+      "xM": 0,
+      "zM": 0,
+      "lengthM": 0.16,
+      "thicknessM": 0.01
+     }
+    ],
+    "welds": {}
+   }
+  },
+  {
+   "name": "20\" CS, 3 webs + 1 gusset, 12 mm pad, L=500",
+   "note": "No base plate. Assumed: Sch 40 pipe, 12 mm plates, height 150 mm, outer webs 300 mm apart, pad 600 × 450 mm, 6 mm flat-faced fillet welds all round.",
+   "materialId": "mat_sa106_b",
+   "outerDiameterM": 0.508,
+   "wallThicknessM": 0.015090000000000001,
+   "lengthM": 1.5,
+   "schedule": "Sch 40",
+   "shoe": {
+    "webLengthM": 0.5,
+    "webThicknessM": 0.012,
+    "gussetSpanM": 0.3,
+    "gussetThicknessM": 0.012,
+    "gussetSpacingM": 0.3,
+    "heightM": 0.15,
+    "padLengthM": 0.6,
+    "padArcWidthM": 0.45,
+    "padThicknessM": 0.012,
+    "weldLegM": 0.006,
+    "arrangement": "PARTS",
+    "pad": true,
+    "plates": [
+     {
+      "id": "web-1",
+      "kind": "web",
+      "xM": 0,
+      "zM": -0.15,
+      "lengthM": 0.5,
+      "thicknessM": 0.012
+     },
+     {
+      "id": "web-2",
+      "kind": "web",
+      "xM": 0,
+      "zM": 0,
+      "lengthM": 0.5,
+      "thicknessM": 0.012
+     },
+     {
+      "id": "web-3",
+      "kind": "web",
+      "xM": 0,
+      "zM": 0.15,
+      "lengthM": 0.5,
+      "thicknessM": 0.012
+     },
+     {
+      "id": "gusset-4",
+      "kind": "gusset",
+      "xM": 0,
+      "zM": 0,
+      "lengthM": 0.3,
+      "thicknessM": 0.012
+     }
+    ],
+    "welds": {}
+   }
+  },
+  {
+   "name": "Example: 10\" 1 web, 2 gussets",
+   "savedAt": "2026-12-31T09:34:06.743Z",
+   "materialId": "mat_sa106_b",
+   "outerDiameterM": 0.27305,
+   "wallThicknessM": 0.00927,
+   "lengthM": 0.95,
+   "schedule": "Sch 40",
+   "shoe": {
+    "webLengthM": 0.3,
+    "webThicknessM": 0.01,
+    "gussetSpanM": 0.12,
+    "gussetThicknessM": 0.01,
+    "gussetSpacingM": 0.3,
+    "heightM": 0.2,
+    "padLengthM": 0.4,
+    "padArcWidthM": 0.3,
+    "padThicknessM": 0.00927,
+    "weldLegM": 0.006,
+    "arrangement": "E"
+   },
+   "design": {
+    "pressurePa": 0,
+    "corrosionAllowanceM": 0
+   },
+   "note": "Not compared with CalculiX. Check the sizes and welds before use."
+  },
+  {
+   "name": "Checked: 10\" 1 web, 2 gussets, pad",
+   "savedAt": "2026-12-31T09:34:07.011Z",
+   "materialId": "mat_sa106_b",
+   "outerDiameterM": 0.27305,
+   "wallThicknessM": 0.00927,
+   "lengthM": 0.95,
+   "schedule": "Sch 40",
+   "shoe": {
+    "webLengthM": 0.3,
+    "webThicknessM": 0.01,
+    "gussetSpanM": 0.12,
+    "gussetThicknessM": 0.01,
+    "gussetSpacingM": 0.3,
+    "heightM": 0.2,
+    "padLengthM": 0.4,
+    "padArcWidthM": 0.3,
+    "padThicknessM": 0.00927,
+    "weldLegM": 0.006
+   },
+   "design": {
+    "pressurePa": 0,
+    "corrosionAllowanceM": 0
+   },
+   "note": "Movement compared with CalculiX, stress not. Check the sizes and welds before use."
+  },
+  {
+   "name": "Checked: 10\" 2 webs, 1 gusset",
+   "savedAt": "2026-12-31T09:34:07.170Z",
+   "materialId": "mat_sa106_b",
+   "outerDiameterM": 0.27305,
+   "wallThicknessM": 0.00927,
+   "lengthM": 0.95,
+   "schedule": "Sch 40",
+   "shoe": {
+    "webLengthM": 0.3,
+    "webThicknessM": 0.01,
+    "gussetSpanM": 0.12,
+    "gussetThicknessM": 0.01,
+    "gussetSpacingM": 0.3,
+    "heightM": 0.2,
+    "padLengthM": 0.4,
+    "padArcWidthM": 0.3,
+    "padThicknessM": 0.00927,
+    "weldLegM": 0.006,
+    "arrangement": "PARTS",
+    "pad": false,
+    "plates": [
+     {
+      "id": "web-1",
+      "kind": "web",
+      "xM": 0,
+      "zM": -0.06,
+      "lengthM": 0.3,
+      "thicknessM": 0.01
+     },
+     {
+      "id": "web-2",
+      "kind": "web",
+      "xM": 0,
+      "zM": 0.06,
+      "lengthM": 0.3,
+      "thicknessM": 0.01
+     },
+     {
+      "id": "gusset-3",
+      "kind": "gusset",
+      "xM": 0,
+      "zM": 0,
+      "lengthM": 0.12,
+      "thicknessM": 0.01
+     }
+    ],
+    "welds": {}
+   },
+   "design": {
+    "pressurePa": 0,
+    "corrosionAllowanceM": 0
+   },
+   "note": "Movement and stress compared with CalculiX. Check the sizes and welds before use."
+  },
+  {
+   "name": "Checked: 10\" 2 webs, 1 gusset, pad",
+   "savedAt": "2026-12-31T09:34:07.411Z",
+   "materialId": "mat_sa106_b",
+   "outerDiameterM": 0.27305,
+   "wallThicknessM": 0.00927,
+   "lengthM": 0.95,
+   "schedule": "Sch 40",
+   "shoe": {
+    "webLengthM": 0.3,
+    "webThicknessM": 0.01,
+    "gussetSpanM": 0.12,
+    "gussetThicknessM": 0.01,
+    "gussetSpacingM": 0.3,
+    "heightM": 0.2,
+    "padLengthM": 0.4,
+    "padArcWidthM": 0.3,
+    "padThicknessM": 0.00927,
+    "weldLegM": 0.006,
+    "arrangement": "PARTS",
+    "pad": true,
+    "plates": [
+     {
+      "id": "web-1",
+      "kind": "web",
+      "xM": 0,
+      "zM": -0.06,
+      "lengthM": 0.3,
+      "thicknessM": 0.01
+     },
+     {
+      "id": "web-2",
+      "kind": "web",
+      "xM": 0,
+      "zM": 0.06,
+      "lengthM": 0.3,
+      "thicknessM": 0.01
+     },
+     {
+      "id": "gusset-3",
+      "kind": "gusset",
+      "xM": 0,
+      "zM": 0,
+      "lengthM": 0.12,
+      "thicknessM": 0.01
+     }
+    ],
+    "welds": {}
+   },
+   "design": {
+    "pressurePa": 0,
+    "corrosionAllowanceM": 0
+   },
+   "note": "Movement and stress compared with CalculiX. Check the sizes and welds before use."
+  },
+  {
+   "name": "Checked: 10\" 4 webs, 1 gusset, pad",
+   "savedAt": "2026-12-31T09:34:07.794Z",
+   "materialId": "mat_sa106_b",
+   "outerDiameterM": 0.27305,
+   "wallThicknessM": 0.00927,
+   "lengthM": 0.95,
+   "schedule": "Sch 40",
+   "shoe": {
+    "webLengthM": 0.3,
+    "webThicknessM": 0.01,
+    "gussetSpanM": 0.12,
+    "gussetThicknessM": 0.01,
+    "gussetSpacingM": 0.3,
+    "heightM": 0.2,
+    "padLengthM": 0.4,
+    "padArcWidthM": 0.3,
+    "padThicknessM": 0.00927,
+    "weldLegM": 0.006,
+    "arrangement": "PARTS",
+    "plates": [
+     {
+      "id": "web-1",
+      "kind": "web",
+      "xM": 0,
+      "zM": -0.06,
+      "lengthM": 0.3,
+      "thicknessM": 0.01
+     },
+     {
+      "id": "web-2",
+      "kind": "web",
+      "xM": 0,
+      "zM": -0.019999999999999997,
+      "lengthM": 0.3,
+      "thicknessM": 0.01
+     },
+     {
+      "id": "web-3",
+      "kind": "web",
+      "xM": 0,
+      "zM": 0.020000000000000004,
+      "lengthM": 0.3,
+      "thicknessM": 0.01
+     },
+     {
+      "id": "web-4",
+      "kind": "web",
+      "xM": 0,
+      "zM": 0.06,
+      "lengthM": 0.3,
+      "thicknessM": 0.01
+     },
+     {
+      "id": "gusset-5",
+      "kind": "gusset",
+      "xM": 0,
+      "zM": 0,
+      "lengthM": 0.12,
+      "thicknessM": 0.01
+     }
+    ],
+    "pad": true
+   },
+   "design": {
+    "pressurePa": 0,
+    "corrosionAllowanceM": 0
+   },
+   "note": "Movement and stress compared with CalculiX. Check the sizes and welds before use."
+  },
+  {
+   "name": "Example: 10\" 1 web",
+   "materialId": "mat_sa106_b",
+   "outerDiameterM": 0.27305,
+   "wallThicknessM": 0.00927,
+   "lengthM": 0.95,
+   "schedule": "Sch 40",
+   "shoe": {
+    "webLengthM": 0.3,
+    "webThicknessM": 0.01,
+    "gussetSpanM": 0.12,
+    "gussetThicknessM": 0.01,
+    "gussetSpacingM": 0.3,
+    "heightM": 0.2,
+    "padLengthM": 0.4,
+    "padArcWidthM": 0.3,
+    "padThicknessM": 0.00927,
+    "weldLegM": 0.006,
+    "arrangement": "A"
+   },
+   "design": {
+    "pressurePa": 0,
+    "corrosionAllowanceM": 0
+   },
+   "note": "Not compared with CalculiX. Check every size before use."
+  },
+  {
+   "name": "Example: 10\" 1 web, 1 end gusset",
+   "materialId": "mat_sa106_b",
+   "outerDiameterM": 0.27305,
+   "wallThicknessM": 0.00927,
+   "lengthM": 0.95,
+   "schedule": "Sch 40",
+   "shoe": {
+    "webLengthM": 0.3,
+    "webThicknessM": 0.01,
+    "gussetSpanM": 0.12,
+    "gussetThicknessM": 0.01,
+    "gussetSpacingM": 0.3,
+    "heightM": 0.2,
+    "padLengthM": 0.4,
+    "padArcWidthM": 0.3,
+    "padThicknessM": 0.00927,
+    "weldLegM": 0.006,
+    "arrangement": "B"
+   },
+   "design": {
+    "pressurePa": 0,
+    "corrosionAllowanceM": 0
+   },
+   "note": "Not compared with CalculiX. Check every size before use."
+  },
+  {
+   "name": "Example: 10\" 1 web, 1 middle gusset",
+   "materialId": "mat_sa106_b",
+   "outerDiameterM": 0.27305,
+   "wallThicknessM": 0.00927,
+   "lengthM": 0.95,
+   "schedule": "Sch 40",
+   "shoe": {
+    "webLengthM": 0.3,
+    "webThicknessM": 0.01,
+    "gussetSpanM": 0.12,
+    "gussetThicknessM": 0.01,
+    "gussetSpacingM": 0.3,
+    "heightM": 0.2,
+    "padLengthM": 0.4,
+    "padArcWidthM": 0.3,
+    "padThicknessM": 0.00927,
+    "weldLegM": 0.006,
+    "arrangement": "I"
+   },
+   "design": {
+    "pressurePa": 0,
+    "corrosionAllowanceM": 0
+   },
+   "note": "Not compared with CalculiX. Check every size before use."
+  },
+  {
+   "name": "Example: 10\" 4 webs, 1 middle gusset",
+   "materialId": "mat_sa106_b",
+   "outerDiameterM": 0.27305,
+   "wallThicknessM": 0.00927,
+   "lengthM": 0.95,
+   "schedule": "Sch 40",
+   "shoe": {
+    "webLengthM": 0.3,
+    "webThicknessM": 0.01,
+    "gussetSpanM": 0.12,
+    "gussetThicknessM": 0.01,
+    "gussetSpacingM": 0.3,
+    "heightM": 0.2,
+    "padLengthM": 0.4,
+    "padArcWidthM": 0.3,
+    "padThicknessM": 0.00927,
+    "weldLegM": 0.006,
+    "arrangement": "J"
+   },
+   "design": {
+    "pressurePa": 0,
+    "corrosionAllowanceM": 0
+   },
+   "note": "Not compared with CalculiX. Check every size before use."
+  },
+  {
+   "name": "Example: 10\" 2 webs, 1 gusset, pad, own weld shapes",
+   "materialId": "mat_sa106_b",
+   "outerDiameterM": 0.27305,
+   "wallThicknessM": 0.00927,
+   "lengthM": 0.95,
+   "schedule": "Sch 40",
+   "shoe": {
+    "webLengthM": 0.3,
+    "webThicknessM": 0.01,
+    "gussetSpanM": 0.12,
+    "gussetThicknessM": 0.01,
+    "gussetSpacingM": 0.3,
+    "heightM": 0.2,
+    "padLengthM": 0.4,
+    "padArcWidthM": 0.3,
+    "padThicknessM": 0.00927,
+    "weldLegM": 0.006,
+    "arrangement": "PARTS",
+    "pad": true,
+    "plates": [
+     {
+      "id": "web-1",
+      "kind": "web",
+      "xM": 0,
+      "zM": -0.06,
+      "lengthM": 0.3,
+      "thicknessM": 0.01
+     },
+     {
+      "id": "web-2",
+      "kind": "web",
+      "xM": 0,
+      "zM": 0.06,
+      "lengthM": 0.3,
+      "thicknessM": 0.01
+     },
+     {
+      "id": "gusset-3",
+      "kind": "gusset",
+      "xM": 0,
+      "zM": 0,
+      "lengthM": 0.12,
+      "thicknessM": 0.01
+     }
+    ],
+    "welds": {
+     "legM": {
+      "web-1-base": 0.008,
+      "web-2-base": 0.006
+     },
+     "type": {
+      "web-2-base": "groove"
+     },
+     "profile": {
+      "web-1-base": {
+       "plateLegM": 0.01,
+       "face": "concave",
+       "faceM": 0.001,
+       "gapM": 0.001
+      },
+      "web-2-base": {
+       "bevelDeg": 45,
+       "sides": 1,
+       "depthM": 0.007,
+       "rootFaceM": 0.003
+      }
+     }
+    }
+   },
+   "design": {
+    "pressurePa": 0,
+    "corrosionAllowanceM": 0
+   },
+   "note": "Not compared with CalculiX. Check every size before use."
+  },
+  {
+   "name": "Example: 10\" 2 webs, 1 gusset, pad, solid welds",
+   "materialId": "mat_sa106_b",
+   "outerDiameterM": 0.27305,
+   "wallThicknessM": 0.00927,
+   "lengthM": 0.95,
+   "schedule": "Sch 40",
+   "shoe": {
+    "webLengthM": 0.3,
+    "webThicknessM": 0.01,
+    "gussetSpanM": 0.12,
+    "gussetThicknessM": 0.01,
+    "gussetSpacingM": 0.3,
+    "heightM": 0.2,
+    "padLengthM": 0.4,
+    "padArcWidthM": 0.3,
+    "padThicknessM": 0.00927,
+    "weldLegM": 0.006,
+    "arrangement": "PARTS",
+    "pad": true,
+    "plates": [
+     {
+      "id": "web-1",
+      "kind": "web",
+      "xM": 0,
+      "zM": -0.06,
+      "lengthM": 0.3,
+      "thicknessM": 0.01
+     },
+     {
+      "id": "web-2",
+      "kind": "web",
+      "xM": 0,
+      "zM": 0.06,
+      "lengthM": 0.3,
+      "thicknessM": 0.01
+     },
+     {
+      "id": "gusset-3",
+      "kind": "gusset",
+      "xM": 0,
+      "zM": 0,
+      "lengthM": 0.12,
+      "thicknessM": 0.01
+     }
+    ],
+    "welds": {
+     "beads": true
+    }
+   },
+   "design": {
+    "pressurePa": 0,
+    "corrosionAllowanceM": 0
+   },
+   "note": "Not compared with CalculiX. Check every size before use."
+  }
+ ]
+}

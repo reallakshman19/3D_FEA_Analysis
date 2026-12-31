@@ -1,0 +1,123 @@
+{
+ "schema": "trunnion-reference-extra/1",
+ "note": "CalculiX, quadratic solid elements, made with scripts/trunnion_reference.py. Stress in MPa for 1000 N, on the wall left after 2 mm corrosion and 12.5 % mill tolerance. A to D: at the trunnion weld. EA to ED: beyond the pad edge. u outside, l bore.",
+ "cases": {
+  "p24": {
+   "sizeMm": {
+    "od": 610,
+    "t": 9.53,
+    "l": 2400,
+    "aod": 323.9,
+    "at": 9.53,
+    "h": 300,
+    "pt": 9.53,
+    "pw": 100
+   },
+   "elements": 74284,
+   "service": {
+    "design": {
+     "pressureMpa": 3,
+     "corrosionMm": 2,
+     "millPct": 12.5
+    },
+    "solid": {
+     "clamped": {
+      "WC": {
+       "Au": -0.0002,
+       "Al": 0.0005,
+       "Bu": -0.0009,
+       "Bl": -0.0006,
+       "Cu": -4.5289,
+       "Cl": 3.8259,
+       "Du": 4.551,
+       "Dl": -3.8275,
+       "EAu": -0.0034,
+       "EAl": 0.0007,
+       "EBu": -0.0029,
+       "EBl": 0.0013,
+       "ECu": -5.5585,
+       "ECl": 4.4497,
+       "EDu": 5.3183,
+       "EDl": -4.4054
+      },
+      "W": {
+       "Au": -0.2255,
+       "Al": -0.1131,
+       "Bu": -0.2316,
+       "Bl": -0.1092,
+       "Cu": -1.7929,
+       "Cl": 1.469,
+       "Du": -1.7997,
+       "Dl": 1.4684,
+       "EAu": -0.7891,
+       "EAl": -0.0378,
+       "EBu": -0.8125,
+       "EBl": -0.0347,
+       "ECu": -1.5812,
+       "ECl": 1.1088,
+       "EDu": -1.5083,
+       "EDl": 1.0914
+      }
+     },
+     "guided": {
+      "WC": {
+       "Au": -0.0002,
+       "Al": 0.0005,
+       "Bu": -0.0009,
+       "Bl": -0.0006,
+       "Cu": -4.5313,
+       "Cl": 3.828,
+       "Du": 4.5534,
+       "Dl": -3.8297,
+       "EAu": -0.0033,
+       "EAl": 0.0007,
+       "EBu": -0.0029,
+       "EBl": 0.0013,
+       "ECu": -5.5656,
+       "ECl": 4.4566,
+       "EDu": 5.3253,
+       "EDl": -4.4123
+      },
+      "W": {
+       "Au": -0.2249,
+       "Al": -0.1142,
+       "Bu": -0.231,
+       "Bl": -0.1104,
+       "Cu": -1.7965,
+       "Cl": 1.4722,
+       "Du": -1.8034,
+       "Dl": 1.4716,
+       "EAu": -0.7911,
+       "EAl": -0.038,
+       "EBu": -0.8145,
+       "EBl": -0.035,
+       "ECu": -1.5872,
+       "ECl": 1.1142,
+       "EDu": -1.5142,
+       "EDl": 1.0969
+      }
+     },
+     "pressure": {
+      "Au": 36.7365,
+      "Al": 12.8766,
+      "Bu": 37.812,
+      "Bl": 11.8267,
+      "Cu": -55.648,
+      "Cl": 153.3881,
+      "Du": -55.9525,
+      "Dl": 153.3105,
+      "EAu": 76.8948,
+      "EAl": 66.0338,
+      "EBu": 78.9932,
+      "EBl": 66.025,
+      "ECu": 257.1618,
+      "ECl": 27.7965,
+      "EDu": 248.3025,
+      "EDl": 28.44
+     },
+     "stretchUm": 330.603
+    }
+   }
+  }
+ }
+}

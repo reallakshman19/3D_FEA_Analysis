@@ -10,13 +10,13 @@ import { buildCodeComparison } from "../src/ui/flangeCodeComparison";
 import { boltRoomNotes, boltTable, resolveFlangeDesign } from "../src/ui/flangeDesign";
 import { slipUse } from "../src/ui/flangeGasketCheck";
 import { pressureLimits } from "../src/ui/flangeLimits";
-import { currentLoads, refreshLoadCases } from "../src/ui/flangeLoadCases";
+import { currentLoads, refreshLoadCases } from "../src/ui/flangeLoadCasesModel";
 import { pipeWallCheck, pipeWallLoads, pipeWallStresses, solverPiping } from "../src/ui/flangePiping";
 import { buildCatalogReport, refreshFlangeDesign } from "../src/ui/flangeRunners";
 import {
   addTemplateFile, copyTemplate, deleteTemplate, differsFrom, openTemplate, renameTemplate, saveAsTemplate, saveOpenTemplate,
   STARTER_TEMPLATES, templateById, templateFile, undoOpen,
-} from "../src/ui/flangeTemplates";
+} from "../src/ui/flangeTemplatesModel";
 
 const initial = useFlangeStore.getState();
 const store = useFlangeStore.getState;

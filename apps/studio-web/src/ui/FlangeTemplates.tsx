@@ -6,7 +6,7 @@ import { INPUT, SECONDARY } from "./flangeFormParts";
 import {
   addTemplateFile, copyTemplate, deleteTemplate, differsFrom, isStarter, openTemplate, renameTemplate, saveAsTemplate,
   saveOpenTemplate, STARTER_TEMPLATES, templateById, templateFile, undoOpen,
-} from "./flangeTemplates";
+} from "./flangeTemplatesModel";
 
 const LARGEST_FILE = 5_000_000;
 

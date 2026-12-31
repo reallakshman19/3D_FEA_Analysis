@@ -1,5 +1,8 @@
 import type { FeaStudySpec, Generic3dDocument, ShellNozzleAttachmentKind, PvAttachment, ShoeDimensions } from "@g3d/core-contracts";
+import type { ClosedVessel } from "./closedVessel";
 import type { PipeScheduleName } from "./pvPipingLibrary";
+
+export type { ClosedVessel, HeadKind, VesselHead } from "./closedVessel";
 
 export type PvComponentKind =
   | "vessel_skirt"
@@ -8,6 +11,7 @@ export type PvComponentKind =
   | "weld_flange"
   | "concentric_reducer"
   | "pressure_vessel"
+  | "closed_vessel"
   | "pipe_elbow_90"
   | "nozzle_tee"
   | "nozzle_on_shell";
@@ -36,6 +40,7 @@ export interface PvComponentSpec {
   thinWallBranch?:boolean;
   nozzleHeightM: number;
   shoe?:ShoeDimensions;
+  vessel?: ClosedVessel;
   additionalAttachments?:PvAttachment[];
   attachmentKind?: ShellNozzleAttachmentKind;
   hostShape?:"CYLINDER"|"SPHERE"|"HEMISPHERE"|"ELLIPSOIDAL_HEAD";

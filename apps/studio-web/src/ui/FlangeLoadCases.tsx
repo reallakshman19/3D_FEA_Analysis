@@ -2,7 +2,7 @@ import type { FlangeUiActions } from "@g3d/core-contracts";
 import type { LoadCase } from "../state/flangeTypes";
 import { useFlangeStore } from "../state/useFlangeStore";
 import { Group, INPUT, NumberField, PipingLoadFields, SECONDARY } from "./flangeFormParts";
-import { currentLoads, loadsOf } from "./flangeLoadCases";
+import { currentLoads, loadsOf } from "./flangeLoadCasesModel";
 import { PanelSection, StatusBadge } from "./flangePanelParts";
 import { percent } from "./flangeCodeComparison";
 import { acceptedByRating } from "./flangeDefaults";

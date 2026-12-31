@@ -4,7 +4,7 @@ import { downloadTextFile } from "./flangeDefaults";
 import type { FlangeDesign, MeshCheckResult, PressureTest } from "../state/flangeTypes";
 import { meshKey, resolveFlangeDesign, solveKey } from "./flangeDesign";
 import { pressureLimits } from "./flangeLimits";
-import { checkLoadCases, refreshLoadCases, runLoadCases3d } from "./flangeLoadCases";
+import { checkLoadCases, refreshLoadCases, runLoadCases3d } from "./flangeLoadCasesModel";
 import { plasticitySpec } from "./flangeMaterialDb";
 import { currentTestGroups, resolvePressureTest } from "./flangePressureTest";
 

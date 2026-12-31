@@ -33,5 +33,5 @@ function StraightPipeClause({spec,material}:PvCodeSummaryCardProps){
 }
 export function PvCodeSummaryCard(props:PvCodeSummaryCardProps){
  if(props.spec.kind==="pipe_spool"&&(!props.spec.sectorAngleDeg||props.spec.sectorAngleDeg===360)&&(!props.spec.hostShape||props.spec.hostShape==="CYLINDER"))return <StraightPipeClause {...props}/>;
- return <div className="rounded border border-amber-800 p-2 text-[11px] text-amber-200"><b>Pressure code status: UNVERIFIED</b><p>{props.spec.kind==="pressure_vessel"?"Shell and formed heads require separately qualified geometry-specific checks.":"Straight-pipe pressure arithmetic is not qualified for this component geometry."} Licensed governing edition, temperature-specific allowable and all applicability conditions are required. No automatic PASS or MAWP.</p></div>;
+ return <div className="rounded border border-amber-800 p-2 text-[11px] text-amber-200"><b>Pressure code status: UNVERIFIED</b><p>{props.spec.kind==="pressure_vessel"||props.spec.kind==="closed_vessel"?"Shell and formed heads require separately qualified geometry-specific checks.":"Straight-pipe pressure arithmetic is not qualified for this component geometry."} Licensed governing edition, temperature-specific allowable and all applicability conditions are required. No automatic PASS or MAWP.</p></div>;
 }

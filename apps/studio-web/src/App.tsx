@@ -20,30 +20,28 @@ import {nominalYieldPa,studyTargetMaterial} from "./ui/materialLibrary"; import 
 import { createPinnedProbeFromHit, type FeaAnimationMode, type PinnedFeaProbe, type ViewportPickHit } from "@g3d/viewport-gpu";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { historyManager, PersistenceClient, useSceneStore } from "./state";
-import { importCadBytes } from "./ui/cadImporter";
-import {readBenchmarkProject,withActiveStudy} from "./ui/benchmarkProjectIo";
+import { withActiveStudy } from "./ui/benchmarkProjectIo";
 import { buildDemoPreset, type DemoPresetId } from "./ui/demoModels";
-import { DiagnosticsDrawer } from "./ui/DiagnosticsDrawer";
 import { FeaLegendHud, type FeaDisplayControls } from "./ui/FeaLegendHud";
 import { FeatureBrowser } from "./ui/FeatureBrowser";
-import { LicenceNoticeModal } from "./ui/LicenceNoticeModal";
-import { MATERIAL_PRESETS } from "./ui/materialLibrary";
 import { PropertiesInspector } from "./ui/PropertiesInspector";
 import { buildPvScenarioPreset, makeDefaultPvSpec, type PvComponentKind, type PvComponentSpec, type PvScenarioId } from "./ui/pvPipingBuilder";
 import { shoeWeldLines } from "./ui/shoeWeldLines";
 import type { SimulationActions } from "./ui/SimulateInspector";
 import { SimulateRightPane } from "./ui/SimulateRightPane";
-import type { SketchCommitPayload } from "./ui/SketchEditorModal";
 import {
-  applyFormulationChange, assignStudyMaterialCommand,
+  applyFormulationChange, assignNodeMaterialCommand, assignStudyMaterialCommand,
   applyPvCreateToStudy,
+  buildCommitSketchCommand,
+  buildCreatePrimitiveCommand,
   buildCreatePvCommand,
   buildModalOverlay, buildRebuildPvCommand, buildStaticViewportStyle, buildThermalOverlay,
-  extractActiveScalarArray, makeDefaultModifier, makeDefaultPrimitiveOp,
+  extractActiveScalarArray, makeDefaultModifier,
+  parseImportedFile,
   resolveStudyFormulation,
   syncStudyForAnalysisType,
 } from "./ui/studioHelpers";
-import { StudioRibbon, type ModifierCreateKind, type PrimitiveCreateKind } from "./ui/StudioRibbon";
+import { StudioRibbon, type ModifierCreateKind, type PrimitiveCreateKind, type WorkspaceTab } from "./ui/StudioRibbon";
 import { useStudioHotkeys } from "./ui/useStudioHotkeys";
 import { resolveSlicePlaneEquation, type SlicePlaneState } from "./ui/VolumetricSlicePanel";
 import { ViewportCanvas, type ViewportCanvasHandle } from "./viewport/ViewportCanvas";
@@ -57,6 +55,11 @@ const EquipmentBuilderModal=lazy(()=>import("./ui/EquipmentBuilderModal").then(m
 const FlangeViewport=lazy(()=>import("./ui/FlangeViewport").then(m=>({default:m.FlangeViewport})));
 const FlangeLeftPanel=lazy(()=>import("./ui/FlangeLeftPanel").then(m=>({default:m.FlangeLeftPanel})));
 const FlangeRightPanel=lazy(()=>import("./ui/FlangeRightPanel").then(m=>({default:m.FlangeRightPanel})));
+const DiagnosticsDrawer=lazy(()=>import("./ui/DiagnosticsDrawer").then(m=>({default:m.DiagnosticsDrawer})));
+const LicenceNoticeModal=lazy(()=>import("./ui/LicenceNoticeModal").then(m=>({default:m.LicenceNoticeModal})));
+const ShoeTab=lazy(()=>import("./ui/ShoeTab").then(m=>({default:m.ShoeTab})));
+const TrunnionTab=lazy(()=>import("./ui/TrunnionTab").then(m=>({default:m.TrunnionTab})));
+const VesselTab=lazy(()=>import("./ui/VesselTab").then(m=>({default:m.VesselTab})));
 const FALLBACK_FLANGE_LOADER=()=>Promise.reject(new Error("Flange runtime loader was not provided."));
 export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FLANGE_LOADER }: AppProps = {}) {
   const renderCountRef = useRef(0);
@@ -69,7 +72,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
   const viewportRef = useRef<ViewportCanvasHandle | null>(null);
   const pinCounterRef = useRef(0);
 
-  const [workspace, setWorkspace] = useState<"model" | "simulate" | "flange">("model");
+  const [workspace, setWorkspace] = useState<WorkspaceTab>("model");
   const [leftWidthPx, setLeftWidthPx] = useState(258);
   const [rightWidthPx, setRightWidthPx] = useState(296);
   const [licencesOpen, setLicencesOpen] = useState(false);
@@ -165,15 +168,9 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
   };
 
   const handleCreatePrimitive = (kind: PrimitiveCreateKind) => {
-    const idx = Object.keys(doc.nodes).length;
-    const id = `${kind}_${Date.now().toString(36)}`;
-    const node: SolidNode = {
-      id, type: "primitive", name: `${kind[0].toUpperCase() + kind.slice(1)} ${idx + 1}`, visible: true,
-      transform: { ...IDENTITY_TRANSFORM, position: [idx * 0.75, 0.25, 0] },
-      materialId: DEFAULT_MATERIAL_ID, op: makeDefaultPrimitiveOp(kind), modifiers: [],
-    };
-    historyManager.execute({ id: `cmd_${id}`, label: `Create ${kind}`, forwardOps: [{ type: "setNode", node, appendToRoot: true }], inverseOps: [{ type: "deleteNode", nodeId: id }] });
-    setSelectedNodeIds([id]); setSelectedHit({ nodeId: id, faceId: 0 }); viewportRef.current?.setSelection(id, 0);
+    const { nodeId, command } = buildCreatePrimitiveCommand(doc, kind);
+    historyManager.execute(command);
+    setSelectedNodeIds([nodeId]); setSelectedHit({ nodeId, faceId: 0 }); viewportRef.current?.setSelection(nodeId, 0);
   };
 
   const handleCreatePvComponent = (spec: PvComponentSpec) => {
@@ -189,26 +186,20 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
     try{historyManager.execute(buildRebuildPvCommand(doc, node, nextSpec));}catch(e){setStatus(String(e));}
   };
 
-  const handleCommitSketch = (p: SketchCommitPayload) => {
-    const id = `sk_${p.mode}_${Date.now().toString(36)}`;
-    const node: SolidNode = {
-      id, type: "primitive", name: p.name, visible: true, transform: IDENTITY_TRANSFORM, materialId: DEFAULT_MATERIAL_ID,
-      op: p.mode === "extrude" ? { kind: "extrude", workplaneId: p.workplaneId, outerLoop2d: p.points, depth: p.depthM } : { kind: "revolve", workplaneId: p.workplaneId, profile2d: p.points, angleDeg: p.revolveAngleDeg, segments: 48 },
-      modifiers: [],
-    };
-    historyManager.execute({ id: `cmd_${id}`, label: `Sketch ${p.mode}`, forwardOps: [{ type: "setNode", node, appendToRoot: true }], inverseOps: [{ type: "deleteNode", nodeId: id }] });
-    setSelectedNodeIds([id]); setSelectedHit({ nodeId: id, faceId: 0 }); setSketchOpen(false);
+  const handleCommitSketch = (p: Parameters<typeof buildCommitSketchCommand>[0]) => {
+    const { nodeId, command } = buildCommitSketchCommand(p);
+    historyManager.execute(command);
+    setSelectedNodeIds([nodeId]); setSelectedHit({ nodeId, faceId: 0 }); setSketchOpen(false);
   };
 
   const handleImportFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     try {
-      const file = files[0];
-      if(file.name.toLowerCase().endsWith(".g3d.json")){const p=readBenchmarkProject(await file.text());applyLoadedScenario(file.name,p.document,p.study);return;}
-      const art = importCadBytes(file.name, new Uint8Array(await file.arrayBuffer()));
-      historyManager.execute({ id: `imp_${art.node.id}`, label: `Import ${file.name}`, forwardOps: [{ type: "setNode", node: art.node, appendToRoot: true }], inverseOps: [{ type: "deleteNode", nodeId: art.node.id }] });
-      if (art.displayMesh) viewportRef.current?.upsertImportedMesh(art.node.id, art.displayMesh);
-      setSelectedNodeIds([art.node.id]); setStatus(art.summary);
+      const out = await parseImportedFile(files[0]);
+      if (out.kind === "project") { applyLoadedScenario(out.filename, out.document, out.study); return; }
+      historyManager.execute(out.command);
+      if (out.displayMesh) viewportRef.current?.upsertImportedMesh(out.nodeId, out.displayMesh);
+      setSelectedNodeIds([out.nodeId]); setStatus(out.summary);
     } catch (err) { setStatus(err instanceof Error ? err.message : "Import failed"); }
   };
 
@@ -320,7 +311,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
         analysisType={study.analysisType} formulation={resolveStudyFormulation(study)} simRunning={simRunning} hasMesh={Boolean(activeMesh)} diagnosticsOpen={diagnosticsOpen}
         onSwitchWorkspace={(next) => {
           setWorkspace(next);
-          if (next === "model") { setAnimationMode("off"); viewportRef.current?.setFeaAnimationMode("off"); viewportRef.current?.clearFeaResult(); }
+          if (next === "model" || next === "shoe" || next === "trunnion" || next === "vessel") { setAnimationMode("off"); viewportRef.current?.setFeaAnimationMode("off"); viewportRef.current?.clearFeaResult(); }
           else if (next === "simulate" && activeMesh && activeResult) viewportRef.current?.setFeaResult(activeMesh, selectShellStressSurface(activeResult,feaDisplay.shellSurface), buildStaticViewportStyle(doc, feaDisplay, activeResult, activeMesh, study));
         }}
         onChangeUnit={(u: DisplayUnit) => historyManager.execute({ id: `unit_${Date.now().toString(36)}`, label: `Units ${u}`, forwardOps: [{ type: "setDocMeta", patch: { displayUnit: u } }], inverseOps: [{ type: "setDocMeta", patch: { displayUnit: doc.displayUnit } }] })}
@@ -347,7 +338,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
             <Suspense fallback={<p className="p-3 text-xs text-slate-400">Loading flange module...</p>}><FlangeLeftPanel loadFlangeActions={loadFlangeActions} /></Suspense>
           ) : (
             <FeatureBrowser
-              workspace={workspace} doc={doc} selectedNodeIds={selectedNodeIds} study={study}
+              workspace={workspace === "simulate" ? "simulate" : "model"} doc={doc} selectedNodeIds={selectedNodeIds} study={study}
               activeMesh={activeMesh} activeResult={activeResult} activeModal={activeModal} activeThermal={activeThermal}
               activeModeIndex={activeModeIndex} modalPlaying={animationMode==="modal_harmonic"} onToggleModalPlayback={()=>{const next=animationMode==="modal_harmonic"?"off":"modal_harmonic";setAnimationMode(next);viewportRef.current?.setFeaAnimationMode(next);}}
               onSelectNode={(id, add) => {
@@ -367,7 +358,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
 
         <main className="relative min-w-0 flex-1" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void handleImportFiles(e.dataTransfer.files); }}>
           <ViewportCanvas
-            ref={viewportRef} kernel={kernel} meshZones={study.meshSettings.refinementZones} weldLines={workspace === "model" ? shoeWeldLines(doc) : undefined} hideViewCube={workspace === "simulate" && Boolean(activeResult)}
+            ref={viewportRef} kernel={kernel} meshZones={study.meshSettings.refinementZones} weldLines={workspace === "model" || workspace === "shoe" ? shoeWeldLines(doc) : undefined} hideViewCube={workspace === "simulate" && Boolean(activeResult)}
             onPickSelect={(hit, add) => {
               setSelectedHit(hit);
               if (!hit) { if (!add) setSelectedNodeIds([]); return; }
@@ -382,6 +373,9 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
             onStatusMessage={setStatus}
           />
           {workspace === "flange" && <Suspense fallback={null}><FlangeViewport loadActions={loadFlangeActions} viewportRef={viewportRef} doc={doc} feaDisplay={feaDisplay} study={study} onShow={setFlangeViewport} /></Suspense>}
+          {workspace === "shoe" && <Suspense fallback={<p className="p-3 text-xs text-slate-400">Loading shoe tab...</p>}><ShoeTab doc={doc} selectedNodeIds={selectedNodeIds} onRebuildPvSpec={handleRebuildPvSpec} onCreatePvComponent={handleCreatePvComponent} /></Suspense>}
+          {workspace === "trunnion" && <Suspense fallback={<p className="p-3 text-xs text-slate-400">Loading pipe and trunnion tab...</p>}><TrunnionTab doc={doc} selectedNodeIds={selectedNodeIds} onRebuildPvSpec={handleRebuildPvSpec} onCreatePvComponent={handleCreatePvComponent} /></Suspense>}
+          {workspace === "vessel" && <Suspense fallback={<p className="p-3 text-xs text-slate-400">Loading pressure vessel tab...</p>}><VesselTab doc={doc} selectedNodeIds={selectedNodeIds} onRebuildPvSpec={handleRebuildPvSpec} onCreatePvComponent={handleCreatePvComponent} /></Suspense>}
           {(workspace === "simulate" || (workspace === "flange" && flangeViewport && !flangeViewport.meshOnly)) && (
             <FeaLegendHud
               result={workspace === "flange" ? (flangeViewport?.result ?? null) : activeResult}
@@ -392,33 +386,20 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
               onChangeAnimation={(m) => { setAnimationMode(m); viewportRef.current?.setFeaAnimationMode(m); }}
             />
           )}
-          <DiagnosticsDrawer
+          {diagnosticsOpen && <Suspense fallback={null}><DiagnosticsDrawer
             open={diagnosticsOpen} reactRenders={renderCountRef.current} crossOriginIsolated={crossOriginIsolated}
             storageBackend={storageBackend} status={status} benchActive={benchActive} orbitSpin={orbitSpin}
-            onToggleBench={async () => {
-              if (benchActive) { viewportRef.current?.clearBenchmark(); setBenchActive(false); return; }
-              await viewportRef.current?.loadBenchmark1M(); setBenchActive(true);
-            }}
+            onToggleBench={async () => { if (benchActive) { viewportRef.current?.clearBenchmark(); setBenchActive(false); return; } await viewportRef.current?.loadBenchmark1M(); setBenchActive(true); }}
             onToggleSpin={() => { const n = !orbitSpin; setOrbitSpin(n); viewportRef.current?.setOrbitBenchmark(n); }}
             onClose={() => setDiagnosticsOpen(false)}
-          />
+          /></Suspense>}
         </main>
 
         <div onMouseDown={(e) => startResize("right", e.clientX)} className="w-1 cursor-col-resize bg-slate-900 hover:bg-sky-600/60" />
         <aside style={{ width: workspace === "flange" ? Math.max(rightWidthPx, 380) : rightWidthPx }} className="flex shrink-0 flex-col border-l border-slate-800 bg-slate-900/80">
           {workspace === "flange" ? (
             <Suspense fallback={<p className="p-3 text-xs text-slate-400">Loading flange results...</p>}><FlangeRightPanel loadFlangeActions={loadFlangeActions} /></Suspense>
-          ) : workspace === "model" ? (
-            <PropertiesInspector
-              doc={doc} selectedNodeId={selectedNodeIds[0] ?? selectedHit?.nodeId ?? null} selectedFaceId={selectedHit?.faceId ?? 0} selectedEdgeId={selectedHit?.edgeId ?? 0}
-              onUpdateNode={handleUpdateNode} onRebuildPvSpec={handleRebuildPvSpec} onOpenEquipmentBuilder={() => setEquipmentOpen(true)}
-              onAssignMaterialToNode={(nodeId, matId) => {
-                const node = doc.nodes[nodeId]; if (!node || !("materialId" in node)) return;
-                const preset = MATERIAL_PRESETS.find((m) => m.id === matId);
-                historyManager.execute({ id: `mat_${Date.now().toString(36)}`, label: "Assign Material", forwardOps: [...(preset && !(matId in doc.materials) ? [{ type: "setMaterial" as const, material: preset }] : []), { type: "setNode" as const, node: { ...node, materialId: matId } }], inverseOps: [{ type: "setNode", node }] });
-              }}
-            />
-          ) : (
+          ) : workspace === "simulate" ? (
             <SimulateRightPane
               doc={doc} selectedHit={selectedHit} kernel={kernel} study={study} progress={simProgress} errorText={simError}
               activeMesh={activeMesh} activeResult={activeResult} activeModal={activeModal} activeThermal={activeThermal}
@@ -435,6 +416,12 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
               onRemovePin={(id) => syncPins(pinnedProbes.filter((p) => p.id !== id))}
               onClearPins={() => syncPins([])}
             />
+          ) : (
+            <PropertiesInspector
+              doc={doc} selectedNodeId={selectedNodeIds[0] ?? selectedHit?.nodeId ?? null} selectedFaceId={selectedHit?.faceId ?? 0} selectedEdgeId={selectedHit?.edgeId ?? 0}
+              onUpdateNode={handleUpdateNode} onRebuildPvSpec={handleRebuildPvSpec} onOpenEquipmentBuilder={() => setEquipmentOpen(true)}
+              onAssignMaterialToNode={(nodeId, matId) => { const cmd = assignNodeMaterialCommand(doc, nodeId, matId); if (cmd) historyManager.execute(cmd); }}
+            />
           )}
         </aside>
       </div>
@@ -442,7 +429,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
       <input ref={fileInputRef} type="file" accept=".stl,.step,.stp,.brep,.g3d.json" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
       {(equipmentOpen||equipmentMounted)&&<Suspense fallback={<p role="status">Loading engineering component form…</p>}><EquipmentBuilderModal open={equipmentOpen} displayUnit={doc.displayUnit} onCancel={() => setEquipmentOpen(false)} onCreate={handleCreatePvComponent}/></Suspense>}
       {sketchSeen&&<Suspense fallback={null}><SketchEditorModal open={sketchOpen} displayUnit={doc.displayUnit} onCancel={() => setSketchOpen(false)} onCommit={handleCommitSketch}/></Suspense>}
-      <LicenceNoticeModal open={licencesOpen} onClose={() => setLicencesOpen(false)} />
+      {licencesOpen && <Suspense fallback={null}><LicenceNoticeModal open={licencesOpen} onClose={() => setLicencesOpen(false)} /></Suspense>}
     </div>
   );
 }

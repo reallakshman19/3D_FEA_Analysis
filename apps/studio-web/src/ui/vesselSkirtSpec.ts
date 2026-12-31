@@ -7,4 +7,7 @@ export function vesselSkirtDimensions(s:PvComponentSpec):VesselSkirtDimensions{
 export function vesselSkirtError(s:PvComponentSpec):string|null{
  if(s.kind!=="vessel_skirt")return null;
  try{vesselSkirtDimensions(s);if(s.sectorAngleDeg===undefined||!Number.isFinite(s.sectorAngleDeg)||s.sectorAngleDeg<2||s.sectorAngleDeg>30)throw Error("Select explicit physical 2–30° sector for this benchmark.");return null}catch(e){return String(e)}
+}/** The usual slice angles, plus the present one when it was typed in. */
+export function sectorAngleChoices(current:number|undefined):number[]{
+ const usual=[2,5,10,15,30];return current===undefined||usual.includes(current)?usual:[...usual,current].sort((a,b)=>a-b);
 }

@@ -1,0 +1,216 @@
+{
+ "schema": "vessel-reference/1",
+ "program": "CalculiX, CAX8",
+ "sizesMm": {
+  "insideRadius": 250.0,
+  "wall": 16.0,
+  "halfShellLength": 300.0,
+  "flatHeadThickness": 40.0
+ },
+ "pressureMpa": 2.0,
+ "youngsModulusMpa": 200000.0,
+ "poissonsRatio": 0.3,
+ "heads": {
+  "ellipsoidal_2_1": {
+   "points": {
+    "shell-middle-inside": {
+     "rMm": 250.0,
+     "yMm": 0,
+     "alongMpa": 15.26,
+     "hoopMpa": 32.198
+    },
+    "joint-inside": {
+     "rMm": 250.0,
+     "yMm": 300.0,
+     "alongMpa": 25.55,
+     "hoopMpa": 7.129
+    },
+    "head-30-inside": {
+     "rMm": 216.5064,
+     "yMm": 362.5,
+     "alongMpa": 36.608,
+     "hoopMpa": -2.366
+    },
+    "head-45-inside": {
+     "rMm": 176.7767,
+     "yMm": 388.3883,
+     "alongMpa": 23.817,
+     "hoopMpa": 1.752
+    },
+    "head-60-inside": {
+     "rMm": 125.0,
+     "yMm": 408.2532,
+     "alongMpa": 19.385,
+     "hoopMpa": 10.718
+    },
+    "head-centre-inside": {
+     "rMm": 0,
+     "yMm": 425.0,
+     "alongMpa": 21.131,
+     "hoopMpa": 21.131
+    },
+    "shell-middle-outside": {
+     "rMm": 266.0,
+     "yMm": 0,
+     "alongMpa": 15.025,
+     "hoopMpa": 30.137
+    },
+    "joint-outside": {
+     "rMm": 266.0,
+     "yMm": 300.0,
+     "alongMpa": 5.97,
+     "hoopMpa": 1.464
+    },
+    "head-30-outside": {
+     "rMm": 230.3628,
+     "yMm": 370.5,
+     "alongMpa": 2.662,
+     "hoopMpa": -8.181
+    },
+    "head-45-outside": {
+     "rMm": 188.0904,
+     "yMm": 399.7021,
+     "alongMpa": 22.698,
+     "hoopMpa": 10.446
+    },
+    "head-60-outside": {
+     "rMm": 133.0,
+     "yMm": 422.1096,
+     "alongMpa": 34.894,
+     "hoopMpa": 27.296
+    },
+    "head-centre-outside": {
+     "rMm": 0,
+     "yMm": 441.0,
+     "alongMpa": 39.488,
+     "hoopMpa": 39.488
+    }
+   },
+   "movement": {
+    "shellMiddleRadialUm": 35.277,
+    "headCentreAxialUm": 119.421
+   },
+   "meshChangePct": 0.046
+  },
+  "hemispherical": {
+   "points": {
+    "shell-middle-inside": {
+     "rMm": 250.0,
+     "yMm": 0,
+     "alongMpa": 15.165,
+     "hoopMpa": 32.249
+    },
+    "joint-inside": {
+     "rMm": 250.0,
+     "yMm": 300.0,
+     "alongMpa": 15.395,
+     "hoopMpa": 23.957
+    },
+    "head-30-inside": {
+     "rMm": 216.5064,
+     "yMm": 425.0,
+     "alongMpa": 16.107,
+     "hoopMpa": 15.278
+    },
+    "head-45-inside": {
+     "rMm": 176.7767,
+     "yMm": 476.7767,
+     "alongMpa": 15.445,
+     "hoopMpa": 15.454
+    },
+    "head-60-inside": {
+     "rMm": 125.0,
+     "yMm": 516.5064,
+     "alongMpa": 15.607,
+     "hoopMpa": 15.666
+    },
+    "head-centre-inside": {
+     "rMm": 0,
+     "yMm": 550.0,
+     "alongMpa": 15.688,
+     "hoopMpa": 15.688
+    },
+    "shell-middle-outside": {
+     "rMm": 266.0,
+     "yMm": 0,
+     "alongMpa": 15.118,
+     "hoopMpa": 30.238
+    },
+    "joint-outside": {
+     "rMm": 266.0,
+     "yMm": 300.0,
+     "alongMpa": 14.921,
+     "hoopMpa": 22.466
+    },
+    "head-30-outside": {
+     "rMm": 230.3628,
+     "yMm": 433.0,
+     "alongMpa": 14.173,
+     "hoopMpa": 14.082
+    },
+    "head-45-outside": {
+     "rMm": 188.0904,
+     "yMm": 488.0904,
+     "alongMpa": 14.878,
+     "hoopMpa": 14.665
+    },
+    "head-60-outside": {
+     "rMm": 133.0,
+     "yMm": 530.3628,
+     "alongMpa": 14.745,
+     "hoopMpa": 14.712
+    },
+    "head-centre-outside": {
+     "rMm": 0,
+     "yMm": 566.0,
+     "alongMpa": 14.649,
+     "hoopMpa": 14.649
+    }
+   },
+   "movement": {
+    "shellMiddleRadialUm": 35.376,
+    "headCentreAxialUm": 21.711
+   },
+   "meshChangePct": 0.009
+  },
+  "flat": {
+   "points": {
+    "shell-middle-inside": {
+     "rMm": 250.0,
+     "yMm": 0,
+     "alongMpa": 15.812,
+     "hoopMpa": 32.394
+    },
+    "head-centre-inside": {
+     "rMm": 0,
+     "yMm": 300.0,
+     "alongMpa": -65.784,
+     "hoopMpa": -65.784
+    },
+    "shell-middle-outside": {
+     "rMm": 266.0,
+     "yMm": 0,
+     "alongMpa": 14.488,
+     "hoopMpa": 30.004
+    },
+    "head-centre-outside": {
+     "rMm": 0,
+     "yMm": 340.0,
+     "alongMpa": 73.873,
+     "hoopMpa": 73.873
+    }
+   },
+   "movement": {
+    "shellMiddleRadialUm": 35.314,
+    "headCentreAxialUm": 307.018
+   },
+   "meshChangePct": 0.208
+  }
+ },
+ "handCheckMpa": {
+  "note": "Thick cylinder and sphere formulas far from joints",
+  "shellHoopInside": 32.281,
+  "shellHoopOutside": 30.281,
+  "shellAxial": 15.141
+ }
+}
