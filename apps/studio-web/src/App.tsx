@@ -24,6 +24,7 @@ import { withActiveStudy } from "./ui/benchmarkProjectIo";
 import { buildDemoPreset, type DemoPresetId } from "./ui/demoModels";
 import { FeaLegendHud, type FeaDisplayControls } from "./ui/FeaLegendHud";
 import { FeatureBrowser } from "./ui/FeatureBrowser";
+import { ProblemNotice } from "./ui/ProblemNotice";
 import { PropertiesInspector } from "./ui/PropertiesInspector";
 import { buildPvScenarioPreset, makeDefaultPvSpec, type PvComponentKind, type PvComponentSpec, type PvScenarioId } from "./ui/pvPipingBuilder";
 import { shoeWeldLines } from "./ui/shoeWeldLines";
@@ -82,7 +83,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
   useEffect(()=>{if(equipmentOpen)setEquipmentMounted(true)},[equipmentOpen]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [status, setStatus] = useState("Initializing storage...");
+  const [status, setStatus] = useState("Initializing storage..."), [problem, setProblem] = useState<string | null>(null);
   const [storageBackend, setStorageBackend] = useState<"opfs" | "idb-fallback">("idb-fallback");
   const [selectedHit, setSelectedHit] = useState<ViewportPickHit | null>(null);
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
@@ -194,13 +195,15 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
 
   const handleImportFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    const file = files[0]; // The input is cleared while the file is read.
+    setProblem(null);
     try {
-      const out = await parseImportedFile(files[0]);
+      const out = await parseImportedFile(file);
       if (out.kind === "project") { applyLoadedScenario(out.filename, out.document, out.study); return; }
       historyManager.execute(out.command);
       if (out.displayMesh) viewportRef.current?.upsertImportedMesh(out.nodeId, out.displayMesh);
       setSelectedNodeIds([out.nodeId]); setStatus(out.summary);
-    } catch (err) { setStatus(err instanceof Error ? err.message : "Import failed"); }
+    } catch (err) { const m = err instanceof Error ? err.message : "Import failed"; setStatus(m); setProblem(`${file.name}: ${m}`); }
   };
 
   const handleCreateBoolean = (op: BooleanKind) => {
@@ -426,6 +429,7 @@ export function App({ kernel, simulationActions, loadFlangeActions = FALLBACK_FL
         </aside>
       </div>
 
+      <ProblemNotice text={problem} onClose={() => setProblem(null)} />
       <input ref={fileInputRef} type="file" accept=".stl,.step,.stp,.brep,.g3d.json" className="hidden" onChange={(e) => { void handleImportFiles(e.target.files); e.target.value = ""; }} />
       {(equipmentOpen||equipmentMounted)&&<Suspense fallback={<p role="status">Loading engineering component form…</p>}><EquipmentBuilderModal open={equipmentOpen} displayUnit={doc.displayUnit} onCancel={() => setEquipmentOpen(false)} onCreate={handleCreatePvComponent}/></Suspense>}
       {sketchSeen&&<Suspense fallback={null}><SketchEditorModal open={sketchOpen} displayUnit={doc.displayUnit} onCancel={() => setSketchOpen(false)} onCommit={handleCommitSketch}/></Suspense>}
